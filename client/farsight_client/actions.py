@@ -271,6 +271,12 @@ async def move_path(s: WorldSession, points: list, speed: float = RUN_SPEED) -> 
             "seconds": round(total, 1), "points": len(legs)}
 
 
+# QuestFailedReason (QuestDef.h)
+QUEST_FAILED = {0: "dont_have_req", 1: "low_level", 6: "wrong_race", 7: "already_done", 12: "only_one_timed",
+                13: "already_on", 16: "expansion", 18: "already_on", 21: "missing_items", 23: "not_enough_money",
+                26: "daily_quests_remaining", 27: "cais", 29: "daily_quest_completed_today"}
+
+
 async def quest_accept(s: WorldSession, npc: int, quest: int, wait: float = 1.5) -> dict:
     """CMSG_QUEST_GIVER_ACCEPT_QUEST (QuestHandler.cpp HandleQuestgiverAcceptQuestOpcode). The server answers
     only on failure, so: ok unless QUEST_INVALID / QUEST_FAILED comes back within `wait` seconds."""
@@ -280,8 +286,9 @@ async def quest_accept(s: WorldSession, npc: int, quest: int, wait: float = 1.5)
         name, data = await s._expect("SMSG_QUESTGIVER_QUEST_INVALID", "SMSG_QUESTGIVER_QUEST_FAILED", timeout=wait)
     except (WorldError, asyncio.TimeoutError):
         return {"quest": quest, "ok": True, "result": "sent"}
-    return {"quest": quest, "ok": False, "result": name.removeprefix("SMSG_QUESTGIVER_").lower(),
-            "code": data[0] if data else None}
+    code = int.from_bytes(data[1:5], "little") if name.endswith("INVALID") and len(data) >= 5 else None
+    return {"quest": quest, "ok": False, "result": name.removeprefix("SMSG_QUESTGIVER_").lower(), "code": code,
+            "reason": QUEST_FAILED.get(code) if code is not None else None}
 
 
 async def quest_complete(s: WorldSession, npc: int, quest: int, reward: int = 0, timeout: float = 5) -> dict:

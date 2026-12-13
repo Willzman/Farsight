@@ -42,6 +42,10 @@ COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feat
 class StepFail(Exception):
     """An expectation was not met: the test failed."""
 
+    def __init__(self, msg: str, result=None):
+        super().__init__(msg)
+        self.result = result
+
 
 class StepError(Exception):
     """The step could not run (setup, connection, bad scenario): the test errored."""
@@ -159,12 +163,13 @@ class Runner:
                     self.current["step"] = i
                     s0 = time.monotonic()
                     rec = {"i": i, "do": st["do"]}
+                    res = None
                     try:
                         res = await self._step(ctx, st)
                         _expect(res, st.get("expect"))
                         rec.update(ok=True, result=res)
                     except StepFail as e:
-                        rec.update(ok=False, error=str(e), result=locals().get("res"))
+                        rec.update(ok=False, error=str(e), result=res if res is not None else e.result)
                         status, failed, error = "fail", i, str(e)
                     except (StepError, ClientError, LookupError, PermissionError, ValueError) as e:
                         rec.update(ok=False, error=str(e))
@@ -313,7 +318,8 @@ class Runner:
             res = await hc.quest(ctx["sid"], actor, str(st.get("action", "accept")), int(st["quest"]),
                                  int(st.get("reward", 0)))
             if not res.get("ok") and not st.get("expect"):
-                raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}")
+                raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}"
+                               + (f" (reason {res['code']})" if res.get("code") is not None else ""), res)
             return res
         if do == "cast":
             res = await hc.cast(ctx["sid"], actor, int(st["spell"]), st.get("target_spawn"), bool(st.get("self")))
