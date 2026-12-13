@@ -18,7 +18,7 @@ from pathlib import Path
 
 try:
     from farsight_client import AuthError, WorldError, WorldSession, login
-    from farsight_client import auction
+    from farsight_client import auction, mail
 except ImportError:  # the client package is installed by deploy/update.sh
     WorldSession = None  # type: ignore
 
@@ -319,3 +319,49 @@ class HeadlessClients:
                                                      "auction": auction_id, "item": a["item"], "count": a["count"],
                                                      "price": price, "result": res["result"]})
         return {"auction": auction_id, "item": a["item"], "price": price, "kind": kind, **res}
+
+    # ------------------------------------------------------------------ mail
+    def _mailbox_guid(self, realm: str, spawn: int | None) -> int:
+        if not spawn:
+            return 0
+        rows = self.names.query(self.cfg.realms[realm].world_db,
+                                "SELECT g.id FROM gameobject g JOIN gameobject_template t ON t.entry = g.id "
+                                "WHERE g.guid = %s AND t.type = 19", (spawn,))
+        if not rows:
+            raise LookupError(f"gameobject spawn {spawn} is not a mailbox")
+        return mail.gameobject_guid(spawn, rows[0]["id"])
+
+    async def mail_list(self, sid: int, mailbox: int | None = None) -> dict:
+        """mailbox: a mailbox spawn the character stands at; none = remote (auction mail only to take)."""
+        s = self._get(sid)
+        if s["world"].state != "in_world":
+            raise ClientError("enter the world first")
+        if not mailbox and not s["remote"]:
+            raise ClientError("not a remote session: give the mailbox spawn the character stands at")
+        guid = await asyncio.to_thread(self._mailbox_guid, s["realm"], mailbox)
+        try:
+            return await mail.mail_list(s["world"], guid)
+        except WorldError as e:
+            raise ClientError(f"{e} (no answer: not at that mailbox, or not a remote session)") from e
+
+    async def mail_take(self, sid: int, actor: str, mail_id: int, money: int | None = None,
+                        item_guid: int | None = None, mailbox: int | None = None) -> dict:
+        s = self._get(sid)
+        if s["world"].state != "in_world":
+            raise ClientError("enter the world first")
+        if (money is None) == (item_guid is None):
+            raise ClientError("give either money (the mail's amount) or item_guid")
+        if not mailbox and not s["remote"]:
+            raise ClientError("not a remote session: give the mailbox spawn the character stands at")
+        guid = await asyncio.to_thread(self._mailbox_guid, s["realm"], mailbox)
+        try:
+            if money is not None:
+                res = await mail.take_money(s["world"], mail_id, money, guid)
+            else:
+                res = await mail.take_item(s["world"], mail_id, item_guid, guid)
+        except WorldError as e:
+            raise ClientError(f"{e} (no answer: not at that mailbox, not auction mail, or not a remote session)") from e
+        self.store.audit(actor, "client_mail_take", {"session": sid, "account": s["world"].account,
+                                                    "mail": mail_id, "money": money, "item_guid": item_guid,
+                                                    "mailbox": mailbox, "result": res["result"]})
+        return res

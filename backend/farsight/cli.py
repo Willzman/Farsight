@@ -288,6 +288,15 @@ def main(argv=None) -> None:
     c.add_argument("session", type=int)
     c = csub.add_parser("close", help="log out and disconnect")
     c.add_argument("session", type=int)
+    c = csub.add_parser("mail", help="mail list (remote sessions, or --mailbox SPAWN the character stands at)")
+    c.add_argument("session", type=int)
+    c.add_argument("--mailbox", type=int)
+    c = csub.add_parser("mail-take", help="take money (--money N) or an item (--item-guid G) from a mail")
+    c.add_argument("session", type=int)
+    c.add_argument("--mail", type=int, required=True)
+    c.add_argument("--money", type=int)
+    c.add_argument("--item-guid", type=int)
+    c.add_argument("--mailbox", type=int)
     c = csub.add_parser("ah-search", help="Auction House search, one page of 50 (remote sessions)")
     c.add_argument("session", type=int)
     c.add_argument("search", nargs="?", default="")
@@ -449,6 +458,11 @@ def main(argv=None) -> None:
         elif a.action == "open":
             out = call(f"/api/{a.realm}/client/sessions", method="POST", timeout=60,
                        body={"account": a.account, "kick": a.kick})
+        elif a.action == "mail":
+            out = call(f"{b}/mail", {"mailbox": a.mailbox})
+        elif a.action == "mail-take":
+            out = call(f"{b}/mail/take", method="POST", body={"mail": a.mail, "money": a.money,
+                                                              "item_guid": a.item_guid, "mailbox": a.mailbox})
         elif a.action == "ah-search":
             out = call(f"{b}/ah/search", method="POST", body={"search": a.search, "page": a.page,
                                                               "quality": a.quality, "item_class": a.item_class})

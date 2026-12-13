@@ -43,6 +43,13 @@ class BidBody(BaseModel):
     confirm: str | None = None
 
 
+class TakeBody(BaseModel):
+    mail: int
+    money: int | None = None
+    item_guid: int | None = None
+    mailbox: int | None = None   # mailbox spawn the character stands at; none = remote (auction mail)
+
+
 class ChatBody(BaseModel):
     channel: str = "say"
     text: str
@@ -83,6 +90,14 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/ah/bid")
     async def ah_bid(sid: int, body: BidBody, actor: str = Depends(require_admin)):
         return await run(hc.ah_bid(sid, actor, body.auction, body.price, body.confirm))
+
+    @app.get("/api/client/sessions/{sid}/mail")
+    async def mail_list(sid: int, mailbox: int | None = None, _: str = Depends(require_admin)):
+        return await run(hc.mail_list(sid, mailbox))
+
+    @app.post("/api/client/sessions/{sid}/mail/take")
+    async def mail_take(sid: int, body: TakeBody, actor: str = Depends(require_admin)):
+        return await run(hc.mail_take(sid, actor, body.mail, body.money, body.item_guid, body.mailbox))
 
     @app.get("/api/client/sessions/{sid}/characters")
     async def characters(sid: int, _: str = Depends(require_admin)):
