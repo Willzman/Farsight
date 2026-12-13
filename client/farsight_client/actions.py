@@ -392,7 +392,9 @@ async def gossip_hello(s: WorldSession, guid: int) -> dict:
     await s._w.drain()
     try:
         name, data = await s._expect("SMSG_GOSSIP_MESSAGE", "SMSG_QUESTGIVER_QUEST_DETAILS", "SMSG_LIST_INVENTORY",
-                                     "SMSG_TRAINER_LIST", "SMSG_SHOW_BANK", "SMSG_BINDER_CONFIRM", timeout=5)
+                                     "SMSG_TRAINER_LIST", "SMSG_SHOW_BANK", "SMSG_BINDER_CONFIRM",
+                                     "SMSG_QUESTGIVER_REQUEST_ITEMS", "SMSG_QUESTGIVER_OFFER_REWARD",
+                                     "SMSG_QUESTGIVER_QUEST_LIST", timeout=5)
     except WorldError:
         raise WorldError("no answer (not in reach, not a gossip NPC, or the NPC is busy)") from None
     if name == "SMSG_GOSSIP_MESSAGE":
