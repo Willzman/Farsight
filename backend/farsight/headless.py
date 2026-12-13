@@ -165,7 +165,8 @@ class HeadlessClients:
                                 ".account a ON a.id = c.account WHERE a.username = %s AND c.online = 1", (account,))
         return [x["name"] for x in rows]
 
-    async def open(self, realm: str, actor: str, account: str | None = None, kick: bool = False) -> dict:
+    async def open(self, realm: str, actor: str, account: str | None = None, kick: bool = False,
+                   gm_file: str | None = None) -> dict:
         """Admin path. account=None: Farsight's service account (7a). account=NAME: a remote session (7c)
         for a DEV test player account, flagged for mod-farsight-remote."""
         r = self._realm(realm)
@@ -174,7 +175,7 @@ class HeadlessClients:
             user, pw, secret = self._remote_account(realm, account)
             await self._kick_check(realm, user, kick)
         else:
-            user, pw = self._creds()
+            user, pw = self._creds(gm_file)
         try:
             return await self._connect(realm, r, user, pw, secret, actor, owner=0)
         finally:
@@ -766,14 +767,63 @@ class HeadlessClients:
         return res
 
     # ------------------------------------------------------------------ GM session (DEV): time controls, testchar
-    async def _gm_session(self, realm: str, actor: str, character: str | None = None) -> tuple[int, dict]:
-        """An admin testing session on Farsight's own GM account, in the world as `character` (default the
-        configured GM character). Reused while it stays open."""
+    def _gm_files(self) -> dict[str, str | None]:
+        """Farsight's GM accounts for test characters: {USERNAME: credentials file}, the main one (None) first."""
+        out = {self._creds()[0].upper(): None}
+        for f in self.cfg.client_extra_gm_files:
+            out.setdefault(self._creds(f)[0].upper(), f)
+        return out
+
+    def _account_chars(self, realm: str, users: list[str]) -> dict[str, int]:
+        rows = self.names.query(self.cfg.realms[realm].characters_db,
+                                "SELECT a.username, COUNT(c.guid) AS n FROM " + self.cfg.auth_db + ".account a "
+                                "LEFT JOIN characters c ON c.account = a.id AND c.deleteDate IS NULL "
+                                "WHERE a.username IN (" + ",".join(["%s"] * len(users)) + ") GROUP BY a.username",
+                                tuple(users))
+        n = {r["username"].upper(): int(r["n"]) for r in rows}
+        return {u: n.get(u, 0) for u in users}
+
+    async def _gm_account_for(self, realm: str, character: str | None, new: bool = False) -> str:
+        """Which of Farsight's GM accounts a session needs: the one that owns `character`; for a new
+        character the first one with a free slot; otherwise the main account (its GM character)."""
+        files = self._gm_files()
+        main = next(iter(files))
+        if new:
+            counts = await asyncio.to_thread(self._account_chars, realm, list(files))
+            free = [u for u in files if counts[u] < self.cfg.client_chars_per_account]
+            if not free:
+                raise ClientError(f"all of Farsight's GM accounts are full ({self.cfg.client_chars_per_account} "
+                                  "characters each); add one to [client] extra_gm_credentials_files")
+            return free[0]
+        if character:
+            try:
+                c = await asyncio.to_thread(self._char_row, realm, character)
+            except LookupError:
+                return main
+            if (c["username"] or "").upper() in files:
+                return c["username"].upper()
+        return main
+
+    async def _gm_session(self, realm: str, actor: str, character: str | None = None,
+                          new: bool = False) -> tuple[int, dict]:
+        """An admin testing session on one of Farsight's own GM accounts (the one that owns `character`),
+        in the world as `character` (default the configured GM character). Reused while it stays open.
+        new=True: a session at character select on an account with a free character slot."""
         self._realm(realm)
+        user = await self._gm_account_for(realm, character, new)
         sid = next((i for i, x in self.sessions.items() if not x["owner"] and not x["remote"] and x["realm"] == realm
-                    and x["world"].state in ("in_world", "char_select")), None)
+                    and x["world"].account == user and x["world"].state in ("in_world", "char_select")), None)
         if sid is None:
-            sid = (await self.open(realm, actor))["id"]
+            # one GM session at a time: close the other accounts' (each holds a world connection)
+            for i, x in list(self.sessions.items()):
+                if not x["owner"] and not x["remote"] and x["realm"] == realm:
+                    await self._close(i, "switching GM test account")
+            sid = (await self.open(realm, actor, gm_file=self._gm_files()[user]))["id"]
+        if new:
+            s = self.sessions[sid]
+            if s["world"].state == "in_world":
+                await self.logout(sid, actor)
+            return sid, s
         s = self.sessions[sid]
         w = s["world"]
         want = character or (w.character.name if w.state == "in_world" and w.character else self.cfg.client_gm_character)
@@ -808,8 +858,7 @@ class HeadlessClients:
         """Who the GM command acts on: an online character is selected; an offline character of Farsight's
         own account is logged in instead (so the command applies to itself). Others must be online."""
         c = await asyncio.to_thread(self._char_row, realm, name)
-        svc, _ = self._creds()
-        if (c["username"] or "").upper() == svc.upper():
+        if (c["username"] or "").upper() in self._gm_files():
             return 0, c["name"]
         if not c["online"]:
             raise ClientError(f"{c['name']} is offline; the server keeps cooldowns and instance binds of online "
@@ -842,12 +891,9 @@ class HeadlessClients:
                                gender: int, level: int | None, items: list[int], gold: int) -> dict:
         """testchar: create a character on Farsight's own account through the game protocol, then log it in
         and add, equip and save its gear with GM commands. No database writes."""
-        sid, s = await self._gm_session(realm, actor)
-        w = s["world"]
         created = None
         if race and class_id:
-            if w.state == "in_world":
-                await self.logout(sid, actor)
+            sid, s = await self._gm_session(realm, actor, new=True)
             created = await self.create(sid, actor, name, race, class_id, gender)
             if created.get("result") != "success":
                 raise ClientError(f"character create failed: {created['result']}")

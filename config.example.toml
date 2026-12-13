@@ -93,6 +93,11 @@ log_file = "/home/william/skyfire/stable/logs/Auth.log"
 auth_host = "127.0.0.1"
 auth_port = 3724
 world_host = "127.0.0.1"
+# More GM test accounts for test characters once the main one is full (the realm allows
+# characters_per_account each). user=/password= files, made by
+# deploy/create_ra_account.py --name FARSIGHT2 --out ~/farsight-secrets/gm-FARSIGHT2.cnf
+# extra_gm_credentials_files = ["~/farsight-secrets/gm-FARSIGHT2.cnf"]
+# characters_per_account = 11
 
 [remote]
 # Phase 7c remote features (Auction House, ...). Admins and the agent may use them on the DEV realm only,

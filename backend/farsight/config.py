@@ -70,6 +70,8 @@ class Config:
     client_auth_port: int = 3724
     client_world_host: str = "127.0.0.1"
     client_gm_character: str = "Farsighteye"
+    client_extra_gm_files: list = field(default_factory=list)  # more GM test accounts (user=/password= files) for test characters
+    client_chars_per_account: int = 11  # the realm's CharactersPerRealm
     # Phase 7c: remote features. DEV test player accounts (admin/agent testing only) and the
     # mod-farsight-remote secret per realm.
     remote_dev_accounts: list[str] = field(default_factory=list)
@@ -105,8 +107,9 @@ def _check_bind(addr: str) -> None:
 def _service_accounts(raw: dict, cmd: dict) -> list[str]:
     """[accounts] service_accounts, plus the RA account's own name (from its credentials file)."""
     out = [s.upper() for s in raw.get("accounts", {}).get("service_accounts", [])]
-    f = cmd.get("ra_credentials_file")
-    if f and Path(f).expanduser().is_file():
+    for f in [cmd.get("ra_credentials_file")] + list(raw.get("client", {}).get("extra_gm_credentials_files", [])):
+        if not f or not Path(f).expanduser().is_file():
+            continue
         for line in Path(f).expanduser().read_text(encoding="utf-8").splitlines():
             if line.strip().startswith("user="):
                 out.append(line.split("=", 1)[1].strip().upper())
@@ -176,6 +179,8 @@ def load(path: str | None = None) -> Config:
         client_auth_port=int(raw.get("client", {}).get("auth_port", 3724)),
         client_world_host=raw.get("client", {}).get("world_host", "127.0.0.1"),
         client_gm_character=raw.get("client", {}).get("gm_character", "Farsighteye"),
+        client_extra_gm_files=[str(Path(f).expanduser()) for f in raw.get("client", {}).get("extra_gm_credentials_files", [])],
+        client_chars_per_account=int(raw.get("client", {}).get("characters_per_account", 11)),
         remote_dev_accounts=[a.upper() for a in raw.get("remote", {}).get("dev_test_accounts", [])],
         remote_credentials_dir=str(Path(raw.get("remote", {}).get("credentials_dir", "~/farsight-secrets")).expanduser()),
         remote_secret_files={k: str(Path(v).expanduser()) for k, v in raw.get("remote", {}).get("secret_files", {}).items()},
