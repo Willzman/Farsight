@@ -190,11 +190,14 @@ def register(app, ctx, require_user, require_admin) -> None:
         if "by_class" not in glyph_cache:
             realm = who.realms(ctx.cfg.realms)[0]
             rows = await asyncio.to_thread(armory.q, ctx.cfg.realms[realm].world_db,
-                                           "SELECT subclass, spellid_1 FROM item_template WHERE class = 16")
+                                           "SELECT subclass, spellid_1, spellid_2, spellid_3 FROM item_template "
+                                           "WHERE class = 16")
             spell_to_glyph = {s: g for g, s in lk.glyph_spell.items()}
             by_class: dict[int, set] = {}
             for r in rows:
-                g = spell_to_glyph.get(r["spellid_1"])
+                # glyph items: spell 1 is the generic "learn" (483), spell 2 teaches the glyph
+                g = next((spell_to_glyph[s] for s in (r["spellid_2"], r["spellid_1"], r["spellid_3"])
+                          if s in spell_to_glyph), None)
                 if g:
                     by_class.setdefault(r["subclass"], set()).add(g)
             glyph_cache["by_class"] = by_class

@@ -90,7 +90,8 @@ const tipData = new Map();
 let tipSeq = 0;
 function tipAttr(html) { const k = "t" + (++tipSeq); tipData.set(k, html); return `data-tip="${k}"`; }
 function showTip(el, x, y) {
-  const html = tipData.get(el.dataset.tip);
+  const v = tipData.get(el.dataset.tip);
+  const html = typeof v === "function" ? v() : v;   // functions: built on hover (comparison data may load later)
   if (!html) return;
   tip.innerHTML = html;
   tip.hidden = false;
@@ -321,7 +322,7 @@ async function ah(qs) {
   const ids = [...new Set(r.auctions.map((a) => a.item))];
   if (ids.length) {
     const d = await api(`/api/${S.realm}/items?ids=${ids.join(",")}`);
-    for (const el of view.querySelectorAll("[data-item]")) tipData.set(el.dataset.tip, itemTip(d.items[el.dataset.item], { compare: true }));
+    for (const el of view.querySelectorAll("[data-item]")) tipData.set(el.dataset.tip, () => itemTip(d.items[el.dataset.item], { compare: true }));
   }
   for (const a of view.querySelectorAll("a[data-hist]")) a.onclick = (e) => { e.preventDefault(); history_(a.dataset.hist); };
 }
