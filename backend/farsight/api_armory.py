@@ -101,6 +101,11 @@ def register(app, ctx, require_user, require_admin) -> None:
         c.pop("account", None) if not who.admin else None
         return {**envelope(realm), "character": c}
 
+    @app.get("/api/{realm}/character/{name}/statistics")
+    async def statistics_(realm: str, name: str, who: Who = Depends(require_user)):
+        realm_for(who, realm)
+        return {**envelope(realm), **await run(armory.statistics, realm, name)}
+
     @app.get("/api/{realm}/character/{name}/achievements")
     async def achievements(realm: str, name: str, incomplete: int = 0, who: Who = Depends(require_user)):
         realm = realm_for(who, realm)

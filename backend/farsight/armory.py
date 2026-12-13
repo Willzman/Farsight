@@ -293,6 +293,41 @@ class Armory:
                 key=lambda x: -max(c2["date"] or 0 for c2 in x["criteria"]))
         return res
 
+    def statistics(self, realm: str, name: str) -> dict:
+        """Statistics (achievements with the counter flag): their value is the criteria counter the server keeps
+        in character_achievement_progress. Flags: 8 = sum of the criteria, 16 = the highest one; otherwise the
+        highest (most statistics have one criteria)."""
+        lk = self.lk.ensure()
+        c = self._char(realm, name)
+        prog = self.q(self.realm(realm).characters_db,
+                      "SELECT criteria, counter, date FROM character_achievement_progress WHERE guid = %s", (c["guid"],))
+        vals: dict[int, list] = {}
+        dates: dict[int, int] = {}
+        for p in prog:
+            for ach, _node, _amount in lk.achievement_root(p["criteria"]):
+                if lk.achievements.get(ach, {}).get("flags", 0) & 1:
+                    vals.setdefault(ach, []).append(p["counter"])
+                    dates[ach] = max(dates.get(ach, 0), p["date"] or 0)
+
+        def path(cat):
+            names = []
+            while cat is not None and cat in lk.ach_categories and cat != 1:
+                names.append(lk.ach_categories[cat]["name"])
+                cat = lk.ach_categories[cat]["parent"]
+            return list(reversed(names))
+
+        groups: dict[str, list] = {}
+        for ach, v in vals.items():
+            a = lk.achievements.get(ach, {})
+            value = sum(v) if a.get("flags", 0) & 8 else max(v)
+            if not value:
+                continue
+            pth = path(a.get("category"))
+            groups.setdefault(" / ".join(pth) or "Other", []).append(
+                {"id": ach, "name": a.get("name"), "value": value, "date": dates.get(ach) or None})
+        out = [{"category": k, "statistics": sorted(v, key=lambda x: x["name"] or "")} for k, v in sorted(groups.items())]
+        return {"name": c["name"], "count": sum(len(g["statistics"]) for g in out), "categories": out}
+
     def collections(self, realm: str, name: str) -> dict:
         lk = self.lk.ensure()
         c = self._char(realm, name)

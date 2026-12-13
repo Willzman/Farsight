@@ -168,7 +168,7 @@ async function search(q) {
 }
 
 // ---------------- character ----------------
-const TABS = [["profile", "Profile"], ["talents", "Talents"], ["achievements", "Achievements"], ["reputation", "Reputation"],
+const TABS = [["profile", "Profile"], ["talents", "Talents"], ["achievements", "Achievements"], ["statistics", "Statistics"], ["reputation", "Reputation"],
   ["collections", "Collections"], ["progression", "Raids & dungeons"], ["activity", "Activity"]];
 
 async function character(realm, name, tab) {
@@ -192,7 +192,7 @@ async function character(realm, name, tab) {
   if (tab === "talents") return talentsTab(t, c);
   if (tab === "reputation") return repTab(t, c);
   const data = await api(`/api/${enc(realm)}/character/${enc(c.name)}/${tab === "achievements" ? "achievements?incomplete=1" : tab}`);
-  ({ achievements: achTab, collections: collTab, progression: progTab, activity: actTab }[tab] || (() => {}))(t, data, realm);
+  ({ achievements: achTab, statistics: statTab, collections: collTab, progression: progTab, activity: actTab }[tab] || (() => {}))(t, data, realm);
 }
 
 function profileTab(t, c) {
@@ -629,6 +629,13 @@ async function ahSell(base, guid, count, box) {
     alert(r.ok ? "Posted." : "The auction house said: " + r.result);
     $("rbagsBtn").onclick();
   } catch (err) { if (err.message !== "cancelled") alert(err.message); }
+}
+
+function statTab(t, d) {
+  const isMoney = (n) => /gold|money|copper/i.test(n || "");
+  t.innerHTML = d.count ? d.categories.map((g) => `<div class="card" style="margin-bottom:10px"><h2>${esc(g.category)}</h2><table>
+    ${g.statistics.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${isMoney(x.name) ? money(x.value) : x.value.toLocaleString()}</td></tr>`).join("")}</table></div>`).join("")
+    : `<p class="muted">No statistics recorded yet.</p>`;
 }
 
 // ---------------- talent calculator ----------------
