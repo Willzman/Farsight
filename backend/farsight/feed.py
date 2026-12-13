@@ -273,5 +273,5 @@ class RealmFeed:
                   "power_type": p.get("power_type"),
                   "power_pct": round(100.0 * p["power"] / p["max_power"], 1) if p.get("max_power") else None,
                   "group": p.get("group"), "vehicle": p.get("vehicle"), "taxi": p.get("taxi"),
-                  "instance": p.get("instance")})
+                  "instance": p.get("instance"), "ai": p.get("ai")})
         return v
