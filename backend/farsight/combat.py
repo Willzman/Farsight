@@ -141,6 +141,13 @@ class Combat:
         evs = [e for e in evs if (not started or e.get("t", 0) >= started) and (not stopped or e.get("t", 0) <= stopped + 2000)]
         targets = {t["guid"]: t for t in raw.get("targets", [])}
         kills = []
+        for t in targets.values():   # killing blows seen in the combat log (pets and totems too)
+            if t.get("killed"):
+                kills.append({"by": actors[t["killed_by"]]["name"] if t.get("killed_by") in actors else t.get("killed_by"),
+                              "by_pet": t.get("by_pet", False), "entry": t["entry"], "creature": t["guid"],
+                              "player": t.get("player", False),
+                              "time_to_kill_s": round((t["killed"] - t["first"]) / 1000, 1), "damage": t["damage"]})
+        seen = {k["creature"] for k in kills}
         for e in evs:
             g = e.get("guid")
             if g not in actors:
@@ -148,7 +155,7 @@ class Combat:
             if e["type"] == "death":
                 actors[g].setdefault("deaths", 0)
                 actors[g]["deaths"] += 1
-            elif e["type"] == "kill":
+            elif e["type"] == "kill" and e.get("creature") not in seen:
                 t = targets.get(e.get("creature"))
                 kills.append({"by": actors[g]["name"], "entry": e.get("entry"), "creature": e.get("creature"),
                               "time_to_kill_s": round((e["t"] - t["first"]) / 1000, 1) if t else None,

@@ -461,6 +461,7 @@ class Runner:
                 raise StepError("check combat needs a stopped combat log capture (combatlog on, then off) first")
             who = next((a for a in summ["characters"] if a["name"].lower() == char.lower()), summ["characters"][0])
             got = {"damage_done": who["damage_done"], "healing_done": who["healing_done"], "dps": who["dps"],
+                   "kills": sum(1 for k in summ.get("kills", []) if k.get("by") == who["name"]),
                    "spells": sorted({sp["spell"] for sp in who["spells"] if sp["hits"]}), "deaths": who["deaths"]}
             out["combat"] = got
             for k in ("damage_done", "healing_done", "dps"):
@@ -469,6 +470,8 @@ class Runner:
             missing = [x for x in c.get("spells", []) if int(x) not in got["spells"]]
             if missing:
                 raise StepFail(f"no hits in the combat log from spell(s) {missing}; seen {got['spells']}")
+            if "kills_at_least" in c and got["kills"] < int(c["kills_at_least"]):
+                raise StepFail(f"{who['name']} killed {got['kills']}, expected at least {c['kills_at_least']}")
             if "deaths" in c and got["deaths"] != int(c["deaths"]):
                 raise StepFail(f"{who['name']} died {got['deaths']} times, expected {c['deaths']}")
         if not out:

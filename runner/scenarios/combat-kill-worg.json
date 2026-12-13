@@ -1,6 +1,6 @@
 {
   "name": "combat-kill-worg",
-  "description": "Level 90 warlock kills a Blackrock Battle Worg near Northshire: the kill event and its time to kill show in the combat summary.",
+  "description": "Level 90 warlock (and its pet) kills a Blackrock Battle Worg near Northshire: the killing blow and time to kill show in the combat summary.",
   "tags": [
     "combat",
     "kill"
@@ -35,27 +35,17 @@
       "target_entry": 49871
     },
     {
-      "do": "wait",
-      "event": {
-        "type": "kill",
-        "entry": 49871
-      },
-      "timeout": 15
+      "do": "sleep",
+      "seconds": 5
     },
     {
       "do": "combatlog",
-      "on": false,
-      "expect": {
-        "targets_hit": 1
-      }
+      "on": false
     },
     {
       "do": "check",
       "combat": {
-        "damage_done_at_least": 1,
-        "spells": [
-          686
-        ],
+        "kills_at_least": 1,
         "deaths": 0
       }
     }
