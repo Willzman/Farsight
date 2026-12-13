@@ -221,7 +221,7 @@ class HeadlessClients:
             raise LookupError(f"no character {name!r} on this account")
         try:
             res = await w.enter_world(c)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_enter", {"session": sid, "character": c.name})
         return res
@@ -230,7 +230,7 @@ class HeadlessClients:
         w = self._get(sid)["world"]
         try:
             await w.chat(channel, text, to)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_chat", {"session": sid, "channel": channel, "to": to, "text": text[:255]})
         return {"sent": True, "channel": channel}
@@ -239,7 +239,7 @@ class HeadlessClients:
         w = self._get(sid)["world"]
         try:
             res = await w.logout()
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_logout", {"session": sid})
         return res
@@ -274,7 +274,7 @@ class HeadlessClients:
         s["last_search"] = time.time()
         try:
             res = await auction.list_items(s["world"], search, page, **filters)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(str(e)) from e
         for a in res["auctions"]:
             s["auctions"][a["id"]] = a
@@ -312,7 +312,7 @@ class HeadlessClients:
         s["bids"].append(now)
         try:
             res = await auction.place_bid(s["world"], auction_id, price)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "remote_ah_" + kind, {"session": sid, "account": s["world"].account,
                                                      "character": s["world"].character.name,
@@ -341,7 +341,7 @@ class HeadlessClients:
         guid = await asyncio.to_thread(self._mailbox_guid, s["realm"], mailbox)
         try:
             return await mail.mail_list(s["world"], guid)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(f"{e} (no answer: not at that mailbox, or not a remote session)") from e
 
     async def mail_take(self, sid: int, actor: str, mail_id: int, money: int | None = None,
@@ -359,7 +359,7 @@ class HeadlessClients:
                 res = await mail.take_money(s["world"], mail_id, money, guid)
             else:
                 res = await mail.take_item(s["world"], mail_id, item_guid, guid)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(f"{e} (no answer: not at that mailbox, not auction mail, or not a remote session)") from e
         self.store.audit(actor, "client_mail_take", {"session": sid, "account": s["world"].account,
                                                     "mail": mail_id, "money": money, "item_guid": item_guid,
@@ -402,7 +402,7 @@ class HeadlessClients:
         s["bids"].append(now)
         try:
             res = await auction.sell_item(w, item, count, bid, buyout, hours)
-        except WorldError as e:
+        except (WorldError, ValueError) as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "remote_ah_sell", {"session": sid, "account": w.account, "character": w.character.name,
                                                   "item_guid": item, "item": it["item"], "count": count, "bid": bid,

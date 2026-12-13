@@ -16,7 +16,7 @@ ACTION = {0: "sell", 1: "cancel", 2: "bid"}
 
 def _auction(r: Reader) -> dict:
     aid, entry = r.u32(), r.u32()
-    ench = [r.unpack("III") for _ in range(10)]
+    ench = [r.unpack("III") for _ in range(8)]  # PROP_ENCHANTMENT_SLOT_0 = 8 in the fork
     _unk, rand_prop, suffix, count, charges, _unk2 = r.unpack("iiIIII")
     owner, start_bid, min_outbid, buyout = r.unpack("QQQQ")
     left_ms = r.u32()
