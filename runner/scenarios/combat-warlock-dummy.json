@@ -33,7 +33,7 @@
     },
     {
       "do": "sleep",
-      "seconds": 2
+      "seconds": 6
     },
     {
       "do": "combatlog"
