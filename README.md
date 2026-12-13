@@ -87,7 +87,7 @@ Farsight runs on the server PC and is reached over ZeroTier:
 - Retention limits and disk warnings keep history from filling the drive.
 - Stale data is flagged clearly, so the map never shows frozen dots that look live.
 - Farsight's own data (audit log, history, test results) is backed up nightly, and Farsight updates with the server's auto-updater.
-- Admin alerts go to Discord: realm down, crashes, low disk, failing test sweeps.
+- Admin alerts show on the website and CLI: realm down, crashes, low disk, failing test sweeps.
 
 ## Who sees what
 

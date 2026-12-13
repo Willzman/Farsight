@@ -237,8 +237,9 @@ the dev realm's playerbots config, and Farsight's test runner never places bids,
    the server through the planned auto-updater; the Farsight backend updates from this repo the same
    way (systemd service, health check, rollback on failure).
 6. **Admin alerts** (Phase 2): realm down, worldserver crash, `mod-farsight` disabled for performance,
-   disk space low, or a test sweep failing badly sends a message to the admin's Discord webhook
-   (configured locally, not in git). Rate-limited so one problem doesn't spam.
+   disk space low, or a test sweep failing badly raises an alert inside Farsight: an alerts list in
+   the API/CLI (`farsight alerts`), a banner on admin pages, and an optional browser notification.
+   Rate-limited so one problem doesn't spam. No external services (Discord etc.) for now.
 
 ## Testing toolkit (admin only; DEV unless stated)
 
@@ -332,7 +333,8 @@ Blizzard's old Armory app. All of them go through the headless client (Phase 7).
 
 **Notifications**
 - Outbid, auction won, auction sold, auction expired; optionally guild events and calendar invites.
-- Delivered as browser notifications, and/or a per-player Discord webhook the player sets themselves.
+- Delivered on the website (notification list) and as optional browser notifications. No Discord or
+  other external services for now.
 - Sourced from the event feed / DB, so they work without the player being logged in remotely.
 
 ## Phases
