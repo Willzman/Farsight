@@ -110,7 +110,7 @@ against the auth DB; what they see depends on their role.
 
 | Role | Signs in with | Realms | Can see / do |
 |---|---|---|---|
-| **Admin** | a GM account (GM level > 0), or the admin token for the agent/CLI | DEV + STABLE | Everything: live map, bot details, test runner and reports, client-data reports, Armory/AH for both realms, GM/playerbot commands on DEV. Cannot use the remote features (GM accounts are refused there). |
+| **Admin** | a GM account (GM level > 0), or the admin token for the agent/CLI | DEV + STABLE | Everything: live map, bot details, test runner and reports, client-data reports, Armory/AH for both realms, GM/playerbot commands on DEV. Remote features on **DEV only**, for testing them (see Remote features). |
 | **Player** | their own real (non-GM, non-bot) game account | **STABLE only** | Armory, Auction House, guild pages and news, calendar, realm status, all for the STABLE realm only. Remote features for their own characters. |
 | **Not signed in** | none | none | Login page only. |
 
@@ -179,10 +179,17 @@ The one exception to "STABLE is view-only": real players can do a few things fro
 Blizzard's old Armory app. All of them go through the headless client (Phase 7).
 
 **Shared rules for every remote feature**
-- **Who:** only real player accounts. Refuse **GM accounts** (any GM level in the auth DB's account
-  access table) and **bot accounts** (playerbot / random-bot accounts; find how mod-playerbots marks
-  them). Check this on the server side on every request, not just in the UI.
-- **Where:** STABLE realm only. All remote features are disabled on DEV.
+- **Who (STABLE):** only real player accounts. Refuse **GM accounts** (any GM level in the auth DB's
+  account access table) and **bot accounts** (playerbot / random-bot accounts; find how mod-playerbots
+  marks them). Check this on the server side on every request, not just in the UI.
+- **Who (DEV, admin testing):** dedicated **test player accounts** on DEV (normal, non-GM, non-bot
+  accounts created for testing, listed in config). Using player-level test accounts means the
+  real player code path is what gets tested. Playerbot accounts are still never used, and tester bots
+  still never use the Auction House; DEV auctions for testing are listed from the test accounts.
+- **Where:** players use them on STABLE only. Admins (and the agent, via the admin token) can use
+  them on **DEV only**, to test them before players rely on them on STABLE. Admins never use remote
+  features on STABLE through the admin role; on STABLE they must sign in with a normal player account
+  like everyone else.
 - **How:** the headless client logs in as the player's character over the real game protocol and sends
   the same packets the real client sends, so the server applies all its normal rules. **No direct DB
   writes** and no changes to `mod-farsight`, which stays read-only.
@@ -195,6 +202,14 @@ Blizzard's old Armory app. All of them go through the headless client (Phase 7).
   every remote action (who, character, action, details, result).
 - **Access:** other real players must be members of the private ZeroTier network to reach the site.
   Website accounts are separate from the admin token used by the agent/CLI.
+
+**Admin/agent testing of remote features (DEV)**
+- API/CLI for each remote feature, so the agent can test them end to end, e.g.
+  `farsight remote ah buyout --realm dev --account <test-account> --auction <id>`,
+  `farsight remote guildchat send --realm dev ...`, `farsight remote calendar rsvp --realm dev ...`.
+- The test runner gets scenarios for each remote feature (buy, outbid notification, sell, collect,
+  guild chat round-trip, RSVP), run on DEV before any remote feature is enabled for players on STABLE.
+- Requests from the admin role or token that target STABLE are refused for every remote action.
 
 **Remote Auction House**
 - **Buy first:** bid and buyout. Optional per-purchase gold cap. Purchases arrive by in-game mail.
@@ -235,7 +250,8 @@ Do them in order; each must be useful on its own.
 ## Rules
 
 - Never touch the STABLE realm except read-only viewing, with one exception: the remote features
-  (AH, guild chat, calendar RSVP) used by real (non-GM, non-bot) players, through the headless client. Never write to game DBs from the viewer; DB reads use a
+  (AH, guild chat, calendar RSVP) used by real (non-GM, non-bot) players, through the headless client.
+  Admins/the agent may use remote features on DEV only, with test player accounts, for testing. Never write to game DBs from the viewer; DB reads use a
   SELECT-only MySQL user.
 - Don't commit client game files or extracted data (see `.gitignore`).
 - Keep docs current: `README.md` (setup), `docs/ARCHITECTURE.md`, `docs/API.md` (every endpoint and

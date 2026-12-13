@@ -18,7 +18,8 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 
 - **STABLE realm = view-only.** Commands, bots and tests run on the DEV realm only. Only exception:
   the remote features (Auction House, guild chat, calendar RSVP) used by real players on their own
-  accounts, never GM or bot accounts, via the headless client (see `docs/PLAN.md`). Tester bots never use the Auction House. The command layer
+  accounts, never GM or bot accounts, via the headless client (see `docs/PLAN.md`). Admins and the agent
+  may use remote features on DEV only, with dedicated test player accounts, to test them first. Tester bots never use the Auction House. The command layer
   must enforce this itself, not rely on the caller.
 - **Every page needs a login** (game account). Roles: **admin** (GM account or agent token) sees both
   realms and everything; **player** (real, non-GM, non-bot account) sees the **STABLE realm only** and

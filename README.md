@@ -83,7 +83,7 @@ Farsight runs on the server PC and is reached over ZeroTier:
 
 Every page needs a login with your game account.
 
-- **Admins** (GM accounts): everything, on both realms: live map, bots, tests, commands on dev.
+- **Admins** (GM accounts): everything, on both realms: live map, bots, tests, commands on dev. Admins can also try the remote features on the dev realm (with test accounts) to test them before players use them on stable.
 - **Players** (normal accounts): the Armory, Auction House, guild, calendar and remote features, for the **stable realm only**.
 - **Bot accounts** can't sign in.
 
