@@ -406,7 +406,7 @@ Do them in order; each must be useful on its own.
    Compiles in the fork.
 2. **Backend + CLI** reading it; trails and event history; wait-for-event API; server logs/crashes;
    retention, stale-data flag, backups, self-updating, admin alerts.
-3. **Web UI:** 2D zone map with extracted map tiles.
+3. **Web UI:** 2D zone map with extracted map tiles. Plan: `docs/PHASE3.md`.
 4. **Login + roles**, then **Armory + Auction House** (view-only; players see STABLE only), incl. guild news, progression, collections,
    tooltips, talent calculator, calendar view and realm status: see the section above.
 5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
