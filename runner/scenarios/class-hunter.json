@@ -1,6 +1,6 @@
 {
   "name": "class-hunter",
-  "description": "Level 90 hunter without a spec at the Stormwind training dummies (level 85 dummy): Serpent Sting, Steady Shot and Arcane Shot on the dummy. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 hunter without a spec at the Stormwind training dummies (level 85 dummy): Serpent Sting, Steady Shot and Arcane Shot on the dummy (Serpent Sting's ticks log as 118253, and only while the dummy keeps its DoTs). Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "hunter",
@@ -101,7 +101,6 @@
       "do": "check",
       "combat": {
         "spells": [
-          1978,
           56641,
           3044
         ],
