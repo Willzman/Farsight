@@ -480,3 +480,32 @@ At most 3 sessions, one per account; closed after 30 min idle / 4 h. Every step 
 {"id":1,"closed":true,"reason":"closed by request","logout":{"logged_out":true}}
 ```
 Event kinds: `connected`, `char_create`, `entered_world`, `chat`, `chat_sent`, `logged_out`, `disconnected`, `parse_error`.
+
+### Remote sessions, mail and Auction House (Phase 7c, admin only, DEV test player accounts)
+
+`POST /api/{realm}/client/sessions` with `{"account": "FSTEST1"}` (`farsight client open --account FSTEST1`)
+opens a **remote session**:
+- only on the DEV realm;
+- only for an account in `[remote] dev_test_accounts`, never FARSIGHT, GM or bot accounts;
+- the password comes from the server's `test-<ACCOUNT>.cnf` and never goes through the API;
+- the client proves the realm's mod-farsight-remote secret at login, so the server lets it use the
+  Auction House and auction mail from anywhere.
+
+If one of the account's characters is in game, the call is refused (409, the login would kick it) unless
+`"kick": true` / `--kick`.
+
+| Endpoint | CLI | What |
+|---|---|---|
+| `GET /api/client/sessions/{id}/mail?mailbox=` | `farsight client mail ID [--mailbox SPAWN]` | mail list. Remote sessions need no mailbox; others give the mailbox spawn the character stands at |
+| `POST /api/client/sessions/{id}/mail/take` `{mail, money \| item_guid, mailbox}` | `farsight client mail-take ID --mail M --money N` / `--item-guid G` | take the gold or an item. Remotely: auction house mail only (the server refuses the rest) |
+| `POST /api/client/sessions/{id}/ah/search` `{search, page, quality, item_class, subclass, inv_type, level_min, level_max, usable, exact}` | `farsight client ah-search ID [TEXT] [--page N]` | one page (50) of the faction's auction house; at most one search per 2 s |
+| `POST /api/client/sessions/{id}/ah/bid` `{auction, price, confirm}` | `farsight client ah-buyout ID --auction A [--confirm T]`, `farsight client ah-bid ID --auction A --price P [--confirm T]` | spend gold, in two steps: the first call returns the price and a `confirm` token (2 minutes, that auction and price only); the second, with the token, bids. At most 10 bids per 10 minutes; audited as `remote_ah_buyout` / `remote_ah_bid` |
+
+`farsight client mail 1 --mailbox 48359` (at the Razor Hill mailbox):
+```json
+{"total":1,"count":1,"mails":[{"id":17,"type":"normal","sender":0,"subject":"Farsight test gold","body":"For testing.","money":1000000,"cod":0,"items":[],"expires_days":30.0,"read":false,"template":0}]}
+```
+`farsight client mail-take 1 --mail 17 --money 1000000 --mailbox 48359`:
+```json
+{"ok":true,"mail":17,"result":"ok","action":"money_taken"}
+```

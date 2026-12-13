@@ -380,7 +380,8 @@ class HeadlessClients:
         w = s["world"]
         it = await asyncio.to_thread(self._bag_item, s["realm"], w.character.guid & 0xFFFFFFFF, item)
         if not it:
-            raise LookupError(f"item {item} is not in {w.character.name}'s inventory (as last saved)")
+            # not in the last saved inventory (e.g. just taken from mail): the server checks ownership itself
+            it = {"item": None, "count": count, "unsaved": True}
         if count > it["count"]:
             raise ClientError(f"the stack has only {it['count']}")
         key = ("sell", item, count, bid, buyout, hours)
@@ -388,7 +389,8 @@ class HeadlessClients:
             tok = secrets.token_urlsafe(12)
             s["confirm"] = {tok: (key, None, time.time() + self.CONFIRM_TTL_S)}
             return {"confirm_needed": True, "confirm": tok, "item_guid": item, "item": it["item"], "count": count,
-                    "bid": bid, "buyout": buyout, "hours": hours,
+                    "bid": bid, "buyout": buyout, "hours": hours, **({"note_item": "not in the last saved "
+                    "inventory; the server checks that the character owns it"} if it.get("unsaved") else {}),
                     "note": "posting costs a deposit (kept if the auction does not sell); repeat with confirm=<token>"}
         want = s["confirm"].pop(confirm, None)
         if not want or want[0] != key or want[2] < time.time():
