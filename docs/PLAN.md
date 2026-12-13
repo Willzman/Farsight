@@ -75,6 +75,23 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
   - `farsight cmd "<gm command>"`
   - `farsight density <zone>`
 
+## Ports
+
+Two realms means two worldservers, so each loads its own copy of `mod-farsight` on its own port.
+
+| What | Bind | Port |
+|---|---|---|
+| Farsight web UI / API (what the user opens) | ZeroTier interface IP | **80** → `http://farsight.home.arpa` |
+| `mod-farsight` in the DEV worldserver | 127.0.0.1 | **8095** |
+| `mod-farsight` in the STABLE worldserver | 127.0.0.1 | **8096** |
+
+Usual SkyFire defaults to avoid: authserver 3724, worldserver 8085 (the second realm uses its own),
+SOAP 7878, RA 3443, MySQL 3306.
+
+Before using these ports, run `sudo ss -tlnp` on the M720q and confirm they're free. If any is taken,
+pick another and update this table. All ports are set in config, never hard-coded. The backend tags all
+data by realm (`dev` / `stable`) and treats the stable feed as view-only.
+
 ## Networking setup (part of Phase 2)
 
 - Install and configure **ZeroNSd** on the M720q (needs a ZeroTier Central API token, kept out of git)

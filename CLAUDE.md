@@ -22,6 +22,8 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 - Network: `mod-farsight` binds to **localhost only**. The Farsight backend/web UI binds to localhost
   and/or the **ZeroTier interface only**, never all interfaces or the public internet. Access is over
   the private ZeroTier network at `http://farsight.home.arpa` (names via ZeroNSd). Token auth always.
+- Ports: see the Ports table in `docs/PLAN.md` (web on ZeroTier :80, module 127.0.0.1:8095 dev /
+  :8096 stable). Check `sudo ss -tlnp` before using any port; all ports are configurable.
 - No secrets in git; use config files that are gitignored, with `*.example` templates committed.
 - **Never commit Blizzard client files or anything extracted from them** (MPQ, DBC/DB2, BLP, map tiles,
   models). Extraction is a local step documented in the README.
