@@ -314,7 +314,7 @@ class Lookups:
         return {**g, "name": s[0], "description": s[1], "icon": self.glyph_icon(gid)}
 
     def glyph_icon(self, gid: int) -> str:
-        """GlyphProperties' own icon is a spellbook rune texture (not in Interface\Icons), so use the
+        """GlyphProperties' own icon is a spellbook rune texture (not in Interface/Icons), so use the
         glyph spell's icon, else the inscription icon glyph items have."""
         g = self.glyphs.get(gid) or {}
         icon = self.spell(g.get("spell", 0))["icon"]
