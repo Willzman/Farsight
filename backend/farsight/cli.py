@@ -366,6 +366,10 @@ def main(argv=None) -> None:
     c.add_argument("--spawn", type=int)
     c.add_argument("--entry", type=int)
     c.add_argument("--approach", action="store_true", help="run to within 3 yards first")
+    c = csub.add_parser("face", help="turn to an NPC spawn, or to an orientation in radians")
+    c.add_argument("session", type=int)
+    c.add_argument("--spawn", type=int)
+    c.add_argument("--o", type=float)
     c = csub.add_parser("quest", help="accept or hand in a quest at the NPC last talked to (interact first)")
     c.add_argument("session", type=int)
     c.add_argument("what", choices=["accept", "complete"])
@@ -641,6 +645,8 @@ def main(argv=None) -> None:
         elif a.action == "interact":
             out = call(f"/api/client/sessions/{a.session}/interact", method="POST",
                        body={"spawn": a.spawn, "entry": a.entry, "approach": a.approach})
+        elif a.action == "face":
+            out = call(f"/api/client/sessions/{a.session}/face", method="POST", body={"spawn": a.spawn, "o": a.o})
         elif a.action == "quest":
             out = call(f"/api/client/sessions/{a.session}/quest/{a.what}", method="POST",
                        body={"quest": a.quest, "reward": a.reward})

@@ -33,7 +33,7 @@ from .waiter import STATE_KEYS, Waiter, event_matches, state_matches
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "interact", "gossip", "quest", "cast", "equip",
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "gossip", "quest", "cast", "equip",
               "wait", "check", "sleep", "combatlog")
 MAX_STEPS = 200
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
@@ -310,6 +310,8 @@ class Runner:
         if do == "move":
             return await hc.move(ctx["sid"], actor, float(st["x"]), float(st["y"]), float(st["z"]),
                                  not st.get("straight", False))
+        if do == "face":
+            return await hc.face(ctx["sid"], actor, st.get("spawn"), st.get("o"))
         if do == "interact":
             return await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
         if do == "gossip":

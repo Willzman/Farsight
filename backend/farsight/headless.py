@@ -708,7 +708,8 @@ class HeadlessClients:
         w = s["world"]
         target = 0
         if target_spawn:
-            target, _ = await asyncio.to_thread(self._npc, s["realm"], w, target_spawn, None)
+            target, info = await asyncio.to_thread(self._npc, s["realm"], w, target_spawn, None)
+            await self._face_point(w, info["spawn_pos"])   # turn to it first, as a player would
         elif target_self:
             target = w.character.guid
         try:
@@ -718,6 +719,30 @@ class HeadlessClients:
         self.store.audit(actor, "client_cast", {"session": sid, "spell": spell, "target_spawn": target_spawn,
                                                 "result": res["result"]})
         return res
+
+    async def _face_point(self, w, pt: dict) -> float:
+        p = w.position
+        o = math.atan2(pt["y"] - p["y"], pt["x"] - p["x"]) % (2 * math.pi)
+        if abs((p.get("o") or 0) - o) > 0.02:
+            await actions.face(w, o)
+            await asyncio.sleep(0.15)
+        return o
+
+    async def face(self, sid: int, actor: str, spawn: int | None = None, o: float | None = None) -> dict:
+        """Turn to an NPC spawn, or to orientation o (radians)."""
+        s = self._acting(sid)
+        w = s["world"]
+        try:
+            if spawn:
+                _, info = await asyncio.to_thread(self._npc, s["realm"], w, spawn, None)
+                o = await self._face_point(w, info["spawn_pos"])
+            elif o is not None:
+                await actions.face(w, float(o) % (2 * math.pi))
+            else:
+                raise ClientError("give spawn or o")
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        return {"o": round(w.position.get("o") or o, 3)}
 
     async def equip(self, sid: int, actor: str, bag: int, slot: int, to: int | None = None) -> dict:
         s = self._acting(sid)

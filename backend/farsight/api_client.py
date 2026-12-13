@@ -78,6 +78,11 @@ class InteractBody(BaseModel):
     approach: bool = False
 
 
+class FaceBody(BaseModel):
+    spawn: int | None = None
+    o: float | None = None
+
+
 class QuestBody(BaseModel):
     quest: int
     reward: int = 0
@@ -134,6 +139,10 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/interact")
     async def interact(sid: int, body: InteractBody, actor: str = Depends(require_admin)):
         return await run(hc.interact(own(sid), actor, body.spawn, body.entry, body.approach))
+
+    @app.post("/api/client/sessions/{sid}/face")
+    async def face(sid: int, body: FaceBody, actor: str = Depends(require_admin)):
+        return await run(hc.face(own(sid), actor, body.spawn, body.o))
 
     @app.post("/api/client/sessions/{sid}/quest/{action}")
     async def quest(sid: int, action: str, body: QuestBody, actor: str = Depends(require_admin)):
