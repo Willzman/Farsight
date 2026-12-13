@@ -1,0 +1,17 @@
+{
+  "name": "combat-kill-worg",
+  "description": "Level 90 warlock kills a Blackrock Battle Worg near Northshire: the kill event and its time to kill show in the combat summary.",
+  "tags": ["combat", "kill"],
+  "covers": [{"kind": "npc", "id": 49871}],
+  "character": "Fswarlock",
+  "steps": [
+    {"do": "gm", "command": "go xyz -8972.5 -48.0 92.0 0", "wait": 3},
+    {"do": "gm", "command": "respawn"},
+    {"do": "sleep", "seconds": 2},
+    {"do": "combatlog"},
+    {"do": "cast", "spell": 686, "target_spawn": 168237},
+    {"do": "wait", "event": {"type": "kill", "entry": 49871}, "timeout": 15},
+    {"do": "combatlog", "on": false, "expect": {"targets_hit": 1}},
+    {"do": "check", "combat": {"damage_done_at_least": 1, "spells": [686], "deaths": 0}}
+  ]
+}
