@@ -69,6 +69,7 @@ class MoveBody(BaseModel):
     x: float
     y: float
     z: float
+    path: bool = True
 
 
 class InteractBody(BaseModel):
@@ -123,7 +124,7 @@ def register(app, ctx, require_admin) -> None:
 
     @app.post("/api/client/sessions/{sid}/move")
     async def move(sid: int, body: MoveBody, actor: str = Depends(require_admin)):
-        return await run(hc.move(own(sid), actor, body.x, body.y, body.z))
+        return await run(hc.move(own(sid), actor, body.x, body.y, body.z, body.path))
 
     @app.post("/api/client/sessions/{sid}/interact")
     async def interact(sid: int, body: InteractBody, actor: str = Depends(require_admin)):

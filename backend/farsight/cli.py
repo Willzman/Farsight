@@ -311,7 +311,9 @@ def main(argv=None) -> None:
     c.add_argument("--money", type=int)
     c.add_argument("--item-guid", type=int)
     c.add_argument("--mailbox", type=int)
-    c = csub.add_parser("move", help="run in a straight line to x y z (testing sessions; no path finding)")
+    c = csub.add_parser("move", help="run to x y z along the server's navmesh path (testing sessions); "
+                        "--straight for a straight line")
+    c.add_argument("--straight", action="store_true")
     c.add_argument("session", type=int)
     c.add_argument("x", type=float)
     c.add_argument("y", type=float)
@@ -530,7 +532,8 @@ def main(argv=None) -> None:
             out = call(f"/api/{a.realm}/client/sessions", method="POST", timeout=60,
                        body={"account": a.account, "kick": a.kick})
         elif a.action == "move":
-            out = call(f"/api/client/sessions/{a.session}/move", method="POST", body={"x": a.x, "y": a.y, "z": a.z})
+            out = call(f"/api/client/sessions/{a.session}/move", method="POST", body={"x": a.x, "y": a.y, "z": a.z,
+                                                                                         "path": not a.straight})
         elif a.action == "interact":
             out = call(f"/api/client/sessions/{a.session}/interact", method="POST",
                        body={"spawn": a.spawn, "entry": a.entry, "approach": a.approach})

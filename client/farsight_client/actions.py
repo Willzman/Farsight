@@ -215,6 +215,62 @@ async def move_to(s: WorldSession, x: float, y: float, z: float, speed: float = 
             "seconds": round(total, 1)}
 
 
+async def move_path(s: WorldSession, points: list, speed: float = RUN_SPEED) -> dict:
+    """Run along a path (points from the server's navmesh, e.g. mod-farsight /v1/path): face the first
+    leg, start forward, heartbeats along the legs (facing each leg), stop at the last point."""
+    if s.state != "in_world" or not s.character:
+        raise WorldError("not in the world")
+    p = s.position
+    pts = [(p["x"], p["y"], p["z"])] + [tuple(map(float, q[:3])) for q in points]
+    legs = [(a, b, math.dist(a, b)) for a, b in zip(pts, pts[1:]) if math.dist(a, b) > 0.05]
+    if not legs:
+        return {"x": p["x"], "y": p["y"], "z": p["z"], "o": p.get("o", 0.0), "yards": 0.0, "seconds": 0.0}
+    dist = sum(d for _, _, d in legs)
+    if dist > MAX_MOVE_YARDS * 1.5:
+        raise WorldError(f"{dist:.0f} yards is too far for one move")
+    speed = max(1.0, min(float(speed), RUN_SPEED))
+    g = s.character.guid
+
+    def heading(a, b):
+        return math.atan2(b[1] - a[1], b[0] - a[0]) % (2 * math.pi)
+
+    o = heading(legs[0][0], legs[0][1])
+    x0, y0, z0 = pts[0]
+    s.send("MSG_MOVE_SET_FACING", movement_packet("MSG_MOVE_SET_FACING", g, x0, y0, z0, o, 0, _ms(s)))
+    s.send("MSG_MOVE_START_FORWARD", movement_packet("MSG_MOVE_START_FORWARD", g, x0, y0, z0, o, MOVEFLAG_FORWARD, _ms(s)))
+    await s._w.drain()
+    total = dist / speed
+    t0 = time.monotonic()
+    while True:
+        await asyncio.sleep(HEARTBEAT_S)
+        done = min(dist, (time.monotonic() - t0) * speed)
+        if done >= dist:
+            break
+        acc = 0.0
+        for a, b, d in legs:
+            if acc + d >= done:
+                f = (done - acc) / d
+                cx, cy, cz = a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f
+                no = heading(a, b)
+                break
+            acc += d
+        if abs(no - o) > 0.01:
+            o = no
+            s.send("MSG_MOVE_SET_FACING", movement_packet("MSG_MOVE_SET_FACING", g, cx, cy, cz, o, MOVEFLAG_FORWARD, _ms(s)))
+        s.send("MSG_MOVE_HEARTBEAT", movement_packet("MSG_MOVE_HEARTBEAT", g, cx, cy, cz, o, MOVEFLAG_FORWARD, _ms(s)))
+        s.position.update(x=round(cx, 2), y=round(cy, 2), z=round(cz, 2), o=round(o, 3))
+        await s._w.drain()
+    x, y, z = legs[-1][1]
+    o = heading(legs[-1][0], legs[-1][1])
+    s.send("MSG_MOVE_STOP", movement_packet("MSG_MOVE_STOP", g, x, y, z, o, 0, _ms(s)))
+    await s._w.drain()
+    s.position.update(x=round(x, 2), y=round(y, 2), z=round(z, 2), o=round(o, 3))
+    s._event("moved", x=round(x, 2), y=round(y, 2), z=round(z, 2), yards=round(dist, 1), seconds=round(total, 1),
+             points=len(legs))
+    return {"x": round(x, 2), "y": round(y, 2), "z": round(z, 2), "o": round(o, 3), "yards": round(dist, 1),
+            "seconds": round(total, 1), "points": len(legs)}
+
+
 async def face(s: WorldSession, o: float) -> dict:
     p = s.position
     s.send("MSG_MOVE_SET_FACING", movement_packet("MSG_MOVE_SET_FACING", s.character.guid, p["x"], p["y"], p["z"], o, 0, _ms(s)))

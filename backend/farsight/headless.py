@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import math
 import os
 import re
 import secrets
@@ -605,13 +606,44 @@ class HeadlessClients:
         return guid, {"spawn": r["guid"], "entry": r["id"], "spawn_pos": {"x": r["x"], "y": r["y"], "z": r["z"]},
                       "distance": round(dist, 1)}
 
-    async def move(self, sid: int, actor: str, x: float, y: float, z: float) -> dict:
-        s = self._acting(sid)
+    async def _path(self, realm: str, w, x: float, y: float, z: float) -> dict:
+        """mod-farsight GET /v1/path: the server's navmesh path from the character to (x, y, z)."""
+        import httpx
+        rc = self.cfg.realms[realm]
+        if not rc.feed_url or not rc.feed_token:
+            raise ClientError("no mod-farsight feed configured for path queries")
         try:
-            res = await actions.move_to(s["world"], x, y, z)
+            async with httpx.AsyncClient(timeout=5) as c:
+                r = await c.get(rc.feed_url + "/v1/path", headers={"Authorization": f"Bearer {rc.feed_token}"},
+                                params={"guid": w.character.guid & 0xFFFFFFFF, "x": x, "y": y, "z": z})
+        except httpx.HTTPError as e:
+            raise ClientError(f"path query failed: {e}") from e
+        if r.status_code == 404 and "not found" in r.text:
+            raise ClientError("this worldserver's mod-farsight has no /v1/path; use path=false for a straight line")
+        if r.status_code != 200:
+            raise ClientError(f"path query: {r.status_code} {r.text[:200]}")
+        return r.json()
+
+    async def move(self, sid: int, actor: str, x: float, y: float, z: float, path: bool = True) -> dict:
+        s = self._acting(sid)
+        w = s["world"]
+        try:
+            if path:
+                pr = await self._path(s["realm"], w, x, y, z)
+                kinds = pr.get("type_names", [])
+                if not pr.get("points") or "nopath" in kinds:
+                    raise ClientError(f"no path on the navmesh to that point ({', '.join(kinds) or 'empty'}); "
+                                      "path=false runs a straight line")
+                res = await actions.move_path(w, pr["points"][1:] if len(pr["points"]) > 1 else pr["points"])
+                end = pr["points"][-1]
+                res.update(path=kinds, reached=math.dist(end, (x, y, z)) < 3.0)
+            else:
+                res = await actions.move_to(w, x, y, z)
+                res["path"] = ["straight"]
         except WorldError as e:
             raise ClientError(str(e)) from e
-        self.store.audit(actor, "client_move", {"session": sid, "to": [x, y, z], "yards": res["yards"]})
+        self.store.audit(actor, "client_move", {"session": sid, "to": [x, y, z], "yards": res["yards"],
+                                                "path": res["path"]})
         return res
 
     async def interact(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
