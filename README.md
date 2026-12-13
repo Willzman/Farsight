@@ -1,1 +1,94 @@
 # Farsight
+
+**A headless client and live world viewer for a Mists of Pandaria 5.4.8 private server.**
+
+Farsight lets you — and, more importantly, an AI agent — **see** the game world live, **do** things in it, and **check** the results, without sitting in the game client. It's built so that most in-game testing (quests, spells, dungeons, spawns, bots) can be run and reviewed from a web page, a CLI, or a JSON API.
+
+> Status: **early planning.** Nothing is implemented yet. See [`docs/PLAN.md`](docs/PLAN.md) for the roadmap.
+
+---
+
+## What it does
+
+| Part | What it gives you |
+|---|---|
+| **Live world viewer** | Every player and bot on a 2D zone map, updating about once a second: position, HP, target, quest state, bot AI state. Click for details, see movement trails, spawn-density heatmaps, and a live event log. |
+| **Command API** | Run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API or CLI. **Dev realm only.** |
+| **Client-data checks** | Compares the server's world database against the real 5.4.8 client data to find broken references: missing display IDs, spells, items, area triggers, quest POIs, plus stacked or duplicate spawns and overcrowded areas. |
+| **Headless client** | A graphics-free client that logs in over the real 5.4.8 protocol, plays a character, and checks every packet the server sends against client data, catching bugs a real client would trip on. |
+| **Test runner** | Scripted scenarios ("take this character through the Jade Forest quest chain") and overnight sweeps that write reports. |
+
+It's designed **JSON-first**: everything visible in the web UI is also available as compact, documented JSON through the API and CLI, so an agent can use it as well as a person can.
+
+## How it fits together
+
+```
+ ┌──────────────────────────── server (Linux) ────────────────────────────┐
+ │  worldserver  ──  mod-farsight  (snapshot + event feed, read-only)     │
+ │       │                 │  HTTP / WebSocket, LAN-only, token auth      │
+ │   SOAP / RA             │                                              │
+ └───────┼─────────────────┼──────────────────────────────────────────────┘
+         │                 │
+ ┌───────┴─────────────────┴──────── Farsight (this repo) ───────────────┐
+ │  backend   – trails, event history, command layer (dev realm only)    │
+ │  web UI    – 2D zone maps, dots, trails, heatmaps, event log          │
+ │  CLI       – `farsight players`, `farsight events --since 5m`, ...    │
+ │  data      – client DBC/DB2 + map tile extraction, cross-checks       │
+ │  client    – headless 5.4.8 test client                               │
+ │  runner    – scripted tests + reports                                 │
+ └───────────────────────────────────────────────────────────────────────┘
+```
+
+- **`mod-farsight`** lives in the server fork (`modules/mod-farsight`) and only reads world state; it never changes anything.
+- **Everything else** lives in this repo.
+
+## Planned CLI
+
+```bash
+farsight status                          # server + realm health, players online
+farsight players                         # everyone online with position, level, state
+farsight trail <name> --minutes 30       # where a character has been
+farsight events --since 5m               # deaths, kills, quests, dungeons, errors
+farsight density "Valley of the Four Winds"   # spawn density + stacked spawns
+farsight cmd ".tele Halfhill"            # GM command (dev realm only)
+```
+
+## Safety rules
+
+- The **stable realm is view-only.** All commands and tests run on the **dev realm** only.
+- The viewer and server module are **read-only**; they never write to the game databases.
+- The server endpoint binds to the **LAN only** and requires a **token**.
+- **No client game files or extracted data are committed** to this repo. You extract them yourself from your own client.
+
+## Requirements (planned)
+
+- A SkyFire_548-based server (5.4.8) with `mod-farsight` built in
+- Python 3.11+ for the backend and CLI
+- A 5.4.8 client (build 18414) to extract map tiles and DBC/DB2 data from
+
+## Setup
+
+_Coming once Phase 1 and 2 are in._
+
+## Roadmap
+
+1. `mod-farsight` server module: snapshot + event feed
+2. Backend + CLI: trails and event history
+3. Web UI: 2D zone maps
+4. Command API (dev realm only), including playerbot commands
+5. Client-data extraction + cross-checks + spawn reports
+6. Headless client
+7. Test runner + reports; in-game addon and launcher reporting
+
+Details in [`docs/PLAN.md`](docs/PLAN.md).
+
+## Related
+
+- Server fork: [Willzman/SkyFire_548](https://github.com/Willzman/SkyFire_548)
+- Launcher: [Willzman/MoP-5.4.8-Launcher](https://github.com/Willzman/MoP-5.4.8-Launcher)
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
+
+World of Warcraft and Mists of Pandaria are trademarks of Blizzard Entertainment. This project is not affiliated with or endorsed by Blizzard, and ships no Blizzard game files.

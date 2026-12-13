@@ -1,0 +1,100 @@
+# Farsight: Plan
+
+## Context
+
+- **Server:** WoW Mists of Pandaria 5.4.8 (build 18414; verify) private server based on
+  [Willzman/SkyFire_548](https://github.com/Willzman/SkyFire_548), a fork of ProjectSkyfire/SkyFire_548.
+  - Branches: `main` = mirror of upstream (never commit to it), `stable` = deployed server,
+    `feature/...` = new work merged into `stable` via PR.
+  - The fork has a `modules/` folder for self-contained modules. Keep core edits minimal;
+    add ScriptMgr hooks only when a module needs them.
+- **Host:** Lenovo ThinkCentre M720q, Ubuntu Server 24.04, on the LAN.
+- **Realms:** a **DEV** realm and a **STABLE** realm. At most ~4 real players.
+- **Bots:** the dev realm runs playerbots (ported from ProjectSkyFire-Modules/mod-playerbots and
+  LoA-Pandaria-Playerbots).
+- **Client:** full 5.4.8 client (MPQ archives) on a Windows PC, plus a custom launcher:
+  [Willzman/MoP-5.4.8-Launcher](https://github.com/Willzman/MoP-5.4.8-Launcher).
+- **Primary user is an AI agent** (Claude) doing most in-game testing. Everything must be usable as
+  compact, documented JSON (HTTP API + a CLI that prints JSON), not just as a web page. The web UI is
+  for the human to watch along.
+
+## Goal
+
+One tool that lets an agent **see** the world live, **do** things in it, and **check** results:
+
+1. Live world viewer (positions, HP, targets, quest state, bot AI state, events).
+2. Command API (GM commands + playerbot commands), **DEV realm only**.
+3. Client-data cross-check (server DB vs client DBC/DB2).
+4. Headless test client that speaks the real 5.4.8 protocol and validates what the server sends
+   against client data.
+5. Test runner + reports (scripted scenarios, overnight sweeps).
+
+## Architecture
+
+Propose changes if you find better options, but explain why.
+
+### Server side: `mod-farsight`
+
+In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight`.
+
+- Snapshot of all players/bots (and creatures near players) at ~1 Hz, taken safely relative to the
+  map update threads. **Check how SkyFire's MapUpdater threading works first.**
+- Event feed: deaths, kills, quest accept/complete/fail, dungeon enter/leave, boss encounter state,
+  loot, errors.
+- Served over a small HTTP + WebSocket endpoint. **LAN-only bind, token auth, read-only.**
+- Config in `modules/mod-farsight.conf`: enable flag, bind address, port, token, snapshot rate,
+  creature radius.
+
+### This repo
+
+- **Backend** (Python + FastAPI unless there's a strong reason otherwise): consumes the module feed,
+  stores short position history (trails) and event history, and exposes the API.
+- **Command layer:** wraps SkyFire SOAP/remote console + playerbot commands. **Must refuse to run
+  anything against the STABLE realm.**
+- **Web UI:** 2D zone maps using minimap/worldmap tiles extracted from the client; entity dots, click
+  for details, trails, density heatmap, event log.
+- **Client-data tools:** extract DBC/DB2 + map tiles from the client (reuse SkyFire's extractors where
+  possible); cross-check world DB references (display IDs, spells, items, maps, area triggers, quest
+  POIs); detect stacked/duplicate spawns and abnormal spawn density.
+- **Headless client** (later phase): login (SRP6 + header encryption), character select, enter world,
+  move, interact, cast. Mirror packet layouts/opcodes from the SkyFire source. Validate incoming
+  packets (sizes, ordering, IDs that must exist in client data).
+- **CLI** (`farsight`), JSON output by default, e.g.:
+  - `farsight status`
+  - `farsight players`
+  - `farsight trail <name> --minutes 30`
+  - `farsight events --since 5m`
+  - `farsight cmd "<gm command>"`
+  - `farsight density <zone>`
+
+## Phases
+
+Do them in order; each must be useful on its own.
+
+1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
+2. **Backend + CLI** reading it; trails and event history.
+3. **Web UI:** 2D zone map with extracted map tiles.
+4. **Command API** (DEV realm only), including playerbot commands.
+5. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
+6. **Headless client.**
+7. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
+   screenshots and crash logs into Farsight.
+
+## Rules
+
+- Never touch the STABLE realm except read-only viewing. Never write to game DBs from the viewer.
+- Don't commit client game files or extracted data (see `.gitignore`).
+- Keep docs current: `README.md` (setup), `docs/ARCHITECTURE.md`, `docs/API.md` (every endpoint and
+  CLI command with example JSON output), and `CLAUDE.md`.
+
+## First task
+
+Before writing code, read the SkyFire_548 source (the fork) to confirm:
+
+- how SOAP / remote access work and how they're configured,
+- how map update threading works (where a snapshot can be taken safely),
+- which ScriptMgr hooks exist for the events above, and which would need adding,
+- where opcodes and packet structures live.
+
+Then write a short plan for Phases 1 and 2 with open questions. After approval, implement Phase 1 on
+`feature/world-viewer` in the fork.

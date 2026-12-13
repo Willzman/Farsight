@@ -1,0 +1,47 @@
+# Farsight: notes for Claude
+
+Farsight is a headless client + live world viewer for a WoW Mists of Pandaria 5.4.8 private server
+(SkyFire_548 fork). Its main user is an AI agent doing in-game testing, so **JSON-first**: every
+feature must be usable through the API/CLI, with the web UI as a view on top.
+
+**Read `docs/PLAN.md` first.** It has the full context, architecture, phases and the first task.
+
+## Repos
+
+- This repo: `Willzman/Farsight`, which holds the backend, CLI, web UI, client-data tools, headless client, and test runner.
+- Server fork: `Willzman/SkyFire_548`. The server module `mod-farsight` lives there in
+  `modules/mod-farsight`, on branch `feature/world-viewer`. Never commit to its `main` (upstream mirror);
+  work goes on `feature/...` branches, merged into `stable` via PR.
+- Ideally clone both side by side so the SkyFire source can be read while working here.
+
+## Hard rules
+
+- **STABLE realm = view-only.** Commands, bots and tests run on the DEV realm only. The command layer
+  must enforce this itself, not rely on the caller.
+- The server module and viewer are **read-only**: no writes to game databases.
+- Server endpoint: **LAN-only bind + token auth.** No secrets in git; use config files that are
+  gitignored, with `*.example` templates committed.
+- **Never commit Blizzard client files or anything extracted from them** (MPQ, DBC/DB2, BLP, map tiles,
+  models). Extraction is a local step documented in the README.
+- Keep core SkyFire edits minimal; prefer module code and add ScriptMgr hooks only when needed.
+
+## Conventions
+
+- Backend/CLI: Python 3.11+ (FastAPI), unless a phase plan agreed otherwise.
+- CLI prints JSON by default (`--pretty` for humans). Keep output compact: an agent reads it.
+- Document every endpoint and CLI command in `docs/API.md` with an example response.
+- Work phase by phase (see `docs/PLAN.md`); each phase should be usable on its own.
+- Ask before big architecture changes; propose them with reasons.
+
+## Layout (planned; update as it becomes real)
+
+```
+farsight/
+  backend/      FastAPI service: feed consumer, history, command layer
+  cli/          `farsight` command
+  web/          viewer UI
+  data/         client-data extraction + cross-check scripts (output gitignored)
+  client/       headless 5.4.8 client
+  runner/       test scenarios + reports
+  docs/         PLAN.md, ARCHITECTURE.md, API.md
+```

@@ -1,0 +1,68 @@
+# --- Blizzard client files & anything extracted from them (never commit) ---
+*.MPQ
+*.mpq
+*.dbc
+*.db2
+*.adb
+*.blp
+*.BLP
+*.m2
+*.wmo
+*.adt
+*.wdt
+*.skin
+dbc/
+db2/
+maps/
+vmaps/
+mmaps/
+Buildings/
+cameras/
+extracted/
+client-data/
+tiles/
+web/static/tiles/
+
+# --- Secrets & local config ---
+.env
+*.env
+config.toml
+config.yaml
+config.json
+!*.example*
+*.conf
+!*.conf.dist
+!*.conf.example
+
+# --- Runtime data ---
+*.db
+*.sqlite
+*.sqlite3
+logs/
+*.log
+reports/
+captures/
+*.pcap
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# --- Node / web build ---
+node_modules/
+web/dist/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
