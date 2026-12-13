@@ -682,3 +682,60 @@ account**, from the Armory's **Remote** page or these endpoints. The character i
 {"realm":"dev","t":1797184487000,"auction_mail":[{"mail":22,"character":"Fstesttwo","kind":"won","item":2589,"count":5,"auction":1,"money":0,"has_item":false,"t":1797183434000,"arrived":true,"read":false}],"live":[{"t":1797184487192,"kind":"new_mail"}]}
 ```
 `kind` in `auction_mail`: `outbid`, `won`, `sold`, `expired`, `cancelled`, `cancelled_to_bidder`, `sale_pending`.
+
+## Test runner, sweeps, compare, coverage, known issues (Phase 8, admin only, DEV only)
+
+Design and the scenario format: `docs/PHASE8.md`. Every runner/combat endpoint refuses any realm but
+the `[devtools]` one with 403. Answers carry `t` (ms).
+
+| Endpoint | CLI | What |
+|---|---|---|
+| `GET /api/tests/scenarios` | `farsight test scenarios` | saved scenarios (`runner/scenarios/*.json`): name, description, tags, covers, step count, nightly; a file that doesn't parse shows its `error` |
+| `GET /api/tests/scenarios/{name}` | `farsight test scenario NAME` | one scenario with its steps |
+| `POST /api/dev/tests/run?wait=` `{scenario: NAME}` or a whole scenario | `farsight test run NAME\|FILE.json [--wait]` | start a run (one at a time; queued behind a running one). Without `wait`: `{run, status:"queued"}`; with it, the finished run (as `show`). The CLI exits 1 unless it passed |
+| `GET /api/tests/runs?scenario=&status=&sweep=&build=&limit=` | `farsight test runs [...]` | recent runs, newest first, and `current` (the running one and its step) |
+| `GET /api/tests/runs/{id}` | `farsight test show ID` | one run: build (`rev`, `branch`), status, `failed_step`, `error`, `signature`, known `issue`, every step (`ok`, `ms`, `result`, `error`), the realm's error log lines during the run (`logs`), `combat` summary, `covers` |
+| `POST /api/dev/tests/sweep` `{baseline, tags, confirm}` | `farsight test sweep [--baseline S \| --no-restore] [--tag T] --confirm` | run every nightly scenario now, after restoring the baseline DEV snapshot (needs `confirm`; `baseline:null` runs without a restore) |
+| `GET /api/tests/sweeps` | `farsight test sweeps` | the nightly schedule and recent sweeps (`summary`: results by status, `notes`) |
+| `GET /api/tests/sweeps/{id}` | `farsight test sweep-show ID` | one sweep, its runs, and `compare` with the previous sweep when that one ran on another build |
+| `GET /api/tests/builds` | `farsight test builds` | builds with results: runs, pass, fail, error |
+| `GET /api/tests/compare?a=&b=` | `farsight test compare A B` | latest result per scenario on each build: `changed` (`fixed`, `regressed`, `changed`), `unchanged`, `only_a`/`only_b`, and `commits` between them (`git log A..B` in `[runner] src_dir`) |
+| `GET /api/tests/coverage?kind=` | `farsight test coverage [--kind quest]` | per kind (`quest`, `spell`, `boss`, `dungeon`, `npc`, `item`, `zone`, `feature`): every covered id with its last result, build, when and run count |
+| `GET /api/tests/issues?status=open\|resolved\|ignored\|all` | `farsight test issues [--status all]` | known issues (failures grouped by signature) and `github` settings (repo, token set or not; never the token) |
+| `GET /api/tests/issues/{id}`, `POST` `{status}` | `farsight test issue ID [--status ignored]` | one known issue and its last 20 runs; set it `open`, `resolved` or `ignored` |
+| `GET /api/feedback?days=&limit=` | `farsight feedback [--days 30]` | player feedback, read-only: launcher `bug_reports`, `crash_groups`, `lua_error_groups` with their GitHub issue numbers |
+| `POST /api/dev/combat/start` `{characters, max_seconds}` | `farsight combat start NAME... [--max-seconds 900]` | capture the combat log of up to 20 characters (mod-farsight, `Farsight.CombatLog.Enable = 1`); 409 while a test runs |
+| `GET /api/dev/combat` / `POST /api/dev/combat/stop` | `farsight combat show` / `farsight combat stop` | the capture so far / stop it: per character DPS, HPS, damage taken, crit %, misses, deaths, spells (by amount, with share), kills with time to kill |
+
+`farsight test run smoke-login --wait` (long outputs cut at "…"):
+```json
+{"t":1797197173540,"realm":"dev","id":1,"scenario":"smoke-login","sweep":null,"actor":"admin:token","t_start":1797197168619,"t_end":1797197173503,"status":"pass","rev":"3336b0a84258","branch":"port/farsight-path","failed_step":null,"error":null,"signature":null,"issue":null,"steps":[{"i":0,"do":"sleep","ok":true,"result":{},"ms":2000},{"i":1,"do":"check","ok":true,"result":{"player":"ok"},"ms":0},{"i":2,"do":"cmd","ok":true,"result":{"ok":true,"output":"Open Source Emulation https://www.projectskyfire.org\nwww.github.com/ProjectSkyfire/SkyFire_548\nrevision: 3336b0a84258 2026-12-13 13:36:26 -0600 (port/farsight-path branch)\n…"},"ms":1091},{"i":3,"do":"gm","ok":true,"result":{"output":["You are outdoors","Map: 0 (Eastern Kingdoms) Zone: 6170 (Northshire) Area: 9 (Northshire Valley) Phase: 1","X: -8914.570312 Y: -133.899994 Z: 80.540001 Orientation: 2.927000","…"]},"ms":1501}],"logs":[],"combat":null,"covers":[],"seconds":4.9}
+```
+A failing step (`farsight test show 3`, before the scenario knew the quest is auto-accepted):
+```json
+{"i":4,"do":"quest","ok":false,"error":"quest 28766 accept: quest_invalid (reason 13)","result":{"quest":28766,"ok":false,"result":"quest_invalid","code":13,"reason":"already_on"},"ms":42}
+```
+`farsight test issues --status all` (shortened):
+```json
+{"t":1797197369844,"github":{"repo":null,"token":false,"label":"farsight-test","min_failures":2},"issues":[{"id":2,"signature":"quest-northshire-warrior|4|quest|quest # accept: quest_invalid (reason #)","scenario":"quest-northshire-warrior","title":"[test] quest-northshire-warrior: step 4 (quest) quest 28766 accept: quest_invalid (reason 13)","count":1,"first_rev":"3336b0a84258","last_rev":"3336b0a84258","last_run":3,"status":"resolved","resolved_rev":"3336b0a84258","github":null,"github_error":null}]}
+```
+`farsight test coverage`:
+```json
+{"t":1797197369987,"kinds":{"npc":{"count":1,"passing":1,"items":[{"kind":"npc","ref":197,"runs":4,"last_t":1797197365215,"last_status":"pass","last_rev":"3336b0a84258","passes":1}]},"quest":{"count":2,"passing":2,"items":[{"kind":"quest","ref":28766,"runs":4,"last_t":1797197365215,"last_status":"pass","last_rev":"3336b0a84258","passes":1},{"kind":"quest","ref":28774,"runs":4,"last_t":1797197365215,"last_status":"pass","last_rev":"3336b0a84258","passes":1}]}}}
+```
+`farsight test builds`:
+```json
+{"t":1797197370131,"builds":[{"rev":"3336b0a84258","branch":"port/farsight-path","first_t":1797197168619,"last_t":1797197346338,"runs":5,"pass":2,"fail":2,"error":1}]}
+```
+
+Headless client, quests (Phase 8): `POST /api/client/sessions/{id}/quest/accept|complete` `{quest, reward}`,
+`farsight client quest ID accept|complete QUEST [--reward ITEM]`, at the NPC talked to last.
+`accept` answers `{quest, ok:true, result:"sent"}` (the server only answers failures) or
+`ok:false, result:"quest_invalid", code, reason` (QuestFailedReason: `already_on`, `low_level`, …).
+`complete` walks request items → offer reward → choose reward:
+```json
+{"quest":28766,"ok":true,"result":"rewarded","steps":["offer_reward","quest_complete"]}
+```
+`interact` now also opens hand-in windows (`questgiver_request_items`, `questgiver_offer_reward`,
+`questgiver_quest_list`). Auto-accept quests (flag 0x80000) are accepted by the server when their
+details open: check for the `quest_accept` event instead of accepting.

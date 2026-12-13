@@ -425,8 +425,25 @@ class Runner:
             out["events"] = len(evs)
             if not evs:
                 raise StepFail(f"no event matching {flt} during the run")
+        if "combat" in st:
+            c = st["combat"]
+            summ = ctx.get("combat_summary")
+            if not summ or not summ.get("characters"):
+                raise StepError("check combat needs a stopped combat log capture (combatlog on, then off) first")
+            who = next((a for a in summ["characters"] if a["name"].lower() == char.lower()), summ["characters"][0])
+            got = {"damage_done": who["damage_done"], "healing_done": who["healing_done"], "dps": who["dps"],
+                   "spells": sorted({sp["spell"] for sp in who["spells"] if sp["hits"]}), "deaths": who["deaths"]}
+            out["combat"] = got
+            for k in ("damage_done", "healing_done", "dps"):
+                if f"{k}_at_least" in c and (got[k] or 0) < float(c[f"{k}_at_least"]):
+                    raise StepFail(f"{who['name']} {k} {got[k]}, expected at least {c[f'{k}_at_least']}")
+            missing = [x for x in c.get("spells", []) if int(x) not in got["spells"]]
+            if missing:
+                raise StepFail(f"no hits in the combat log from spell(s) {missing}; seen {got['spells']}")
+            if "deaths" in c and got["deaths"] != int(c["deaths"]):
+                raise StepFail(f"{who['name']} died {got['deaths']} times, expected {c['deaths']}")
         if not out:
-            raise StepError("check needs player, quest, item or event")
+            raise StepError("check needs player, quest, item, event or combat")
         return out
 
     # ------------------------------------------------------------------ build compare and coverage

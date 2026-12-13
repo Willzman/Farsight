@@ -1,0 +1,22 @@
+{
+  "name": "combat-warlock-dummy",
+  "description": "Level 90 warlock on a Stormwind Raider's Training Dummy: Corruption ticks and Shadow Bolt hits show in the combat log capture.",
+  "tags": ["combat", "class", "warlock"],
+  "covers": [{"kind": "spell", "id": 172}, {"kind": "spell", "id": 686}],
+  "character": "Fswarlock",
+  "steps": [
+    {"do": "gm", "command": "go xyz -8725.5 365.5 101.0 0", "wait": 3},
+    {"do": "gm", "command": "cooldown"},
+    {"do": "combatlog"},
+    {"do": "cast", "spell": 172, "target_spawn": 30882},
+    {"do": "sleep", "seconds": 2},
+    {"do": "cast", "spell": 686, "target_spawn": 30882},
+    {"do": "sleep", "seconds": 3},
+    {"do": "cast", "spell": 686, "target_spawn": 30882},
+    {"do": "sleep", "seconds": 3},
+    {"do": "cast", "spell": 686, "target_spawn": 30882},
+    {"do": "sleep", "seconds": 8},
+    {"do": "combatlog", "on": false},
+    {"do": "check", "combat": {"damage_done_at_least": 1, "spells": [172, 686], "deaths": 0}}
+  ]
+}
