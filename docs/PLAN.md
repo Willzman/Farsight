@@ -423,7 +423,10 @@ Do them in order; each must be useful on its own.
    bots' AI state in the feed (fork #632, Phase 1 Q4), achievement statistics (Phase 4). The feedback
    upload API fold-in waits for Phase 8 (owner).
 8. **Test runner + reports**, with build tracking/regression compare, coverage map + known issues,
-   and combat log capture. Later: an in-game addon and the launcher sending Lua errors,
+   and combat log capture. **Done 2026-12-13** (`docs/PHASE8.md`): JSON scenarios in `runner/scenarios`
+   run on DEV with build tags, logs and crashes; compare, coverage, known issues filed in the fork's
+   Issues by the server; nightly 02:40 sweep after restoring snapshot `sweep-baseline`; feedback tables
+   read-only; combat capture through the `OnCombatLog` hook (fork PR #635). Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
 9. **3D character viewer:** characters rendered in their actual gear from client models/textures
    (extracted locally, never committed), on the profile page.

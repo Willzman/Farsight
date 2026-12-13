@@ -85,7 +85,8 @@ Event mode: `type` (one or more, comma-separated) plus any field filters (`char`
 `map`, `status`, ...; CLI `--where field=value`). With `since=<id>` (`--after`) events already stored
 after that id count too, so nothing is missed between two calls. State mode: `char` plus conditions
 checked on every snapshot: `hp_below`, `hp_above` (percent), `dead`, `alive`, `map` (`--on-map`), `zone`,
-`area`, `level_at_least`, `in_combat`, `near=x,y,r` or `x,y,z,r`, `online`, `offline`.
+`area`, `level_at_least`, `in_combat`, `near=x,y,r` or `x,y,z,r`, `online`, `offline`, `power_above`, `power_below` (percent of
+max mana/energy/rage).
 
 ```
 $ farsight wait dev --event quest_status --char Keluri --where quest=30274 --where status=1 --timeout 5m
@@ -739,3 +740,37 @@ Headless client, quests (Phase 8): `POST /api/client/sessions/{id}/quest/accept|
 `interact` now also opens hand-in windows (`questgiver_request_items`, `questgiver_offer_reward`,
 `questgiver_quest_list`). Auto-accept quests (flag 0x80000) are accepted by the server when their
 details open: check for the `quest_accept` event instead of accepting.
+
+Headless client, facing (Phase 8): `POST /api/client/sessions/{id}/face` `{spawn}` or `{o}`,
+`farsight client face ID --spawn S | --o RADIANS`: turn toward a creature spawn or to an orientation.
+`cast` with a target spawn turns to it first (the server refuses casts at targets behind you with
+`unit_not_infront`).
+
+`farsight test compare fc3c38b88339 c9b3832f09aa`:
+```json
+{"t":1797200452855,"a":"fc3c38b88339","b":"c9b3832f09aa","changed":[{"scenario":"combat-kill-worg","kind":"fixed","a":"fail","b":"pass","run_a":10,"run_b":24}],"unchanged":1,"only_a":[],"only_b":["combat-shaman-heal","quest-northshire-warrior","smoke-login"],"commits":["c9b3832f09 mod-farsight: combat log capture for test characters"]}
+```
+`farsight test sweeps` (a sweep with a restore first, shortened):
+```json
+{"t":1797200452968,"schedule":{"time":"02:40","baseline":"sweep-baseline","tags":[]},"sweeps":[{"id":3,"realm":"dev","actor":"admin:token","t_start":1797199580377,"t_end":1797199784280,"status":"done","rev":"c9b3832f09aa","summary":{"fail":1,"pass":4},"notes":["restored sweep-baseline in 12.5 s","realm is back"]}]}
+```
+`farsight test sweep` with a baseline set and no `--confirm`:
+```json
+{"t":1797199580262,"needs_confirm":true,"message":"the sweep restores DEV snapshot 'sweep-baseline' first (every DEV character is replaced and the DEV realm restarts); pass confirm=true, or baseline=null"}
+```
+
+### Combat capture
+
+`farsight combat start Fswarlock`:
+```json
+{"on":true,"capturing":["Fswarlock"],"max_seconds":900,"started":1797199488991}
+```
+`farsight combat stop` (warlock at a training dummy: Corruption, three Shadow Bolts and the pet):
+```json
+{"running":false,"started":1797199488991,"stopped":1797199513413,"seconds":24.4,"characters":[{"guid":66,"name":"Fswarlock","damage_done":109809,"healing_done":0,"overheal":0,"damage_taken":0,"healing_taken":0,"hits":23,"crits":1,"misses":1,"misses_taken":{},"pet_damage":15112,"active_s":22.7,"deaths":0,"dps":4837.4,"hps":0.0,"dtps":0.0,"crit_pct":4.3,"spells":[{"spell":686,"name":"Shadow Bolt","pet":false,"kind":"damage","count":3,"hits":3,"crits":0,"misses":{},"amount":69695,"over":0,"absorb":0,"max":23294,"periodic":0,"crit_pct":0.0,"share_pct":63.5},{"spell":146739,"name":"Corruption","pet":false,"kind":"damage","count":9,"hits":9,"crits":0,"misses":{},"amount":25002,"over":0,"absorb":0,"max":2778,"periodic":9,"crit_pct":0.0,"share_pct":22.8},{"spell":0,"name":"Auto Attack (main hand)","pet":true,"kind":"damage","count":12,"hits":11,"crits":1,"misses":{"dodge":1},"amount":15112,"over":0,"absorb":0,"max":2790,"periodic":0,"crit_pct":9.1,"share_pct":13.8}]}],"kills":[],"targets_hit":1,"dropped_rows":0,"note":"dps/hps use each character's active time (first to last combat log line it caused)"}
+```
+A kill (one Shadow Bolt on a worg; `over` is the overkill):
+```json
+{"kills":[{"by":"Fswarlock","by_pet":false,"entry":49871,"creature":168253,"player":false,"time_to_kill_s":0.0,"damage":23267}],"targets_hit":1}
+```
+`409` while a test runs; `403` from the module when `Farsight.CombatLog.Enable = 0`.

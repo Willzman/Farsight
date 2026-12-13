@@ -51,10 +51,10 @@ not an error)):
 | `interact` | `spawn` or `entry`, `approach` | talk to an NPC |
 | `gossip` | `index`, `menu`, `code` | pick a gossip option |
 | `quest` | `action` (`accept`/`complete`), `quest`, `reward` (item id) | accept or hand in at the NPC talked to last; fails unless `ok` (or give `expect`) |
-| `cast` | `spell`, `target_spawn`, `self` | cast; fails on a cast error unless `expect` is given |
+| `cast` | `spell`, `target_spawn` or `target_entry` (+ `range`, default 40), `self` | cast (turning to the target first); `target_entry` picks the nearest living creature of that entry from the live feed, since creatures roam away from their spawn point; fails on a cast error unless `expect` is given |
 | `equip` | `slot`, `bag`, `to` | equip an item |
 | `wait` | `event: {type, ...filters}` or `state: {...}`, `char`, `mine`, `timeout` | the wait API (Phase 2) inside a test; fails on timeout |
-| `check` | `player: {state conditions}`, `quest: {id, status}`, `item: {id, at_least}`, `event: {type, ...}` | assert on the live feed (quests in the log), the characters DB (rewarded quests, items: as last saved) or the run's events |
+| `check` | `player: {state conditions}`, `quest: {id, status}`, `item: {id, at_least}`, `event: {type, ...}`, `combat: {damage_done_at_least, healing_done_at_least, dps_at_least, kills_at_least, spells: [ids], deaths}` | assert on the live feed (quests in the log), the characters DB (rewarded quests, items: as last saved) or the run's events |
 | `sleep` | `seconds` | wait (at most 300) |
 | `combatlog` | `on` (default true), `characters` | start/stop the combat log capture for the test character (+ others) |
 
@@ -115,8 +115,14 @@ overheal, absorb, resist, block, biggest hit; plus each character's first/last l
 it damaged (first/last hit, damage). It stops itself after `max_seconds`. No game state changes.
 
 Backend (`combat.py`): DPS/HPS over each character's active time, damage taken per second, crit %,
-spells sorted by amount with their share, misses by type, deaths and kills from the feed, and time
-to kill per creature (first hit by a tracked character to its `kill` event).
+spells sorted by amount with their share, misses by type, deaths from the feed, and kills with
+time to kill per creature (first hit by a tracked character to the killing blow, a line with
+overkill, so pet and totem kills count too; the feed's `kill` event covers anything the capture missed).
+
+Writing combat scenarios: start with `gm combatstop` and a few seconds' sleep after logging in (a
+warlock's pet is still being summoned for a moment, and casts sent then were dropped without an
+error), and for a caster that needs mana, `wait` with `state: {in_combat: false, power_above: 90}`.
+DoTs often tick under another spell id (Corruption 172 ticks as 146739).
 
 ## Player feedback (read-only)
 
