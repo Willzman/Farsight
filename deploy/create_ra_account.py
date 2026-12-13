@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create Farsight's own GM account for the remote console (RA) and its credentials file.
 
-    python3 deploy/create_ra_account.py [--name FARSIGHT] [--admin-cnf ~/skyfire/ra-claude.cnf]
+    python3 deploy/create_ra_account.py [--name FARSIGHT] [--email farsight@farsight.home.arpa] [--admin-cnf ~/skyfire/ra-claude.cnf]
                                         [--out ~/farsight-secrets/ra.cnf] [--port 3444]
 
 - Generates a random password here and writes it only to --out (chmod 600). It is never printed,
@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--admin-cnf", default="~/skyfire/ra-claude.cnf")
     ap.add_argument("--out", default="~/farsight-secrets/ra.cnf")
     ap.add_argument("--port", type=int, default=3444)
+    ap.add_argument("--email", default="farsight@farsight.home.arpa", help="this fork's account create needs one")
     a = ap.parse_args()
     name = a.name.upper()
     if not name.isalnum() or len(name) > 16:
@@ -83,7 +84,7 @@ def main():
         raise SystemExit(f"{out} exists; remove it first if you mean to replace the account's password")
     admin = read_cnf(Path(a.admin_cnf).expanduser())
     password = "".join(secrets.choice(ALPHABET) for _ in range(16))
-    res = ra(a.port, admin["user"], admin["password"], [f"account create {name} {password}"])
+    res = ra(a.port, admin["user"], admin["password"], [f"account create {a.email} {name} {password}"])
     print(f"account create {name}: {res[0].replace(password, '***')}")
     if "created" not in res[0].lower():
         raise SystemExit("account not created; nothing written")
