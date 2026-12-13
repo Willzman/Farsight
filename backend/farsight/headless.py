@@ -51,6 +51,7 @@ class HeadlessClients:
         self._lock = asyncio.Lock()
         self._reaper: asyncio.Task | None = None
         self._login_tries: dict[int, list[float]] = {}
+        self._names_cache: dict[tuple[str, int], str | None] = {}
 
     # ------------------------------------------------------------------ guards
     def _realm(self, realm: str):
@@ -346,7 +347,23 @@ class HeadlessClients:
         if not s:
             raise LookupError(f"no client session {sid}")
         evs = [e.out() for e in s["world"].events if e.t * 1000 > since and (not kind or e.kind == kind)]
+        for e in evs:
+            if e["kind"] == "chat" and not e.get("sender") and e.get("sender_guid"):
+                e["sender"] = self._char_name(s["realm"], e["sender_guid"])
         return {"id": sid, "state": s["world"].state, "events": evs[-limit:]}
+
+    def _char_name(self, realm: str, guid: int) -> str | None:
+        key = (realm, guid)
+        if key not in self._names_cache:
+            if len(self._names_cache) > 5000:
+                self._names_cache.clear()
+            try:
+                rows = self.names.query(self.cfg.realms[realm].characters_db,
+                                        "SELECT name FROM characters WHERE guid = %s", (guid,))
+            except Exception:  # noqa: BLE001
+                return None
+            self._names_cache[key] = rows[0]["name"] if rows else None
+        return self._names_cache[key]
 
     def packets(self, sid: int) -> dict:
         w = self._get(sid)["world"]
