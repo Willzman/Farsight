@@ -1,6 +1,6 @@
 # Phase 5: command API, GM console, the "why" explainer and dev tools
 
-Status: **done except snapshot restore** (2026-12-13), which needs the permission step below. API and
+Status: **done** (2026-12-13). API and
 CLI are in `docs/API.md`; the page is `http://farsight.home.arpa/console`. Admins only.
 
 ## What was built
@@ -34,13 +34,27 @@ CLI are in `docs/API.md`; the page is `http://farsight.home.arpa/console`. Admin
 - **Console page**: a command box (allowlist chips on STABLE), the why explainer, the dev tools and
   the command log.
 
+## Snapshot restore: permission and test
+
+The Farsight service runs with only the "bind port 80" capability, so it can't use sudo. With the
+owner's OK, a polkit rule (README step 9, installed as
+`/etc/polkit-1/rules.d/50-farsight-dev-world.rules`) lets the user `william` start, stop and restart
+`skyfire-world-dev.service` and nothing else; other actions, such as `kill`, are still refused.
+
+Tested on 2026-12-13 with only bots online:
+1. Saved a snapshot.
+2. Sent a marker mail with `.send mail` (one row in `characters_dev.mail`).
+3. Restored: Farsight saved the current state, stopped the worldserver, restored and started it
+   again, in 14 s.
+4. The marker row was gone, the realm came back on the same revision, the feed was live and no alert
+   was raised.
+
+The first try failed safely: `mysql` was given the compressed bytes. It stopped at the first
+statement, the worldserver was started again, and nothing changed. This was fixed by streaming the
+decompressed dump.
+
 ## Not done, and why
 
-- **Snapshot restore needs a permission.** The Farsight service runs with only the "bind port 80"
-  capability, so it can't use sudo, and `systemctl stop skyfire-world-dev` needs authorization.
-  The fix is one polkit rule that lets the user `william` start and stop that one unit. `william`
-  can already do that with sudo, so it adds no new rights. The rule is in the README, ready to
-  install once the owner agrees. Save, list and delete work now.
 - **Creating test characters** needs the headless client (Phase 7): a character can only be created
   through the game protocol, and Farsight never writes to game DBs. `testchar` prepares existing
   characters until then.

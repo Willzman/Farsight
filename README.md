@@ -155,7 +155,7 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
    ra_credentials_file` (a file with `user=` and `password=` lines of a GM account whose level reaches
    `Ra.MinLevel`, chmod 600) and `[devtools] mysql_defaults_file` (a mysql option file that can dump and
    restore the DEV characters DB). For snapshot **restore**, the service must be allowed to stop and
-   start the DEV worldserver unit. Install this polkit rule as
+   start the DEV worldserver unit (installed on the server 2026-12-13). Install this polkit rule as
    `/etc/polkit-1/rules.d/50-farsight-dev-world.rules` (it allows only that unit, only start/stop/restart,
    only for `william`):
 
