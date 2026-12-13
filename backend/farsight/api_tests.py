@@ -14,8 +14,12 @@ from .store import now_ms
 def register(app, ctx, require_admin) -> None:
     rn, iss, cb = ctx.runner, ctx.issues, ctx.combat
 
-    def env(**kw) -> dict:
-        return {"t": now_ms(), **kw}
+    def env(*dicts, **kw) -> dict:
+        out = {"t": now_ms()}
+        for d in dicts:
+            out.update(d)
+        out.update(kw)
+        return out
 
     async def body(request: Request) -> dict:
         try:
@@ -48,7 +52,7 @@ def register(app, ctx, require_admin) -> None:
 
     @app.get("/api/tests/scenarios/{name}")
     async def scenario(name: str, _: str = Depends(require_admin)):
-        return env(**await sync(rn.scenario, name))
+        return env(await sync(rn.scenario, name))
 
     @app.post("/api/{realm}/tests/run")
     async def run(realm: str, request: Request, wait: bool = False, actor: str = Depends(require_admin)):
@@ -56,7 +60,7 @@ def register(app, ctx, require_admin) -> None:
         b = await body(request)
         sc = await sync(rn.scenario, b["scenario"]) if isinstance(b.get("scenario"), str) else b
         res = await guard(rn.start(actor, realm, sc, wait=wait))
-        return env(realm=realm, **res)
+        return env({'realm': realm}, res)
 
     @app.get("/api/tests/runs")
     async def runs(scenario: str | None = None, status: str | None = None, sweep: int | None = None,
@@ -65,7 +69,7 @@ def register(app, ctx, require_admin) -> None:
 
     @app.get("/api/tests/runs/{rid}")
     async def run_show(rid: int, _: str = Depends(require_admin)):
-        return env(**await sync(rn.run, rid))
+        return env(await sync(rn.run, rid))
 
     # ---------------- sweeps ----------------
     @app.post("/api/{realm}/tests/sweep")
@@ -77,7 +81,7 @@ def register(app, ctx, require_admin) -> None:
             return env(needs_confirm=True, message=f"the sweep restores DEV snapshot {baseline!r} first (every DEV "
                        "character is replaced and the DEV realm restarts); pass confirm=true, or baseline=null")
         tags = b.get("tags")
-        return env(realm=realm, **await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None)))
+        return env({'realm': realm}, await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None)))
 
     @app.get("/api/tests/sweeps")
     async def sweeps(limit: int = 20, _: str = Depends(require_admin)):
@@ -86,7 +90,7 @@ def register(app, ctx, require_admin) -> None:
 
     @app.get("/api/tests/sweeps/{sid}")
     async def sweep_show(sid: int, _: str = Depends(require_admin)):
-        return env(**await sync(rn.sweep_report, sid))
+        return env(await sync(rn.sweep_report, sid))
 
     # ---------------- builds, compare, coverage ----------------
     @app.get("/api/tests/builds")
@@ -96,11 +100,11 @@ def register(app, ctx, require_admin) -> None:
     @app.get("/api/tests/compare")
     async def compare(a: str, b: str, _: str = Depends(require_admin)):
         res = await guard(asyncio.to_thread(rn.compare, a, b))
-        return env(**res)
+        return env(res)
 
     @app.get("/api/tests/coverage")
     async def coverage(kind: str | None = None, _: str = Depends(require_admin)):
-        return env(**rn.coverage(kind))
+        return env(rn.coverage(kind))
 
     # ---------------- known issues ----------------
     @app.get("/api/tests/issues")
@@ -109,18 +113,18 @@ def register(app, ctx, require_admin) -> None:
 
     @app.get("/api/tests/issues/{iid}")
     async def issue(iid: int, _: str = Depends(require_admin)):
-        return env(**await sync(iss.get, iid))
+        return env(await sync(iss.get, iid))
 
     @app.post("/api/tests/issues/{iid}")
     async def issue_set(iid: int, request: Request, actor: str = Depends(require_admin)):
         b = await body(request)
-        return env(**await guard(iss.set_status(actor, iid, str(b.get("status", "")))))
+        return env(await guard(iss.set_status(actor, iid, str(b.get("status", "")))))
 
     # ---------------- player feedback (read-only) ----------------
     @app.get("/api/feedback")
     async def feedback(days: int = 30, limit: int = 50, _: str = Depends(require_admin)):
         res = await guard(asyncio.to_thread(iss.feedback, max(1, min(days, 365)), max(1, min(limit, 500))))
-        return env(**res)
+        return env(res)
 
     # ---------------- combat log capture ----------------
     @app.post("/api/{realm}/combat/start")
@@ -133,12 +137,12 @@ def register(app, ctx, require_admin) -> None:
             raise HTTPException(409, "a test is running; it may be using the capture")
         res = await guard(cb.start(realm, [str(c) for c in chars], None, b.get("max_seconds")))
         ctx.store.audit(actor, "combat_start", {"realm": realm, "characters": res["capturing"]})
-        return env(realm=realm, **res)
+        return env({'realm': realm}, res)
 
     @app.get("/api/{realm}/combat")
     async def combat_peek(realm: str, _: str = Depends(require_admin)):
-        return env(realm=realm, **await guard(cb.peek(realm)))
+        return env({'realm': realm}, await guard(cb.peek(realm)))
 
     @app.post("/api/{realm}/combat/stop")
     async def combat_stop(realm: str, _: str = Depends(require_admin)):
-        return env(realm=realm, **await guard(cb.stop(realm)))
+        return env({'realm': realm}, await guard(cb.stop(realm)))
