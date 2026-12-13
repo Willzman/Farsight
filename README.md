@@ -81,6 +81,14 @@ Farsight runs on the server PC and is reached over ZeroTier:
 - **ZeroNSd** (ZeroTier's DNS server) runs on the server PC and gives members names under `home.arpa`, so Farsight is at `http://farsight.home.arpa`.
 - Plain HTTP is fine to start: ZeroTier already encrypts the traffic. HTTPS can be added later with a reverse proxy.
 
+## Built to stay healthy
+
+- `mod-farsight` has a performance budget and throttles or switches itself off rather than lag the server.
+- Retention limits and disk warnings keep history from filling the drive.
+- Stale data is flagged clearly, so the map never shows frozen dots that look live.
+- Farsight's own data (audit log, history, test results) is backed up nightly, and Farsight updates with the server's auto-updater.
+- Admin alerts go to Discord: realm down, crashes, low disk, failing test sweeps.
+
 ## Who sees what
 
 Every page needs a login with your game account.

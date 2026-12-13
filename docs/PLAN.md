@@ -219,6 +219,27 @@ the dev realm's playerbots config, and Farsight's test runner never places bids,
 - A confirmation step for every STABLE command, with the STABLE realm clearly highlighted.
 - Works on a phone.
 
+## Operations & health
+
+1. **Performance budget for `mod-farsight`** (Phase 1): measure the time it adds per world tick and
+   expose it as a metric. If it goes over a configurable budget (e.g. 1–2 ms per tick on average), it
+   lowers the snapshot rate automatically, and switches itself off if that isn't enough, logging why.
+   Same for combat log capture. It must never cause server lag, including with bots running.
+2. **Data retention limits** (Phase 2): configurable retention per data type, e.g. trails 7 days,
+   events 30 days, logs 14 days, combat logs 3 days, test results/audit log kept longer. Daily cleanup
+   job, plus a disk-usage warning (and admin alert) above a threshold. Check the M720q's free space.
+3. **Stale-data indicator** (Phase 2/3): every API response includes the age of its data and a
+   `stale: true` flag when a realm's feed has stopped (worldserver restarting, module off). The web UI
+   shows it clearly (greyed-out map, banner) instead of frozen dots that look live.
+4. **Backups of Farsight's own data** (Phase 2): history DB, audit log (commands, remote purchases),
+   known issues, test results. Included in the server's planned nightly backup.
+5. **Updating Farsight itself** (Phase 2): `mod-farsight` / `mod-farsight-remote` build and deploy with
+   the server through the planned auto-updater; the Farsight backend updates from this repo the same
+   way (systemd service, health check, rollback on failure).
+6. **Admin alerts** (Phase 2): realm down, worldserver crash, `mod-farsight` disabled for performance,
+   disk space low, or a test sweep failing badly sends a message to the admin's Discord webhook
+   (configured locally, not in git). Rate-limited so one problem doesn't spam.
+
 ## Testing toolkit (admin only; DEV unless stated)
 
 Things that make agent-driven testing fast, repeatable and easy to debug.
@@ -318,8 +339,10 @@ Blizzard's old Armory app. All of them go through the headless client (Phase 7).
 
 Do them in order; each must be useful on its own.
 
-1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
-2. **Backend + CLI** reading it; trails and event history; wait-for-event API; server logs/crashes.
+1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint, with its performance budget.
+   Compiles in the fork.
+2. **Backend + CLI** reading it; trails and event history; wait-for-event API; server logs/crashes;
+   retention, stale-data flag, backups, self-updating, admin alerts.
 3. **Web UI:** 2D zone map with extracted map tiles.
 4. **Login + roles**, then **Armory + Auction House** (view-only; players see STABLE only), incl. guild news, progression, collections,
    tooltips, talent calculator, calendar view and realm status: see the section above.
