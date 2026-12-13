@@ -128,7 +128,7 @@ Order: AH buying, notifications, guild chat, calendar RSVP, then AH selling/coll
 `deploy/create_ra_account.py --player`. Their passwords are in `~/farsight-secrets/test-*.cnf` (600) and
 were never shown. Characters:
 - Fstestone: Alliance human warrior (FSTEST1);
-- Fstestthree: Horde troll hunter (FSTEST1);
+- Fstestthree: Horde orc hunter (FSTEST1);
 - Fstesttwo: Horde orc warrior (FSTEST2).
 
 Test gold and items come from GM `send money` / `send items` on DEV. They are collected at the Razor Hill
