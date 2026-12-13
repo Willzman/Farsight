@@ -481,6 +481,34 @@ At most 3 sessions, one per account; closed after 30 min idle / 4 h. Every step 
 ```
 Event kinds: `connected`, `char_create`, `entered_world`, `chat`, `chat_sent`, `logged_out`, `disconnected`, `parse_error`.
 
+### Move, interact, cast (Phase 7a, testing sessions only)
+
+For DEV testing with Farsight's own character (sessions opened without `account`). Remote sessions,
+and players' sessions, get 409: characters are never moved for remote features.
+
+| Endpoint | CLI | What |
+|---|---|---|
+| `POST /api/client/sessions/{id}/move` `{x, y, z}` | `farsight client move ID X Y Z` | run in a straight line at run speed. There is no path finding or ground following: give points with a clear straight path. At most 300 yards a call. The server takes the positions as sent |
+| `POST /api/client/sessions/{id}/interact` `{spawn \| entry, approach}` | `farsight client interact ID --spawn S \| --entry E [--approach]` | target an NPC (spawn id, or the nearest spawn of an entry on the character's map, from the world DB) and talk to it. `approach` runs to 3 yards first. The answer is the gossip menu (options and quests) or what opened instead (`questgiver_quest_details`, `list_inventory`, `trainer_list`, …) |
+| `POST /api/client/sessions/{id}/gossip` `{index, menu, code}` | `farsight client gossip ID INDEX [--menu M] [--code TEXT]` | pick an option of the NPC talked to last |
+| `POST /api/client/sessions/{id}/cast` `{spell, target_spawn \| target_self}` | `farsight client cast ID SPELL [--target-spawn S \| --self]` | cast a spell. `ok:false` with the server's reason (`bad_targets`, `not_ready`, `out_of_range`, …; names from SharedDefines.h) or `ok:true, result:"sent"` when no error came back within 2 s |
+
+`farsight client interact 1 --entry 197 --approach` (Marshal McBride, Northshire):
+```json
+{"spawn":168289,"entry":197,"spawn_pos":{"x":-8913.07,"y":-137.406,"z":80.9012},"distance":3.8,"opened":"questgiver_quest_details"}
+```
+`farsight client move 1 -8900 -120 81.8`:
+```json
+{"x":-8900.0,"y":-120.0,"z":81.8,"o":0.764,"yards":20.1,"seconds":2.9}
+```
+`farsight client cast 1 78` (Heroic Strike, no target), then `farsight client cast 1 59752` twice (Every Man for Himself):
+```json
+{"spell":78,"ok":false,"result":"bad_targets"}
+{"spell":59752,"ok":true,"result":"sent"}
+{"spell":59752,"ok":false,"result":"not_ready"}
+```
+Session events add `moved` and `cast_failed` (`spell`, `result`, `cast_count`).
+
 ### Remote sessions, mail and Auction House (Phase 7c, admin only, DEV test player accounts)
 
 `POST /api/{realm}/client/sessions` with `{"account": "FSTEST1"}` (`farsight client open --account FSTEST1`)
