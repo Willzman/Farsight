@@ -247,6 +247,18 @@ class WorldSession:
         elif name == "SMSG_AUCTION_OWNER_NOTIFICATION":
             _z, aid, item, _z2, delay, bid = struct.unpack_from("<IIIIfQ", data)
             self._event("ah_sold", auction=aid, item=item, price=bid, mail_delay_s=int(delay))
+        elif name == "SMSG_MOVE_TELEPORT" and self.character:
+            from .actions import read_movement, teleport_ack
+            mv = read_movement("SMSG_MOVE_TELEPORT", data)
+            teleport_ack(self, mv.get("counter", 0))
+            self.position.update(x=round(mv["x"], 2), y=round(mv["y"], 2), z=round(mv["z"], 2),
+                                 o=round(mv.get("o", 0.0), 3))
+            self._event("teleported", **{k: self.position[k] for k in ("map", "x", "y", "z")})
+        elif name == "SMSG_NEW_WORLD" and self.character:
+            x, m, y, z, o = struct.unpack_from("<fIfff", data)
+            self.send("MSG_MOVE_WORLDPORT_ACK", b"")
+            self.position.update(map=m, x=round(x, 2), y=round(y, 2), z=round(z, 2), o=round(o, 3))
+            self._event("teleported", map=m, x=round(x, 2), y=round(y, 2), z=round(z, 2), far=True)
         elif name == "SMSG_CAST_FAILED":
             from .actions import parse_cast_failed
             self._event("cast_failed", **parse_cast_failed(data))

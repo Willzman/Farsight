@@ -226,8 +226,13 @@ def main(argv=None) -> None:
     p.add_argument("name", nargs="?")
     p.add_argument("--note", default="")
     p.add_argument("--confirm", action="store_true", help="restore: really replace the DEV characters DB")
-    p = sub.add_parser("testchar", help="prepare a DEV character: level, gear set by mail, gold")
+    p = sub.add_parser("testchar", help="create or prepare a DEV character: level, gear set, gold "
+                       "(Farsight's own characters in game and equipped; others by mail)")
     p.add_argument("name")
+    p.add_argument("--race", type=int, help="create the character (with --class) on Farsight's own account")
+    p.add_argument("--class", dest="class_id", type=int)
+    p.add_argument("--gender", type=int, default=0)
+    p.add_argument("--mail", action="store_true", help="send the gear by mail even for Farsight's own characters")
     p.add_argument("--level", type=int)
     p.add_argument("--gear", type=int, help="item level of the gear set to mail")
     p.add_argument("--spec", type=int, help="spec id for the gear's stat weights (default: active spec)")
@@ -244,6 +249,15 @@ def main(argv=None) -> None:
     p = sub.add_parser("game-event", help="start or stop a game event on DEV")
     p.add_argument("action", choices=["start", "stop"])
     p.add_argument("id", type=int)
+    p = sub.add_parser("reset", help="DEV: reset cooldowns or instance lockouts of a character, or respawn "
+                       "creatures around a point (through Farsight's GM character in game)")
+    p.add_argument("what", choices=["cooldowns", "lockouts", "respawn"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("--map", type=int)
+    p.add_argument("--difficulty", type=int)
+    p.add_argument("--x", type=float)
+    p.add_argument("--y", type=float)
+    p.add_argument("--z", type=float)
     p = sub.add_parser("revive", help="revive a DEV character")
     p.add_argument("name")
 
@@ -470,9 +484,10 @@ def main(argv=None) -> None:
         else:
             out = call(f"{base}/{q(a.name)}", method="DELETE")
     elif a.cmd == "testchar":
-        out = call("/api/dev/testchar", method="POST", timeout=120,
-                   body={"name": a.name, "level": a.level, "ilvl": a.gear, "spec": a.spec, "gold": a.gold})
-        code = 0 if out.get("ok") else 2
+        out = call("/api/dev/testchar", method="POST",
+                   body={"name": a.name, "level": a.level, "ilvl": a.gear, "spec": a.spec, "gold": a.gold,
+                         "race": a.race, "class": a.class_id, "gender": a.gender, "in_game": not a.mail}, timeout=300)
+        code = 0 if out.get("ok") or out.get("path") == "in_game" else 2
     elif a.cmd == "gearset":
         out = call(f"/api/{a.realm}/gearset", {"class_id": a.class_id, "race": a.race, "spec": a.spec,
                                                "level": a.level, "ilvl": a.ilvl}, timeout=120)
@@ -480,6 +495,17 @@ def main(argv=None) -> None:
         out = call(f"/api/{a.realm}/game-events")
     elif a.cmd == "game-event":
         out = call(f"/api/dev/game-events/{a.id}/{a.action}", method="POST")
+    elif a.cmd == "reset":
+        if a.what == "respawn":
+            if None in (a.map, a.x, a.y, a.z):
+                sys.exit("respawn needs --map --x --y --z")
+            out = call("/api/dev/reset/respawn", {"map": a.map, "x": a.x, "y": a.y, "z": a.z}, method="POST", timeout=120)
+        else:
+            if not a.name:
+                sys.exit(f"reset {a.what} needs a character name")
+            out = call(f"/api/dev/reset/{a.what}/{urllib.parse.quote(a.name)}",
+                       {"map": a.map, "difficulty": a.difficulty} if a.what == "lockouts" else None,
+                       method="POST", timeout=120)
     elif a.cmd == "revive":
         out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
     elif a.cmd == "datacheck":

@@ -69,6 +69,7 @@ class Config:
     client_auth_host: str = "127.0.0.1"
     client_auth_port: int = 3724
     client_world_host: str = "127.0.0.1"
+    client_gm_character: str = "Farsighteye"
     # Phase 7c: remote features. DEV test player accounts (admin/agent testing only) and the
     # mod-farsight-remote secret per realm.
     remote_dev_accounts: list[str] = field(default_factory=list)
@@ -161,6 +162,7 @@ def load(path: str | None = None) -> Config:
         client_auth_host=raw.get("client", {}).get("auth_host", "127.0.0.1"),
         client_auth_port=int(raw.get("client", {}).get("auth_port", 3724)),
         client_world_host=raw.get("client", {}).get("world_host", "127.0.0.1"),
+        client_gm_character=raw.get("client", {}).get("gm_character", "Farsighteye"),
         remote_dev_accounts=[a.upper() for a in raw.get("remote", {}).get("dev_test_accounts", [])],
         remote_credentials_dir=str(Path(raw.get("remote", {}).get("credentials_dir", "~/farsight-secrets")).expanduser()),
         remote_secret_files={k: str(Path(v).expanduser()) for k, v in raw.get("remote", {}).get("secret_files", {}).items()},

@@ -8,6 +8,7 @@ import asyncio
 from fastapi import Depends, HTTPException, Request
 
 from .devtools import DevError
+from .headless import ClientError
 from .store import now_ms
 
 
@@ -126,8 +127,34 @@ def register(app, ctx, require_admin) -> None:
             if not lo <= v <= hi:
                 raise HTTPException(400, f"{k} must be {lo}-{hi}")
             return v
-        return {**env(realm), **await run(dev.testchar, actor, realm, str(b["name"]), num("level", 1, 90),
-                                          num("ilvl", 1, 600), num("spec", 1, 1000), num("gold", 0, 100000) or 0)}
+        name = str(b["name"]).strip().capitalize()
+        level, ilvl, spec, gold = num("level", 1, 90), num("ilvl", 1, 600), num("spec", 1, 1000), num("gold", 0, 100000) or 0
+        race, cls, gender = num("race", 1, 30), num("class", 1, 11), num("gender", 0, 1) or 0
+        await run(dev.dev_realm, realm)
+        rows = await asyncio.to_thread(ctx.armory.q, ctx.cfg.realms[realm].characters_db,
+                                       "SELECT c.race, c.class, c.level, a.username FROM characters c LEFT JOIN "
+                                       + ctx.cfg.auth_db + ".account a ON a.id = c.account WHERE c.name = %s "
+                                       "AND c.deleteDate IS NULL", (name,))
+        svc = ctx.headless._creds()[0].upper()
+        if race or cls:
+            if not (race and cls):
+                raise HTTPException(400, "creating a character needs both race and class")
+            if rows:
+                raise HTTPException(409, f"{name} already exists; leave out race/class to prepare it")
+        in_game = bool(race and cls) or (rows and (rows[0]["username"] or "").upper() == svc and b.get("in_game", True))
+        if not in_game:
+            return {**env(realm), **await run(dev.testchar, actor, realm, name, level, ilvl, spec, gold)}
+        # in-game path: Farsight's own account, through the headless client (create, level, add, equip, save)
+        r_, c_, lvl0 = (race, cls, 1) if race else (rows[0]["race"], rows[0]["class"], rows[0]["level"])
+        gear = await run(dev.gear_set, realm, c_, r_, spec, level or lvl0, ilvl) if ilvl else None
+        items = [v["id"] for v in gear["items"].values() if v] if gear else []
+        try:
+            res = await ctx.headless.create_and_equip(realm, actor, name, race, cls, gender, level, items, gold)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except ClientError as e:
+            raise HTTPException(409, str(e)) from e
+        return {**env(realm), "path": "in_game", "gear": gear, **res}
 
     # ---------------- time controls ----------------
     @app.get("/api/{realm}/game-events")
@@ -140,6 +167,30 @@ def register(app, ctx, require_admin) -> None:
         if action not in ("start", "stop"):
             raise HTTPException(400, "start or stop")
         return {**env(realm), **await asyncio.to_thread(cmds.run, actor, realm, f"event {action} {event_id}", False, "time")}
+
+    async def hc(coro):
+        try:
+            return await coro
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except ClientError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/api/{realm}/reset/cooldowns/{name}")
+    async def reset_cooldowns(realm: str, name: str, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        return {**env(realm), **await hc(ctx.headless.reset_cooldowns(realm, actor, name))}
+
+    @app.post("/api/{realm}/reset/lockouts/{name}")
+    async def reset_lockouts(realm: str, name: str, map: int | None = None, difficulty: int | None = None,
+                             actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        return {**env(realm), **await hc(ctx.headless.unbind(realm, actor, name, map, difficulty))}
+
+    @app.post("/api/{realm}/reset/respawn")
+    async def reset_respawn(realm: str, map: int, x: float, y: float, z: float, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        return {**env(realm), **await hc(ctx.headless.respawn(realm, actor, map, x, y, z))}
 
     @app.post("/api/{realm}/revive/{name}")
     async def revive(realm: str, name: str, actor: str = Depends(require_admin)):

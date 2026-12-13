@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 
 from .bits import Reader, Writer
@@ -64,6 +65,71 @@ def movement_packet(op: str, guid: int, x: float, y: float, z: float, o: float, 
             w.u32(0)
         # everything else (transport, fall, pitch, spline elevation, counter, forces, flags2) is absent
     return w.bytes()
+
+
+def read_movement(op: str, data: bytes) -> dict:
+    """Read a server movement packet laid out by SEQUENCES[op] (as Unit::WriteMovementInfo writes it)."""
+    r = Reader(data)
+    m, v = [0] * 8, [0] * 8
+    tm, tv = [0] * 8, [0] * 8
+    has_t = False
+    out = {}
+    for el in SEQUENCES[op]:
+        if el.startswith("HasGuidByte"):
+            m[int(el[-1])] = r.bit()
+        elif el.startswith("HasTransportGuidByte"):
+            if has_t:
+                tm[int(el[-1])] = r.bit()
+        elif el.startswith("GuidByte"):
+            r.guid_bytes(m, v, int(el[-1]))
+        elif el.startswith("TransportGuidByte"):
+            if has_t:
+                r.guid_bytes(tm, tv, int(el[-1]))
+        elif el == "HasTransportData":
+            has_t = bool(r.bit())
+        elif el in ("ZeroBit", "OneBit"):
+            r.bit()
+        elif el in ("PositionX", "PositionY", "PositionZ"):
+            out[el[-1].lower()] = r.f32()
+        elif el == "OrientationWithoutCheck":
+            out["o"] = r.f32()
+        elif el in ("Count", "UintCount"):
+            out["counter"] = r.u32()
+        else:
+            raise ValueError(f"movement element {el} not supported in {op}")
+    out["guid"] = Reader.guid(v)
+    return out
+
+
+def teleport_ack(s: WorldSession, counter: int) -> None:
+    g = s.character.guid
+    gb = [(g >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer().u32(counter).u32(_ms(s))
+    for i in (0, 7, 3, 5, 4, 6, 1, 2):
+        w.bit(gb[i] != 0)
+    for i in (4, 1, 6, 7, 0, 2, 5, 3):
+        if gb[i]:
+            w.u8(gb[i] ^ 1)
+    s.send("CMSG_MOVE_TELEPORT_ACK", w.bytes())
+
+
+async def gm(s: WorldSession, command: str, wait: float = 1.5) -> list[str]:
+    """Run a GM command as the session's character (the account must have the GM level for it). Returns the
+    system messages the server sent back within `wait` seconds."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    n = len(s.events)
+    await s.chat("say", "." + command.lstrip("."))
+    await asyncio.sleep(wait)
+    out = []
+    for e in s.events[n:]:
+        if e.kind == "chat" and e.data.get("type") == "system":
+            out.append(re.sub(r"\|c[0-9a-fA-F]{8}|\|r|\|H[^|]*\|h|\|h", "", e.data.get("text", "")))
+    return out
+
+
+def autoequip(s: WorldSession, bag: int, slot: int) -> None:
+    s.send("CMSG_AUTOEQUIP_ITEM", Writer().u8(slot).u8(bag).bytes())
 
 
 def _ms(s: WorldSession) -> int:

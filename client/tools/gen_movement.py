@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-WANT = {"MSG_MOVE_HEARTBEAT", "MSG_MOVE_START_FORWARD", "MSG_MOVE_STOP", "MSG_MOVE_SET_FACING",
+WANT = {"SMSG_MOVE_TELEPORT", "MSG_MOVE_HEARTBEAT", "MSG_MOVE_START_FORWARD", "MSG_MOVE_STOP", "MSG_MOVE_SET_FACING",
         "MSG_MOVE_START_BACKWARD", "MSG_MOVE_JUMP", "MSG_MOVE_FALL_LAND"}
 
 src = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")

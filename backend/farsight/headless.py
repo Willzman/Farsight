@@ -630,6 +630,124 @@ class HeadlessClients:
                                                 "result": res["result"]})
         return res
 
+    # ------------------------------------------------------------------ GM session (DEV): time controls, testchar
+    async def _gm_session(self, realm: str, actor: str, character: str | None = None) -> tuple[int, dict]:
+        """An admin testing session on Farsight's own GM account, in the world as `character` (default the
+        configured GM character). Reused while it stays open."""
+        self._realm(realm)
+        sid = next((i for i, x in self.sessions.items() if not x["owner"] and not x["remote"] and x["realm"] == realm
+                    and x["world"].state in ("in_world", "char_select")), None)
+        if sid is None:
+            sid = (await self.open(realm, actor))["id"]
+        s = self.sessions[sid]
+        w = s["world"]
+        want = character or (w.character.name if w.state == "in_world" and w.character else self.cfg.client_gm_character)
+        if w.state == "in_world" and w.character and w.character.name.lower() != want.lower():
+            await self.logout(sid, actor)
+        if w.state == "char_select":
+            await self.enter(sid, actor, want)
+        return sid, s
+
+    async def gm(self, realm: str, actor: str, command: str, target: int = 0, character: str | None = None,
+                 wait: float = 1.5) -> dict:
+        sid, s = await self._gm_session(realm, actor, character)
+        w = s["world"]
+        try:
+            actions.set_selection(w, target)
+            out = await actions.gm(w, command, wait)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_gm", {"session": sid, "realm": realm, "command": command, "target": target})
+        return {"session": sid, "as": w.character.name, "command": command, "output": out}
+
+    def _char_row(self, realm: str, name: str) -> dict:
+        rows = self.names.query(self.cfg.realms[realm].characters_db,
+                                "SELECT c.guid, c.name, c.online, c.account, a.username FROM characters c "
+                                "LEFT JOIN " + self.cfg.auth_db + ".account a ON a.id = c.account "
+                                "WHERE c.name = %s AND c.deleteDate IS NULL", (name,))
+        if not rows:
+            raise LookupError(f"no character {name!r} on {realm}")
+        return rows[0]
+
+    async def _target(self, realm: str, actor: str, name: str) -> tuple[int, str | None]:
+        """Who the GM command acts on: an online character is selected; an offline character of Farsight's
+        own account is logged in instead (so the command applies to itself). Others must be online."""
+        c = await asyncio.to_thread(self._char_row, realm, name)
+        svc, _ = self._creds()
+        if (c["username"] or "").upper() == svc.upper():
+            return 0, c["name"]
+        if not c["online"]:
+            raise ClientError(f"{c['name']} is offline; the server keeps cooldowns and instance binds of online "
+                              "characters in memory, so log it in first")
+        return c["guid"], None
+
+    async def reset_cooldowns(self, realm: str, actor: str, name: str) -> dict:
+        target, own = await self._target(realm, actor, name)
+        return {"character": name, **await self.gm(realm, actor, "cooldown", target, own)}
+
+    async def unbind(self, realm: str, actor: str, name: str, map_id: int | None = None,
+                     difficulty: int | None = None) -> dict:
+        target, own = await self._target(realm, actor, name)
+        cmd = f"instance unbind {map_id if map_id else 'all'}" + (f" {difficulty}" if difficulty is not None else "")
+        return {"character": name, **await self.gm(realm, actor, cmd, target, own)}
+
+    async def respawn(self, realm: str, actor: str, map_id: int, x: float, y: float, z: float) -> dict:
+        """Respawn dead creatures around a point: the GM character goes there (.go xyz), then .respawn."""
+        sid, s = await self._gm_session(realm, actor)
+        w = s["world"]
+        go = await self.gm(realm, actor, f"go xyz {x:.2f} {y:.2f} {z:.2f} {map_id}", 0, None, wait=3.0)
+        p = w.position
+        if p.get("map") != map_id or abs(p["x"] - x) > 5 or abs(p["y"] - y) > 5:
+            raise ClientError(f"the GM character did not reach the point ({go['output'] or 'no answer'})")
+        res = await self.gm(realm, actor, "respawn", 0, None)
+        return {"at": {"map": map_id, "x": x, "y": y, "z": z}, "as": w.character.name,
+                "note": "creatures within the GM character's grid activation range respawned", **res}
+
+    async def create_and_equip(self, realm: str, actor: str, name: str, race: int | None, class_id: int | None,
+                               gender: int, level: int | None, items: list[int], gold: int) -> dict:
+        """testchar: create a character on Farsight's own account through the game protocol, then log it in
+        and add, equip and save its gear with GM commands. No database writes."""
+        sid, s = await self._gm_session(realm, actor)
+        w = s["world"]
+        created = None
+        if race and class_id:
+            if w.state == "in_world":
+                await self.logout(sid, actor)
+            created = await self.create(sid, actor, name, race, class_id, gender)
+            if created.get("result") != "success":
+                raise ClientError(f"character create failed: {created['result']}")
+        sid, s = await self._gm_session(realm, actor, name)
+        steps = []
+        if level and level > w.character.level:
+            steps.append(await self.gm(realm, actor, f"levelup {level - w.character.level}", 0, None, wait=1.0))
+        for it in items:
+            steps.append(await self.gm(realm, actor, f"additem {it}", 0, None, wait=0.6))
+        if gold:
+            steps.append(await self.gm(realm, actor, f"modify money {int(gold) * 10000}", 0, None, wait=0.6))
+        await self.gm(realm, actor, "save", 0, None, wait=1.5)
+        equipped = await self.equip_bags(realm, actor)
+        return {"created": bool(created), "character": w.character.name, "session": sid, "equipped": equipped,
+                "gm_output": [o for st in steps for o in st["output"]][-20:]}
+
+    async def equip_bags(self, realm: str, actor: str) -> dict:
+        """Equip every wearable item in the GM session character's backpack (as last saved), then save."""
+        sid, s = await self._gm_session(realm, actor)
+        w = s["world"]
+        guid = w.character.guid & 0xFFFFFFFF
+        rows = await asyncio.to_thread(lambda: self.names.query(
+            self.cfg.realms[realm].characters_db,
+            "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+            "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot BETWEEN 23 AND 38 ORDER BY ci.slot", (guid,)))
+        for r in rows:
+            actions.autoequip(w, 255, r["slot"])
+            await asyncio.sleep(0.15)
+        await self.gm(realm, actor, "save", 0, None, wait=1.5)
+        eq = await asyncio.to_thread(lambda: self.names.query(
+            self.cfg.realms[realm].characters_db,
+            "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+            "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19 ORDER BY ci.slot", (guid,)))
+        return {"character": w.character.name, "tried": len(rows), "equipped_slots": {r["slot"]: r["item"] for r in eq}}
+
     # ------------------------------------------------------------------ guild chat, calendar (7c)
     async def guild_chat(self, sid: int, actor: str, text: str, officer: bool = False) -> dict:
         s = self._remote(sid)
