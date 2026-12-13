@@ -1,6 +1,6 @@
 {
   "name": "combat-kill-worg",
-  "description": "Level 90 warlock (and its pet) kills a Blackrock Battle Worg near Northshire: the killing blow and time to kill show in the combat summary.",
+  "description": "Level 90 shaman kills a Blackrock Battle Worg near Northshire with Lightning Bolt: the killing blow and time to kill show in the combat summary.",
   "tags": [
     "combat",
     "kill"
@@ -11,7 +11,7 @@
       "id": 49871
     }
   ],
-  "character": "Fswarlock",
+  "character": "Fsshaman",
   "steps": [
     {
       "do": "gm",
@@ -35,12 +35,12 @@
     },
     {
       "do": "cast",
-      "spell": 686,
+      "spell": 403,
       "target_entry": 49871
     },
     {
       "do": "sleep",
-      "seconds": 5
+      "seconds": 6
     },
     {
       "do": "combatlog",
@@ -50,6 +50,9 @@
       "do": "check",
       "combat": {
         "kills_at_least": 1,
+        "spells": [
+          403
+        ],
         "deaths": 0
       }
     }
