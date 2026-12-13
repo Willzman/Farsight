@@ -43,14 +43,15 @@ def die(msg: str):
     sys.exit(2)
 
 
-def call(path: str, params: dict | None = None, method: str = "GET", timeout: float = 30):
+def call(path: str, params: dict | None = None, method: str = "GET", timeout: float = 30, raw: bool = False):
     base = os.environ.get("FARSIGHT_URL", "http://127.0.0.1").rstrip("/")
     qs = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
     url = base + path + ("?" + qs if qs else "")
     req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {token()}"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read())
+            data = r.read()
+            return data if raw else json.loads(data)
     except urllib.error.HTTPError as e:
         try:
             body = json.loads(e.read())
@@ -125,6 +126,23 @@ def main(argv=None) -> None:
     p.add_argument("--grep", dest="q", help="substring")
     p.add_argument("--limit", type=int, default=200)
 
+    sub.add_parser("maps", help="maps with tiles, their zones and bounds")
+
+    p = sub.add_parser("spawns", help="creature spawns of a map (world DB)")
+    p.add_argument("realm")
+    p.add_argument("--map", type=int, required=True)
+
+    p = sub.add_parser("render", help="PNG of the map around a character or point")
+    p.add_argument("realm")
+    p.add_argument("--char")
+    p.add_argument("--map", type=int)
+    p.add_argument("--x", type=float)
+    p.add_argument("--y", type=float)
+    p.add_argument("--radius", type=float, default=150, help="yards (default 150)")
+    p.add_argument("--size", type=int, default=768, help="pixels (default 768)")
+    p.add_argument("--trail", type=parse_duration, default=600, help="trail length (default 10m)")
+    p.add_argument("--out", default="farsight-map.png")
+
     p = sub.add_parser("alerts", help="open alerts (--all for history)")
     p.add_argument("--all", action="store_true")
     p.add_argument("--ack", type=int, metavar="ID", help="acknowledge an alert")
@@ -160,6 +178,15 @@ def main(argv=None) -> None:
     elif a.cmd == "logs":
         out = call("/api/logs", {"realm": a.realm, "minutes": a.since / 60 if a.since else None, "since": a.after,
                                  "level": a.level, "source": a.source, "q": a.q, "limit": a.limit})
+    elif a.cmd == "maps":
+        out = call("/api/maps")
+    elif a.cmd == "spawns":
+        out = call(f"/api/{a.realm}/spawns", {"map": a.map})
+    elif a.cmd == "render":
+        png = call(f"/api/{a.realm}/render", {"char": a.char, "map": a.map, "x": a.x, "y": a.y, "radius": a.radius,
+                                              "size": a.size, "trail_minutes": a.trail / 60}, raw=True, timeout=60)
+        Path(a.out).write_bytes(png)
+        out = {"file": str(Path(a.out).resolve()), "bytes": len(png)}
     elif a.cmd == "alerts":
         out = call(f"/api/alerts/{a.ack}/ack", method="POST") if a.ack else call("/api/alerts", {"all": int(a.all)})
     print(json.dumps(out, indent=2 if a.pretty else None, separators=None if a.pretty else (",", ":"),

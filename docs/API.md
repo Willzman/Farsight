@@ -144,3 +144,48 @@ Alert kinds: `realm_down` (a worldserver or the authserver not active for 60 s; 
 `crash` (with the last 40 log lines and a gdb backtrace from the core dump), `module_disabled`,
 `module_throttled`, `module_unreachable` (worldserver up 4 min but no feed), `feed_gap`, `disk_low`
 (above 85 %). A repeat of an open alert only bumps its `count`/`last_t`.
+
+## Web map and its API (Phase 3)
+
+Pages: `/login` (admin token → 30-day session cookie, HttpOnly, SameSite=Strict; changing the admin
+token signs everyone out), `/map` (live map), `/logout` (POST). Every page, `/static/*` and `/tiles/*`
+need the session; every `/api/*` route takes the session cookie or the bearer token. Ten wrong tokens
+from one address in 5 minutes block that address for the rest of the 5 minutes.
+
+Deep links: `/map?realm=dev&char=Keluri` (follow a character) or `/map?realm=dev&map=870&x=-1828&y=927&zoom=6`.
+
+| CLI | API | What |
+|---|---|---|
+| `farsight maps` | `GET /api/maps` | maps that have tiles (bounds, zoom levels) with their zones and zone bounds |
+| `farsight render <realm> --char X [--radius 150] [--size 768] [--trail 10m] [--out file.png]` | `GET /api/{realm}/render?char=&radius=&size=&trail_minutes=` (or `map=&x=&y=`) | PNG of the map around a character or point: tiles, players/bots (class colours, names), creatures near them, the character's trail, a scale bar |
+| `farsight spawns <realm> --map 870` | `GET /api/{realm}/spawns?map=` | creature spawns of a map from the world DB: `fields` `[guid, entry, x, y, z, name]` |
+| | `GET /tiles/{map}/{z}/{x}_{y}.webp` | map tiles (204 where there is none) |
+| | `WS /api/{realm}/stream?map=<id>` | live feed for the page: a `snapshot` message (players with names, creatures as rows of `creature_fields`), then `event` messages, a `ping` every 15 s; send `{"map": id}` to switch map |
+
+Players in `/api/{realm}/players`, `/players/{name}` and the stream now carry `map_name`,
+`zone_name`, `area_name` (from the client DBCs the server already has).
+
+`farsight spawns dev --map 870` (shortened):
+
+```json
+{"realm":"dev","data_age_s":0.4,"stale":false,"map":870,"count":39946,"fields":["guid","entry","x","y","z","name"],
+ "spawns":[[8161873,59114,1254.2,-1201.6,438.9,"Shado-Pan Trainee"]]}
+```
+
+Stream snapshot message (shortened):
+
+```json
+{"kind":"snapshot","realm":"dev","data_age_s":0.1,"stale":false,"t":1797146896000,"seq":5120,"map":870,
+ "players":[{"name":"Keluri","level":90,"race":"Gnome","class":"Rogue","bot":true,"map":870,"zone":6134,
+   "zone_name":"Krasarang Wilds","pos":[-1828.0,927.0,40.0],"hp_pct":99.6,"life":"alive","combat":false,
+   "o":1.57,"target":null,"spell":0,"power_pct":100.0}],
+ "creature_fields":["guid","entry","name","x","y","z","hp_pct","alive","combat","target"],
+ "creatures":[[9785389,55593,"Sha-Infested Yaungol",2499.6,120.1,474.5,0,false,false,null]]}
+```
+
+### Map tiles
+
+Made by `data/extract_maps.py` from your own client (never committed), into `~/farsight/var/tiles`:
+`<map id>/<z>/<x>_<y>.webp` plus `manifest.json`. Zoom 6 is the client minimap at full size, one
+256 px tile per ADT (533.33 yd), tile `(x, y)` = client `World\Minimaps\<map dir>\map<x>_<y>.blp`.
+World position → pixel at zoom z: `px = (32 - Y/533.33)·4·2^z`, `py = (32 - X/533.33)·4·2^z`.

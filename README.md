@@ -136,7 +136,15 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
 5. **Firewall**: `sudo ufw allow in on <zt interface> from <zt subnet> to any port 80 proto tcp`.
 6. **Crash backtraces** (optional): `sudo apt install gdb systemd-coredump`, and cap core storage in
    `/etc/systemd/coredump.conf.d/` (`MaxUse=`, `ExternalSizeMax=`). Worldserver units need `LimitCORE=infinity`.
-7. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
+7. **Map tiles** (web map and `farsight render`), made on the PC with the client, never committed:
+   ```bash
+   python -m venv .venv && .venv/Scripts/pip install pillow
+   # StormLib.dll (MIT; build it with the launcher repo's tools/build-stormlib.ps1, or set STORMLIB_DLL)
+   .venv/Scripts/python -I data/extract_maps.py --client "C:/WoW-5.4.8-18414-enUS" --out data/out/tiles
+   tar -C data/out -cf - tiles | ssh william@192.168.1.205 "tar -C ~/farsight/var -xf -"
+   ```
+   Map, zone and area names come from the DBCs the server already has (`~/skyfire/data/dbc`).
+8. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
    nightly backup script (restore: `zcat FILE | sqlite3 farsight.db`).
 
 Updating: `~/farsight/deploy/update.sh` (pull, install, restart, health check, rolls back to the
