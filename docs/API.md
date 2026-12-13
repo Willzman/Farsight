@@ -435,3 +435,48 @@ in game from what the server enforces.
 
 The console's **Data checks** tab shows all of this; the live map's **Spawn problems** layer draws
 flagged cells (red) and duplicate spawns (orange) for the map on screen.
+
+## Headless client sessions (Phase 7, admin only, DEV only)
+
+Game sessions run by the backend through `farsight_client`. They log in as Farsight's service account (no
+password is ever sent through the API), on the `[devtools]` realm only. Other realms get 409.
+At most 3 sessions, one per account; closed after 30 min idle / 4 h. Every step is audited.
+
+| Endpoint | CLI | What |
+|---|---|---|
+| `GET /api/client/sessions` | `farsight client list` | open sessions |
+| `POST /api/{realm}/client/sessions` | `farsight client open [--realm dev]` | log in to the character list |
+| `GET /api/client/sessions/{id}/characters` | `farsight client chars ID` | character list (from `SMSG_ENUM_CHARACTERS_RESULT`) |
+| `POST /api/client/sessions/{id}/characters` `{name, race, class_id, gender}` | `farsight client create ID NAME --race R --class C` | create a character through the game |
+| `POST /api/client/sessions/{id}/enter` `{name}` | `farsight client enter ID NAME` | enter the world |
+| `POST /api/client/sessions/{id}/chat` `{channel, text, to}` | `farsight client say ID TEXT [--channel guild] [--to NAME]` | say, yell, guild, officer, party, whisper |
+| `GET /api/client/sessions/{id}/events?since=&kind=&limit=` | `farsight client events ID [--kind chat]` | chat received, login, disconnects, parse errors |
+| `GET /api/client/sessions/{id}/packets` | `farsight client packets ID` | server packet counts, unknown opcodes |
+| `POST /api/client/sessions/{id}/logout` | `farsight client logout ID` | back to the character list |
+| `DELETE /api/client/sessions/{id}` | `farsight client close ID` | log out and disconnect |
+
+`farsight client open`:
+```json
+{"id":1,"realm":2,"actor":"admin:token","state":"char_select","account":"FARSIGHT","character":null,"position":null,"error":null,"uptime_s":0,"last_packet_s":0.0,"packets":6,"unknown_opcodes":0,"idle_s":0}
+```
+`farsight client chars 1`:
+```json
+{"id":1,"characters":[{"guid":57,"full_guid":57,"name":"Farsighteye","level":1,"race":1,"class":1,"gender":0,"map":0,"zone":6170,"x":-8914.57,"y":-133.91,"z":80.54,"in_guild":false,"first_login":false,"flags":0}]}
+```
+`farsight client enter 1 Farsighteye`:
+```json
+{"name":"Farsighteye","map":0,"x":-8914.57,"y":-133.91,"z":80.54,"o":5.138}
+```
+`farsight client events 1 --kind chat` (one event):
+```json
+{"id":1,"state":"in_world","events":[{"t":1797181751210,"kind":"chat","type":"say","text":"hello from the Farsight API","sender_guid":57,"sender_full_guid":57,"lang":0,"sender":"Farsighteye"}]}
+```
+`farsight client open --realm stable`:
+```json
+{"error":"headless client sessions run on the dev realm only; 'stable' refused","status":409}
+```
+`farsight client close 1`:
+```json
+{"id":1,"closed":true,"reason":"closed by request","logout":{"logged_out":true}}
+```
+Event kinds: `connected`, `char_create`, `entered_world`, `chat`, `chat_sent`, `logged_out`, `disconnected`, `parse_error`.
