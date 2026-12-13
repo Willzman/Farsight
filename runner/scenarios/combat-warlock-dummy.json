@@ -1,6 +1,6 @@
 {
   "name": "combat-warlock-dummy",
-  "description": "Level 90 warlock on a Stormwind Raider's Training Dummy: Corruption ticks and Shadow Bolt hits show in the combat log capture.",
+  "description": "Level 90 warlock on a Stormwind Raider's Training Dummy: Corruption (172, ticking as its 5.4 aura 146739) and Shadow Bolt hits show in the combat log capture.",
   "tags": ["combat", "class", "warlock"],
   "covers": [{"kind": "spell", "id": 172}, {"kind": "spell", "id": 686}],
   "character": "Fswarlock",
@@ -17,6 +17,6 @@
     {"do": "cast", "spell": 686, "target_spawn": 30882},
     {"do": "sleep", "seconds": 8},
     {"do": "combatlog", "on": false},
-    {"do": "check", "combat": {"damage_done_at_least": 1, "spells": [172, 686], "deaths": 0}}
+    {"do": "check", "combat": {"damage_done_at_least": 1, "spells": [146739, 686], "deaths": 0}}
   ]
 }
