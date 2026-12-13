@@ -51,15 +51,27 @@ not an error)):
 | `interact` | `spawn` or `entry`, `approach` | talk to an NPC |
 | `gossip` | `index`, `menu`, `code` | pick a gossip option |
 | `quest` | `action` (`accept`/`complete`), `quest`, `reward` (item id) | accept or hand in at the NPC talked to last; fails unless `ok` (or give `expect`) |
-| `cast` | `spell`, `target_spawn` or `target_entry` (+ `range`, default 40), `self` | cast (turning to the target first); `target_entry` picks the nearest living creature of that entry from the live feed, since creatures roam away from their spawn point; fails on a cast error unless `expect` is given |
+| `cast` | `spell`, `target_spawn` or `target_entry` (+ `range`, default 40), `self` | cast (turning to the target first); `target_entry` picks the nearest living creature of that entry from the live feed, since creatures roam away from their spawn point; `wait` (default 6 s) for the server's answer; fails on a cast error or no answer unless `expect` is given; the step result has the server's `hits` and `misses` |
 | `equip` | `slot`, `bag`, `to` | equip an item |
 | `wait` | `event: {type, ...filters}` or `state: {...}`, `char`, `mine`, `timeout` | the wait API (Phase 2) inside a test; fails on timeout |
-| `check` | `player: {state conditions}`, `quest: {id, status}`, `item: {id, at_least}`, `event: {type, ...}`, `combat: {damage_done_at_least, healing_done_at_least, dps_at_least, kills_at_least, spells: [ids], deaths}` | assert on the live feed (quests in the log), the characters DB (rewarded quests, items: as last saved) or the run's events |
+| `check` | `player: {state conditions}`, `quest: {id, status}`, `item: {id, at_least}`, `event: {type, ...}`, `knows: [spell ids]`, `combat: {damage_done_at_least, healing_done_at_least, dps_at_least, kills_at_least, spells: [ids with at least one hit], periodic_at_least: {spell: ticks}, deaths}` | assert on the live feed (quests in the log), the characters DB (rewarded quests, items: as last saved) or the run's events |
 | `sleep` | `seconds` | wait (at most 300) |
 | `combatlog` | `on` (default true), `characters` | start/stop the combat log capture for the test character (+ others) |
 
 A run is `pass`, `fail` (an expectation was not met) or `error` (a step couldn't run, the realm went
 down, or its build changed during the run). One run at a time (they share Farsight's GM session).
+
+### Class tests
+
+`class-<class>.json` (paladin, hunter, rogue, priest, deathknight, shaman, mage, monk) run each class's
+level 90 test character (no spec) at the Stormwind level 85 training dummy (spawn 30886): check the
+basic spells are known, cast them, and check every one hit in the combat log. Notes:
+- Judgment needs a seal (client data: caster aura state 5), so the paladin casts Seal of Truth first.
+- The death knight learns Death Gate first: without it `.go` can't take a DK out of Acherus.
+- The rogue waits for energy between Sinister Strikes; mana classes wait for over 50% mana.
+- No DoT ticks are required: dummies drop DoTs when nothing else hits them (fork issue #640);
+  `dummy-dot-ticks` checks exactly that and fails until it is fixed.
+- No warrior or druid yet: Farsight's GM account is at the realm's 11-character cap.
 
 ## What a run records
 

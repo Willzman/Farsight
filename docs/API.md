@@ -535,7 +535,8 @@ and players' sessions, get 409: characters are never moved for remote features.
 | `POST /api/client/sessions/{id}/interact` `{spawn \| entry, approach}` | `farsight client interact ID --spawn S \| --entry E [--approach]` | target an NPC (spawn id, or the nearest spawn of an entry on the character's map, from the world DB) and talk to it. `approach` runs to 3 yards first. The answer is the gossip menu (options and quests) or what opened instead (`questgiver_quest_details`, `list_inventory`, `trainer_list`, …) |
 | `POST /api/client/sessions/{id}/gossip` `{index, menu, code}` | `farsight client gossip ID INDEX [--menu M] [--code TEXT]` | pick an option of the NPC talked to last |
 | `POST /api/client/sessions/{id}/equip` `{slot, bag, to}` | `farsight client equip ID SLOT [--bag 255] [--to 15]` | equip an item from the bags: autoequip (the server picks the slot), or with `to` swap a backpack item (slots 23-38) into that equipment slot (0-18). `ok:false, error` with the server's reason (`not_equippable`, `cant_equip_level_i`, …; names from Item.h) |
-| `POST /api/client/sessions/{id}/cast` `{spell, target_spawn \| target_self}` | `farsight client cast ID SPELL [--target-spawn S \| --self]` | cast a spell. `ok:false` with the server's reason (`bad_targets`, `not_ready`, `out_of_range`, …; names from SharedDefines.h) or `ok:true, result:"sent"` when no error came back within 2 s |
+| `POST /api/client/sessions/{id}/cast` `{spell, target_spawn \| target_self, wait}` | `farsight client cast ID SPELL [--target-spawn S \| --self] [--wait SEC]` | cast a spell and wait (default 6 s, 0.5–30) for the server's answer, matched by the cast counter: `ok:true, result:"cast"` from SMSG_SPELL_GO with `ms` (cast time included), `hits` and `misses` (`[{guid, type}]`: `miss`, `dodge`, `parry`, `immune`, `evade`, …), plus `cast_as` when the server cast another spell id; `ok:false` with the server's reason (`bad_targets`, `not_ready`, `out_of_range`, `caster_aurastate`, …; names from SharedDefines.h); `ok:false, result:"no_answer"` when nothing came back in time |
+| `GET /api/client/sessions/{id}/spells` | `farsight client spells ID` | the spells the character knows (from SMSG_SEND_KNOWN_SPELLS and later SMSG_LEARNED_SPELL), with names |
 
 `farsight client interact 1 --entry 197 --approach` (Marshal McBride, Northshire):
 ```json
@@ -552,10 +553,18 @@ and players' sessions, get 409: characters are never moved for remote features.
 `farsight client cast 1 78` (Heroic Strike, no target), then `farsight client cast 1 59752` twice (Every Man for Himself):
 ```json
 {"spell":78,"ok":false,"result":"bad_targets"}
-{"spell":59752,"ok":true,"result":"sent"}
+{"spell":59752,"ok":true,"result":"cast","ms":103,"hits":1,"misses":[]}
 {"spell":59752,"ok":false,"result":"not_ready"}
 ```
-Session events add `moved` and `cast_failed` (`spell`, `result`, `cast_count`).
+`farsight client cast 1 44614 --target-spawn 30882` (Frostfire Bolt at a level 93 dummy, missed):
+```json
+{"spell":44614,"ok":true,"result":"cast","ms":2643,"hits":0,"misses":[{"guid":17379524733074176162,"type":"miss"}]}
+```
+`farsight client spells 1`:
+```json
+{"count":64,"spells":[{"id":585,"name":"Smite"},{"id":589,"name":"Shadow Word: Pain"},{"id":2061,"name":"Flash Heal"}]}
+```
+Session events add `moved`, `cast_failed` (`spell`, `result`, `cast_count`) and `spell_go` (own casts: `spell`, `cast_count`, `hits`, `misses`).
 
 ### Remote sessions, mail and Auction House (Phase 7c, admin only, DEV test player accounts)
 
