@@ -219,6 +219,43 @@ the dev realm's playerbots config, and Farsight's test runner never places bids,
 - A confirmation step for every STABLE command, with the STABLE realm clearly highlighted.
 - Works on a phone.
 
+## Testing toolkit (admin only; DEV unless stated)
+
+Things that make agent-driven testing fast, repeatable and easy to debug.
+
+1. **Wait-for-event API** (Phase 2): block until a condition is met or a timeout passes, instead of
+   polling. E.g. `farsight wait --event quest_complete --char Bot-3 --quest 29548 --timeout 5m`, or
+   conditions on state (HP below X, entered map Y, position within Z yards). Returns the matching event
+   or a timeout result with the last known state. Works on both realms (read-only).
+2. **Dev snapshot / restore** (Phase 5): save the DEV characters DB and restore it with one command
+   (`farsight dev snapshot save <name>`, `farsight dev snapshot restore <name>`). Restoring stops the
+   DEV worldserver, restores, and starts it again. **DEV only**: the command must refuse any other
+   database. This is the only place Farsight writes to a game DB, and only as a whole-DB restore.
+3. **Test characters on demand** (Phase 5): `farsight testchar --class monk --spec windwalker
+   --level 90 --gear 463 [--account <test-account>]` creates a ready-to-test character on a DEV test
+   account, using the headless client + GM commands (no direct DB writes). Templates in config.
+4. **Server logs and crashes** (Phase 2): worldserver/authserver logs, DB error logs and crash
+   backtraces, searchable via API/CLI (`farsight logs --since 10m --level error`), and automatically
+   attached to the test run that was active when they appeared. Both realms, view-only.
+5. **"Why" explainer** (Phase 5): `farsight why quest <quest> --char <name>` evaluates prerequisites,
+   level, faction/race/class, previous quests, conditions, and whether starter/ender NPCs exist and are
+   spawned, then gives the actual reason. `farsight why npc <guid|entry>` shows its script/AI,
+   SmartAI rows, waypoints, loot, vendor list, gossip and spawn info. Read-only, both realms.
+6. **Time controls** (Phase 5, DEV only): reset cooldowns, instance lockouts and respawns for test
+   characters/zones, and start/stop game events (holidays) via the server's event commands rather than
+   changing the system clock.
+7. **Build tracking + regression compare** (Phase 8): tag every test result with the realm's running
+   build (git commit/branch). `farsight compare <build-a> <build-b>` lists tests that changed
+   pass/fail, with the commits in between.
+8. **Coverage map + known issues** (Phase 8): track which quests, dungeons/bosses and spells were
+   tested, when, on which build, and the result; show it as a dashboard. Failures are grouped into
+   **known issues** so the same bug isn't reported twice; optionally open/update GitHub issues on the
+   SkyFire fork (fits the planned bug-report system).
+9. **Combat log capture** (Phase 8): when a test enables it, `mod-farsight` streams damage/heal/
+   aura events for the test's characters and their targets (DEV only, off by default because of
+   volume). Per-test summaries: DPS/HPS, damage taken, time to kill, deaths. Used for spell testing
+   and tuning autobalance for 3–4 player groups.
+
 ## Remote features (STABLE realm, real players only)
 
 The one exception to "STABLE is view-only": real players can do a few things from the website, like
@@ -282,16 +319,18 @@ Blizzard's old Armory app. All of them go through the headless client (Phase 7).
 Do them in order; each must be useful on its own.
 
 1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
-2. **Backend + CLI** reading it; trails and event history.
+2. **Backend + CLI** reading it; trails and event history; wait-for-event API; server logs/crashes.
 3. **Web UI:** 2D zone map with extracted map tiles.
 4. **Login + roles**, then **Armory + Auction House** (view-only; players see STABLE only), incl. guild news, progression, collections,
    tooltips, talent calculator, calendar view and realm status: see the section above.
 5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
-   including playerbot commands.
+   including playerbot commands. Plus dev snapshot/restore, test characters, the "why" explainer and
+   time controls.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
 7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting.
-8. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
+8. **Test runner + reports**, with build tracking/regression compare, coverage map + known issues,
+   and combat log capture. Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
 9. **3D character viewer:** characters rendered in their actual gear from client models/textures
    (extracted locally, never committed), on the profile page.

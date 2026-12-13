@@ -28,7 +28,9 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 - `mod-farsight` and the viewer are **read-only**: no writes to game databases. The only server-side
   exception is `mod-farsight-remote`, which lets flagged Farsight remote sessions use the AH (and AH
   mail) without standing at an auctioneer/mailbox. **Characters are never teleported or moved** for
-  remote features. Read the
+  remote features.
+- Second exception: `farsight dev snapshot restore` may restore the **DEV** characters DB as a
+  whole (DEV worldserver stopped first). It must refuse any other database. See Testing toolkit. Read the
   characters/world DBs with a dedicated SELECT-only MySQL user.
 - Network: `mod-farsight` binds to **localhost only**. The Farsight backend/web UI binds to localhost
   and/or the **ZeroTier interface only**, never all interfaces or the public internet. Access is over

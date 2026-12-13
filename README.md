@@ -18,6 +18,7 @@ Farsight lets you — and, more importantly, an AI agent — **see** the game wo
 | **Command API + GM console** | Admins run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API, CLI, or a GM console page on the website. Anything goes on dev; on stable only a short list of safe commands (announce, server info, kick, unstuck, scheduled restart). Every command is logged. |
 | **Client-data checks** | Compares the server's world database against the real 5.4.8 client data to find broken references: missing display IDs, spells, items, area triggers, quest POIs, plus stacked or duplicate spawns and overcrowded areas. |
 | **Headless client** | A graphics-free client that logs in over the real 5.4.8 protocol, plays a character, and checks every packet the server sends against client data, catching bugs a real client would trip on. |
+| **Testing toolkit** | Wait-for-event API, one-command dev snapshot/restore, test characters on demand, searchable server logs and crash backtraces, a "why can't this character take this quest?" explainer, dev time controls, build-by-build regression compare, a coverage map with known issues, and combat log capture with DPS/HPS summaries. |
 | **Test runner** | Scripted scenarios ("take this character through the Jade Forest quest chain") and overnight sweeps that write reports. |
 
 It's designed **JSON-first**: everything visible in the web UI is also available as compact, documented JSON through the API and CLI, so an agent can use it as well as a person can.
