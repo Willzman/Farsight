@@ -720,12 +720,19 @@ class HeadlessClients:
         steps = []
         if level and level > w.character.level:
             steps.append(await self.gm(realm, actor, f"levelup {level - w.character.level}", 0, None, wait=1.0))
-        for it in items:
-            steps.append(await self.gm(realm, actor, f"additem {it}", 0, None, wait=0.6))
         if gold:
             steps.append(await self.gm(realm, actor, f"modify money {int(gold) * 10000}", 0, None, wait=0.6))
-        await self.gm(realm, actor, "save", 0, None, wait=1.5)
-        equipped = await self.equip_bags(realm, actor)
+        equipped = None
+        for i in range(0, len(items), 6):   # in batches: a new character's backpack has 16 slots
+            for it in items[i:i + 6]:
+                steps.append(await self.gm(realm, actor, f"additem {it}", 0, None, wait=0.6))
+            await self.gm(realm, actor, "save", 0, None, wait=1.5)
+            equipped = await self.equip_bags(realm, actor)
+        if equipped is None:
+            await self.gm(realm, actor, "save", 0, None, wait=1.5)
+            equipped = await self.equip_bags(realm, actor)
+        equipped["gear_items"] = len(items)
+        equipped["missing"] = [it for it in items if it not in equipped["equipped_slots"].values()]
         return {"created": bool(created), "character": w.character.name, "session": sid, "equipped": equipped,
                 "gm_output": [o for st in steps for o in st["output"]][-20:]}
 
