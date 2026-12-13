@@ -54,7 +54,7 @@ farsight events --since 5m               # deaths, kills, quests, dungeons, erro
 farsight density "Valley of the Four Winds"   # spawn density + stacked spawns
 farsight char Thrall                     # armory profile: gear, talents, achievements
 farsight ah search "Ghost Iron Ore"      # current auctions
-farsight cmd --realm dev ".tele Halfhill"            # GM command (dev realm only)
+farsight cmd --realm dev ".tele Halfhill"   # GM command (stable: safe allowlist only)
 ```
 
 ## Safety rules

@@ -74,7 +74,7 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
   - `farsight players`
   - `farsight trail <name> --minutes 30`
   - `farsight events --since 5m`
-  - `farsight cmd "<gm command>"`
+  - `farsight cmd --realm <dev|stable> "<gm command>"`
   - `farsight density <zone>`
 
 ## Ports
