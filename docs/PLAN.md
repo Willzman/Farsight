@@ -411,14 +411,17 @@ Do them in order; each must be useful on its own.
    tooltips, talent calculator, calendar view and realm status: see the section above. **Done 2026-12-13** (`docs/PHASE4.md`).
 5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
    including playerbot commands. Plus dev snapshot/restore, test characters, the "why" explainer and
-   time controls. **Done 2026-12-13** (`docs/PHASE5.md`), except: creating characters waits for the headless client, cooldown/lockout/respawn resets need
-   a DEV-only module or the headless client.
+   time controls. **Done 2026-12-13** (`docs/PHASE5.md`). Character creation and the cooldown/lockout/respawn resets
+   were added the same day through the headless client.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports. **Done 2026-12-13** (`docs/PHASE6.md`).
 7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting. **Done on DEV 2026-12-13** (`docs/PHASE7.md`): headless client
    (login, characters, world, chat, mail, move, interact, cast); `mod-farsight-remote` is fork PR #626; remote AH buy/sell,
    AH mail, notifications, guild chat and calendar RSVP for players (Remote page) and the DEV test accounts. On Stable since
    2026-12-13 (fork #629): feed on 127.0.0.1:8096 and remote features on for players.
+   Gaps filled 2026-12-13: packet ids checked against client data, path-following moves (fork #633),
+   bots' AI state in the feed (fork #632, Phase 1 Q4), achievement statistics (Phase 4). The feedback
+   upload API fold-in waits for Phase 8 (owner).
 8. **Test runner + reports**, with build tracking/regression compare, coverage map + known issues,
    and combat log capture. Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
