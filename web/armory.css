@@ -88,3 +88,8 @@ a.btn:hover { text-decoration: none; border-color: var(--accent); }
   .tal { flex-direction: column; text-align: center; font-size: 12px; }
   .hide-sm { display: none; }
 }
+
+form.weights { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; }
+form.weights label { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+form.weights input { width: 70px; }
+form.weights > div { grid-column: 1 / -1; margin-top: 6px; }

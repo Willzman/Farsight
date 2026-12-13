@@ -65,22 +65,23 @@ function itemTip(it, extra) {
   if (it.description) lines.push(`<div class="y">"${esc(it.description)}"</div>`);
   if (extra?.transmog) lines.push(`<div class="muted">Transmogrified to: ${esc(extra.transmog)}</div>`);
   if (it.sell_price) lines.push(`<div class="muted small">Sell Price: ${money(it.sell_price)}</div>`);
-  if (extra?.compare) lines.push(compareBlock(it));
+  if (extra?.compare) lines.push(compareBlock(it, extra));
   return lines.join("");
 }
 
-function compareBlock(it) {
+function compareBlock(it, extra) {
   const c = S.compare;
   if (!c || !SLOT_OF_INV[it.inventory_type]) return "";
+  const pl = pawnLine(extra?.pawn, extra?.pawnInfo);
   const slots = SLOT_OF_INV[it.inventory_type];
   const eq = (c.gear || []).find((g) => slots.includes(g.slot));
-  if (!eq) return `<div class="cmp muted">${esc(c.name)} has nothing in that slot.</div>`;
+  if (!eq) return `<div class="cmp"><div class="muted">${esc(c.name)} has nothing in that slot.</div>${pl}</div>`;
   const sum = (x) => Object.fromEntries((x.stats || []).map((s) => [s.name, s.value]));
   const a = sum(it), b = sum(eq.item);
   const names = [...new Set([...Object.keys(a), ...Object.keys(b)])];
   const diff = names.map((n) => [n, (a[n] || 0) - (b[n] || 0)]).filter((d) => d[1]);
   const il = (it.item_level || 0) - (eq.item.item_level || 0);
-  return `<div class="cmp"><div class="muted small">Compared with ${esc(c.name)}'s ${esc(eq.item.name)}</div>` +
+  return `<div class="cmp"><div class="muted small">Compared with ${esc(c.name)}'s ${esc(eq.item.name)}</div>` + pl +
     (il ? `<div class="${il > 0 ? "g" : "r"}">${il > 0 ? "+" : ""}${il} item level</div>` : "") +
     diff.map(([n, d]) => `<div class="${d > 0 ? "g" : "r"}">${d > 0 ? "+" : ""}${d.toLocaleString()} ${esc(n)}</div>`).join("") +
     (diff.length || il ? "" : `<div class="muted">No stat change</div>`) + `</div>`;
@@ -294,12 +295,21 @@ async function guild(realm, name) {
 const AH_COLS = [["rarity", "Item", ""], ["count", "Qty", "num"], ["level", "Lvl", "num"], ["ilvl", "iLvl", "num hide-sm"],
   ["time", "Time Left", "hide-sm"], ["seller", "Seller", "hide-sm"], ["bid", "Current Bid", "num"], ["buyout", "Buyout", "num"],
   ["unit", "Per Item", "num hide-sm"]];
-const DESC_FIRST = new Set(["rarity", "ilvl", "level"]);   // first click on these shows the highest first
+const DESC_FIRST = new Set(["rarity", "ilvl", "level"]);  // "upgrade" already sorts biggest first   // first click on these shows the highest first
 function timeLeft(exp) {
   const s = exp - Date.now() / 1000;
   return s <= 0 ? "Ending" : s < 1800 ? "Short" : s < 7200 ? "Medium" : s < 43200 ? "Long" : "Very Long";
 }
 let itemClasses = null;
+let pawnDefaults = null;
+const pawnScores = new Map();   // item id -> pawn compare result for the current page
+function pawnKey(spec) { return "farsight.pawn." + spec; }
+function pawnCustom(spec) { try { return JSON.parse(localStorage.getItem(pawnKey(spec)) || "null"); } catch { return null; } }
+function pawnLine(p, info) {
+  if (!p || !info) return "";
+  const pct = p.upgrade_pct == null ? "" : ` (${p.upgrade_pct > 0 ? "+" : ""}${p.upgrade_pct}%)`;
+  return `<div class="${p.diff > 0 ? "g" : p.diff < 0 ? "r" : "muted"}">Pawn ${esc(info.spec_name || "")}: ${p.score} vs ${p.equipped} equipped${pct}</div>`;
+}
 
 function compareOptions() {
   const opts = [["", "Nobody"]];
@@ -316,7 +326,7 @@ async function setCompare(realm, name) {
   if (!name) { S.compare = null; localStorage.removeItem("farsight.compare"); return; }
   const d = await api(`/api/${enc(realm)}/character/${enc(name)}`);
   const c = d.character;
-  S.compare = { name: c.name, realm, gear: c.gear, class_id: c.class_id, class: c.class, level: c.level };
+  S.compare = { name: c.name, realm, gear: c.gear, class_id: c.class_id, class: c.class, level: c.level, spec_id: c.spec?.id };
   localStorage.setItem("farsight.compare", JSON.stringify({ name: c.name, realm }));
 }
 
@@ -330,11 +340,28 @@ async function ah(qs) {
   const url = new URLSearchParams({ q: p.q || "", sort, dir, limit: 50, offset: off });
   for (const k of ["house", "quality", "item_class", "subclass", "min_level", "max_level"]) if (p[k]) url.set(k, p[k]);
   if (p.usable && S.compare) { url.set("usable_class", S.compare.class_id); url.set("usable_level", S.compare.level); }
+  let specs = [];
+  if (S.compare) {
+    url.set("compare", S.compare.realm + "/" + S.compare.name);
+    if (p.spec) url.set("spec", p.spec);
+    if (p.upgrades) url.set("upgrades_only", 1);
+    if (!pawnDefaults) pawnDefaults = await api("/api/pawn");
+    specs = (await api(`/api/talents/${S.compare.class_id}`)).specs || [];
+    const sid = +(p.spec || S.compare.spec_id || pawnDefaults.class_default_spec[S.compare.class_id]);
+    const own = pawnCustom(sid);
+    if (own) url.set("weights", Object.entries(own).filter(([, v]) => v).map(([k, v]) => `${k}:${v}`).join(","));
+  } else if (sort === "upgrade") url.set("sort", "unit");
   const r = await api(`/api/${S.realm}/ah?${url}`);
+  const info = r.pawn ? { ...r.pawn, spec_name: (specs.find((x) => x.id === r.pawn.spec) || {}).name } : null;
+  pawnScores.clear();
+  for (const a of r.auctions) if (a.pawn !== undefined) pawnScores.set(String(a.item), a.pawn);
   const opt = (v, n, cur) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(n)}</option>`;
   const cls = itemClasses.find((c) => String(c.id) === String(p.item_class));
   const link = (changes) => { const u = new URLSearchParams(qs); for (const [k, v] of Object.entries(changes)) v === null ? u.delete(k) : u.set(k, v); return "#/ah?" + u; };
-  const head = AH_COLS.map(([k, n, c]) => {
+  const cols = info ? [...AH_COLS, ["upgrade", "Upgrade", "num"]] : AH_COLS;
+  const upg = (pw) => !pw ? `<span class="muted">–</span>` : pw.upgrade_pct == null ? `<span class="${pw.diff > 0 ? "g" : "r"}">${pw.diff > 0 ? "new" : "–"}</span>` :
+    `<span class="${pw.diff > 0 ? "g" : pw.diff < 0 ? "r" : "muted"}" title="${pw.score} vs ${pw.equipped} equipped">${pw.upgrade_pct > 0 ? "+" : ""}${pw.upgrade_pct}%</span>`;
+  const head = cols.map(([k, n, c]) => {
     const on = sort === k;
     const next = on ? (dir === "asc" ? "desc" : "asc") : (DESC_FIRST.has(k) ? "desc" : "asc");
     return `<th class="${c} sortable${on ? " on" : ""}"><a href="${link({ sort: k, dir: next, offset: 0 })}">${n}${on ? (dir === "asc" ? " ▲" : " ▼") : ""}</a></th>`;
@@ -349,7 +376,10 @@ async function ah(qs) {
       <select name="quality">${opt("", "Any rarity", p.quality)}${["Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary"].map((n, i) => opt(i, n + " and better", p.quality)).join("")}</select>
       <input name="min_level" type="number" min="0" max="90" placeholder="Lvl from" value="${esc(p.min_level || "")}">
       <input name="max_level" type="number" min="0" max="90" placeholder="Lvl to" value="${esc(p.max_level || "")}">
-      ${S.compare ? `<label class="chk"><input type="checkbox" name="usable" value="1" ${p.usable ? "checked" : ""}> Usable by ${esc(S.compare.name)}</label>` : ""}
+      ${S.compare ? `<label class="chk"><input type="checkbox" name="usable" value="1" ${p.usable ? "checked" : ""}> Usable by ${esc(S.compare.name)}</label>
+        <label class="chk"><input type="checkbox" name="upgrades" value="1" ${p.upgrades ? "checked" : ""}> Upgrades only</label>
+        <label class="chk" title="Pawn stat weights of this spec">Weights <select name="spec">${opt("", "Active spec", p.spec)}${specs.map((x) => opt(x.id, x.name, p.spec)).join("")}</select></label>
+        <a href="#" id="pawnEdit" class="small">edit${info && info.custom_weights ? " (custom)" : ""}</a>` : ""}
       <input type="hidden" name="sort" value="${esc(sort)}"><input type="hidden" name="dir" value="${esc(dir)}">
       <button>Search</button>
       <span class="spacer"></span>
@@ -362,11 +392,12 @@ async function ah(qs) {
       <td class="hide-sm" title="${esc(when(a.expires))}">${timeLeft(a.expires)}</td>
       <td class="hide-sm">${esc(a.seller || "?")}${a.ahbot ? ` <span class="badge bot">AH bot</span>` : a.bot_seller ? ` <span class="badge bot">bot</span>` : ""}</td>
       <td class="num">${money(a.bid)}${a.has_bid ? ` <span class="muted small" title="someone has bid">●</span>` : ""}</td><td class="num">${a.buyout ? money(a.buyout) : "–"}</td>
-      <td class="num hide-sm">${a.buyout ? money(Math.round(a.buyout / a.count)) : "–"}</td><td class="hide-sm">${a.house}</td></tr>`).join("") || `<tr><td class="muted" colspan="10">No auctions match.</td></tr>`}</table>
+      <td class="num hide-sm">${a.buyout ? money(Math.round(a.buyout / a.count)) : "–"}</td>${info ? `<td class="num">${upg(a.pawn)}</td>` : ""}<td class="hide-sm">${a.house}</td></tr>`).join("") || `<tr><td class="muted" colspan="10">No auctions match.</td></tr>`}</table>
     <div class="pager">${off > 0 ? `<a class="btn" href="${link({ offset: Math.max(0, off - 50) })}">‹ Previous</a>` : ""}<span class="muted">${r.total ? off + 1 : 0}–${Math.min(off + 50, r.total)} of ${r.total}</span>${off + 50 < r.total ? `<a class="btn" href="${link({ offset: off + 50 })}">Next ›</a>` : ""}</div>
-    <div id="hist"></div>`;
+    <div id="pawnBox"></div><div id="hist"></div>`;
   $("af").onsubmit = (e) => { e.preventDefault(); const u = new URLSearchParams(); for (const [k, v] of new FormData(e.target)) if (v !== "") u.set(k, v); location.hash = "#/ah?" + u; };
   $("afClass").onchange = () => { const sub = $("af").querySelector("[name=subclass]"); if (sub) sub.value = ""; $("af").requestSubmit(); };
+  if ($("pawnEdit")) $("pawnEdit").onclick = (e) => { e.preventDefault(); pawnEditor(info); };
   $("cmpSel").onchange = async (e) => {
     let v = e.target.value;
     if (v === "?") {
@@ -380,9 +411,28 @@ async function ah(qs) {
   const ids = [...new Set(r.auctions.map((a) => a.item))];
   if (ids.length) {
     const d = await api(`/api/${S.realm}/items?ids=${ids.join(",")}`);
-    for (const el of view.querySelectorAll("[data-item]")) tipData.set(el.dataset.tip, () => itemTip(d.items[el.dataset.item], { compare: true }));
+    for (const el of view.querySelectorAll("[data-item]")) tipData.set(el.dataset.tip, () => itemTip(d.items[el.dataset.item], { compare: true, pawn: pawnScores.get(el.dataset.item), pawnInfo: info }));
   }
   for (const a of view.querySelectorAll("a[data-hist]")) a.onclick = (e) => { e.preventDefault(); history_(a.dataset.hist); };
+}
+
+function pawnEditor(info) {
+  if (!info) return;
+  const box = $("pawnBox");
+  const w = info.weights;
+  box.innerHTML = `<div class="card"><h3>Pawn weights: ${esc(info.spec_name || "spec " + info.spec)}</h3>
+    <p class="muted small">Score = sum of stat × weight; each socket counts as the best plain gem (160 primary or 320 other stat). Enchants, reforges and worn gems are left out on both sides. These defaults are Farsight's rough MoP values; yours are saved in this browser for this spec.</p>
+    <form id="pawnF" class="weights">${pawnDefaults.stats.map((k) => `<label>${esc(k)} <input name="${esc(k)}" type="number" step="0.05" min="0" max="10" value="${w[k] ?? ""}"></label>`).join("")}
+    <div><button>Save</button> <button type="button" id="pawnReset">Back to defaults</button></div></form></div>`;
+  $("pawnF").onsubmit = (e) => {
+    e.preventDefault();
+    const o = {};
+    for (const [k, v] of new FormData(e.target)) if (v !== "" && +v) o[k] = +v;
+    localStorage.setItem(pawnKey(info.spec), JSON.stringify(o));
+    route();
+  };
+  $("pawnReset").onclick = () => { localStorage.removeItem(pawnKey(info.spec)); route(); };
+  box.scrollIntoView({ behavior: "smooth" });
 }
 
 async function history_(item) {

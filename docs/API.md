@@ -265,6 +265,9 @@ client DBC/DB2 files on the server (`lookups.py`), items from the world DB.
 | CLI | API | What |
 |---|---|---|
 | `farsight ah <realm> [text] [--faction horde] [--quality 3] [--class 4] [--subclass 7] [--min-level] [--max-level] [--item] [--sort unit] [--desc] [--usable-by-class 4 --usable-level 90] [--limit 50]` | `GET /api/{realm}/ah?q=&house=&quality=&item_class=&subclass=&min_level=&max_level=&item=&sort=&dir=asc\|desc&usable_class=&usable_level=&limit=&offset=` | current auctions (cached 60 s) with item, house (from the auctioneer's faction), bid, buyout, seller, `ahbot` / `bot_seller` flags; `houses` counts per house. `sort`: `rarity`, `name`, `level` (required), `ilvl`, `time`, `seller`, `bid`, `buyout`, `unit` (buyout per item, default), `count`; ties by name then unit price; auctions without a buyout stay last. `usable_class` keeps what that class can use (weapon/armor proficiency from the client's `SkillRaceClassInfo.dbc`, the item's allowed classes) at `usable_level` or lower |
+| `farsight ah <realm> [text] --compare <realm>/<name> [--spec 259] [--weights "Agility:1,Hit:0.7"] [--upgrades-only] [--sort upgrade]` | `GET /api/{realm}/ah?...&compare=<realm>/<name>&spec=&weights=&upgrades_only=1&sort=upgrade` | Pawn-style upgrade scores (see below): each auction gets `pawn` (`null` when it isn't gear that character can use), the answer gets `pawn` with the weights used and the equipped scores |
+| | `GET /api/{realm}/items/pawn?ids=&compare=&spec=&weights=` | the same scores for any items |
+| `farsight pawn` | `GET /api/pawn` | default weights per spec id, and the spec used for each class when none is set |
 | | `GET /api/item-classes` | item categories and subcategories (client `ItemClass` / `ItemSubClass`) for the AH filters |
 | `farsight ah-history <realm> <item> [--days 14]` | `GET /api/{realm}/ah/history/{item}?days=` | price history: `[t, house, listed, min_buyout, median_buyout]` per unit, sampled hourly (a row only when something changed), kept 30 days |
 
@@ -276,6 +279,18 @@ client DBC/DB2 files on the server (`lookups.py`), items from the world DB.
    "required_level":0,"class":7,"subclass":5,"icon":"inv_fabric_linen_01","count":1,"bid":553,"has_bid":false,
    "buyout":624,"expires":1797195893,"seller":"Snipe","ahbot":true,"bot_seller":true}],
  "houses":{"alliance":14981,"horde":14991,"neutral":14985}}
+```
+
+**Pawn-style scores.** Score = sum of stat × weight, plus each socket (not meta) as the best plain
+gem for the weights (160 primary or 320 other stat). Both sides are base items: enchants, reforges and
+worn gems are left out. Weights: the compared character's active spec (or `spec`), Farsight's own
+rough MoP 5.4 values with the primary stat at 1.0 and hit/expertise valued as below the cap; `weights`
+replaces them. Rings, trinkets and one-handers are scored against the weaker of the two equipped; a
+two-hander against main hand + off hand; bows, guns and crossbows only for hunters, melee weapons
+not for hunters.
+
+```json
+"pawn":{"score":1376.4,"equipped":732.8,"diff":643.6,"upgrade_pct":87.8,"against":["main_hand"]}
 ```
 
 The page is `/armory` (hash routes: `#/char/<realm>/<name>/<tab>`, `#/guild/<realm>/<name>`,

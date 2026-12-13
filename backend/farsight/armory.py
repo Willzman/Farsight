@@ -502,11 +502,11 @@ class Armory:
                 return True
             res = [a for a in res if usable(a)]
         if pawn_ctx:  # (gear by slot, weights): score every result against what's equipped
-            gear, w = pawn_ctx
+            gear, w, cls = pawn_ctx
             items = self.items(realm, {a["item"] for a in res})
             scored = []
             for a in res:
-                p = pawn.compare(items.get(a["item"]) or {}, gear, w)
+                p = pawn.compare(items.get(a["item"]) or {}, gear, w, cls)
                 if upgrades_only and not (p and p["diff"] > 0):
                     continue
                 scored.append({**a, "pawn": p})

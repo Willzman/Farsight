@@ -164,7 +164,7 @@ def register(app, ctx, require_user, require_admin) -> None:
         pctx, pinfo = None, None
         if compare:
             gear, pinfo = await pawn_setup(who, compare, spec, weights)
-            pctx = (gear, pinfo["weights"])
+            pctx = (gear, pinfo["weights"], pinfo["class_id"])
         res = await run(armory.ah_search, realm, q, house, quality, item_class, subclass, min_level, max_level,
                         item, sort, limit, max(0, offset), dir == "desc", usable_class, usable_level, pctx,
                         bool(upgrades_only))
@@ -213,7 +213,7 @@ def register(app, ctx, require_user, require_admin) -> None:
         gear, info = await pawn_setup(who, compare, spec, weights)
         items = await run(armory.items, realm, idl)
         return {**envelope(realm), "pawn": info,
-                "items": {str(i): pawn.compare(items.get(i) or {}, gear, info["weights"]) for i in idl}}
+                "items": {str(i): pawn.compare(items.get(i) or {}, gear, info["weights"], info["class_id"]) for i in idl}}
 
     @app.get("/api/{realm}/ah/history/{item}")
     async def ah_history(realm: str, item: int, days: float = 14, who: Who = Depends(require_user)):

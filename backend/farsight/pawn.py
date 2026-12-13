@@ -134,7 +134,10 @@ SLOTS = {1: ["head"], 2: ["neck"], 3: ["shoulder"], 5: ["chest"], 20: ["chest"],
          23: ["off_hand"], 15: ["main_hand"], 26: ["main_hand"], 17: ["main_hand"]}
 
 
-def compare(item: dict, gear: dict, w: dict) -> dict | None:
+RANGED = {2, 3, 18}  # bows, guns, crossbows (wands, 19, are caster main hands)
+
+
+def compare(item: dict, gear: dict, w: dict, class_id: int | None = None) -> dict | None:
     """Upgrade of `item` over what's equipped. gear: slot -> item view. None when it's not wearable gear.
 
     Rings, trinkets and one-handers replace the weaker of the two; a two-hander replaces main hand +
@@ -144,6 +147,9 @@ def compare(item: dict, gear: dict, w: dict) -> dict | None:
     slots = SLOTS.get(inv)
     if not slots:
         return None
+    if class_id and item.get("class") == 2:  # in MoP only hunters shoot, and hunters only shoot
+        if (item.get("subclass") in RANGED) != (class_id == 3):
+            return None
     new = score(item, w)
     mh = gear.get("main_hand")
     two_hander_on = bool(mh and mh.get("inventory_type") == 17)
