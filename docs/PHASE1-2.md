@@ -1,7 +1,10 @@
 # Phases 1 and 2: findings and plan
 
 Status: **draft** (2026-12-12). Decided by the owner on 2026-12-12: Q1 (base `Development`), Q2
-(STABLE restarted, cause fixed), Q3 (boss hook: yes). No module code is written yet.
+(STABLE restarted, cause fixed), Q3 (boss hook: yes), Q4 (bot AI state: later), Q5 (defaults kept).
+**Phase 1 implemented** (2026-12-12): fork PR [#623](https://github.com/Willzman/SkyFire_548/pull/623),
+branch `feature/world-viewer`, running on the DEV realm. Measured cost about 0.01 ms per world tick
+with 10 bots. Phase 2 not started.
 
 Source checked: the fork `Willzman/SkyFire_548`, `Development` at `ff3b5d8491` (`Stable` is at
 `039071dc50`, 981 commits behind `Development`). Host facts are in `docs/PLAN.md` → Context.
@@ -132,10 +135,10 @@ modules/mod-farsight/
 - Per online player (bots included, flagged by account-name prefix): guid, name, account id, bot /
   tester-bot flag, race, class, level, gender, map / zone / area / instance id, x y z o, HP / max,
   power type / value / max, alive / dead / ghost, in combat, target guid, group id, current spell id,
-  in-vehicle / on-taxi flags, quest log (quest id + status, 50 slots, cheap).
+  in-vehicle / on-taxi flags, quest log (quest id + status, 25 slots, cheap).
 - Creatures within `Farsight.CreatureRadius` (default 60 yd) of any player, deduplicated, capped at
   `Farsight.MaxCreatures` (default 300): guid, entry, x y z, HP %, alive, in combat, target guid.
-- Bot AI state (strategies, current action) is **not** in the first version: see Q4.
+- Bot AI state (strategies, current action) is **not** in the first version (Q4: later).
 
 **Events**: the hooks in the table above, each with a sequence number, time, realm, type and small
 payload (ids, not names; the backend resolves names from the DB). Ring buffer of
@@ -225,11 +228,11 @@ don't notice it).
    start it (`sudo systemctl start skyfire-world-stable`) and look into why it didn't come back?
 3. **Decided (2026-12-12): yes.** One core hook for boss encounters (`OnEncounterStateChange`, from `InstanceScript::SetBossState`).
    OK to add it in the same PR?
-4. **Bot AI state in the snapshot** needs mod-playerbots to expose a small read-only accessor (active
+4. **Decided (2026-12-12): later.** Bot AI state in the snapshot needs mod-playerbots to expose a small read-only accessor (active
    strategies, current action, master). That is a mod-playerbots change, so it goes to both repos
    (fork PR + mod-tester-playerbots). Do it in Phase 1, or leave it for later (Phase 5 with the bot
    commands)?
-5. **Defaults**: creature radius 60 yd, max 300 creatures, 1 Hz, budget 1 ms/tick average. Fine?
+5. **Decided (2026-12-12): kept.** Defaults: creature radius 60 yd, max 300 creatures, 1 Hz, budget 1 ms/tick average. Fine?
 6. **SQLite for Farsight's own data** (instead of a `farsight` MySQL database). It keeps Farsight
    entirely apart from the game DB server and is easy to back up. OK?
 7. **ZeroNSd** needs a ZeroTier Central API token, which only you can create (I never handle
