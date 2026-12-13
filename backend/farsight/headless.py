@@ -18,7 +18,7 @@ from pathlib import Path
 
 try:
     from farsight_client import AuthError, WorldError, WorldSession, login
-    from farsight_client import auction, calendar, mail
+    from farsight_client import actions, auction, calendar, mail
 except ImportError:  # the client package is installed by deploy/update.sh
     WorldSession = None  # type: ignore
 
@@ -539,6 +539,96 @@ class HeadlessClients:
                                                   "item_guid": item, "item": it["item"], "count": count, "bid": bid,
                                                   "buyout": buyout, "hours": hours, "result": res["result"]})
         return {"item": it["item"], "count": count, "bid": bid, "buyout": buyout, **res}
+
+    # ------------------------------------------------------------------ move, interact, cast (7a, testing)
+    def _acting(self, sid: int) -> dict:
+        """Move/interact/cast: admin testing sessions only, never remote sessions (characters are never moved
+        for remote features, and remote sessions are for AH, mail, guild chat and calendar only)."""
+        s = self._get(sid)
+        if s["remote"] or s["owner"]:
+            raise ClientError("move, interact and cast are for testing sessions only, not remote sessions")
+        if s["world"].state != "in_world":
+            raise ClientError("enter the world first")
+        return s
+
+    def _npc(self, realm: str, w, spawn: int | None, entry: int | None) -> tuple[int, dict]:
+        db = self.cfg.realms[realm].world_db
+        p = w.position
+        if spawn:
+            rows = self.names.query(db, "SELECT guid, id, map, position_x AS x, position_y AS y, position_z AS z "
+                                        "FROM creature WHERE guid = %s", (spawn,))
+        elif entry:
+            rows = self.names.query(db, "SELECT guid, id, map, position_x AS x, position_y AS y, position_z AS z "
+                                        "FROM creature WHERE id = %s AND map = %s ORDER BY POW(position_x - %s, 2) + "
+                                        "POW(position_y - %s, 2) LIMIT 1", (entry, p.get("map"), p["x"], p["y"]))
+        else:
+            raise ClientError("give an NPC spawn id or entry")
+        if not rows:
+            raise LookupError("no such creature spawn" + (" on this map" if entry else ""))
+        r = rows[0]
+        if r["map"] != p.get("map"):
+            raise ClientError(f"creature spawn {r['guid']} is on map {r['map']}, not the character's")
+        guid = (r["guid"] & 0xFFFFFFFF) | ((r["id"] & 0xFFFFF) << 32) | (0xF13 << 52)
+        dist = ((r["x"] - p["x"]) ** 2 + (r["y"] - p["y"]) ** 2 + (r["z"] - p["z"]) ** 2) ** 0.5
+        return guid, {"spawn": r["guid"], "entry": r["id"], "spawn_pos": {"x": r["x"], "y": r["y"], "z": r["z"]},
+                      "distance": round(dist, 1)}
+
+    async def move(self, sid: int, actor: str, x: float, y: float, z: float) -> dict:
+        s = self._acting(sid)
+        try:
+            res = await actions.move_to(s["world"], x, y, z)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_move", {"session": sid, "to": [x, y, z], "yards": res["yards"]})
+        return res
+
+    async def interact(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
+                       approach: bool = False) -> dict:
+        s = self._acting(sid)
+        w = s["world"]
+        guid, info = await asyncio.to_thread(self._npc, s["realm"], w, spawn, entry)
+        if approach and info["distance"] > 4:
+            sp = info["spawn_pos"]
+            f = (info["distance"] - 3) / info["distance"]
+            p = w.position
+            await self.move(sid, actor, p["x"] + (sp["x"] - p["x"]) * f, p["y"] + (sp["y"] - p["y"]) * f,
+                            p["z"] + (sp["z"] - p["z"]) * f)
+            info["distance"] = 3.0
+        try:
+            res = await actions.gossip_hello(w, guid)
+        except WorldError as e:
+            raise ClientError(f"{e}; NPC is {info['distance']} yards away (spawn position)") from e
+        s["npc"] = guid
+        self.store.audit(actor, "client_interact", {"session": sid, **{k: info[k] for k in ("spawn", "entry")}})
+        return {**info, **res}
+
+    async def gossip(self, sid: int, actor: str, index: int, menu: int | None = None, code: str = "") -> dict:
+        s = self._acting(sid)
+        if not s.get("npc"):
+            raise ClientError("talk to an NPC first (interact)")
+        try:
+            res = await actions.gossip_select(s["world"], s["npc"], menu or 0, index, code)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_gossip", {"session": sid, "menu": menu, "index": index})
+        return res
+
+    async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,
+                   target_self: bool = False) -> dict:
+        s = self._acting(sid)
+        w = s["world"]
+        target = 0
+        if target_spawn:
+            target, _ = await asyncio.to_thread(self._npc, s["realm"], w, target_spawn, None)
+        elif target_self:
+            target = w.character.guid
+        try:
+            res = await actions.cast(w, spell, target)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_cast", {"session": sid, "spell": spell, "target_spawn": target_spawn,
+                                                "result": res["result"]})
+        return res
 
     # ------------------------------------------------------------------ guild chat, calendar (7c)
     async def guild_chat(self, sid: int, actor: str, text: str, officer: bool = False) -> dict:

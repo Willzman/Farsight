@@ -247,6 +247,9 @@ class WorldSession:
         elif name == "SMSG_AUCTION_OWNER_NOTIFICATION":
             _z, aid, item, _z2, delay, bid = struct.unpack_from("<IIIIfQ", data)
             self._event("ah_sold", auction=aid, item=item, price=bid, mail_delay_s=int(delay))
+        elif name == "SMSG_CAST_FAILED":
+            from .actions import parse_cast_failed
+            self._event("cast_failed", **parse_cast_failed(data))
         elif name == "SMSG_RECEIVED_MAIL":
             self._event("new_mail")
         elif name == "SMSG_LOGOUT_COMPLETE":

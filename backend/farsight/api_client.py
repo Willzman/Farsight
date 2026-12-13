@@ -65,6 +65,30 @@ class ChatBody(BaseModel):
     to: str | None = None
 
 
+class MoveBody(BaseModel):
+    x: float
+    y: float
+    z: float
+
+
+class InteractBody(BaseModel):
+    spawn: int | None = None
+    entry: int | None = None
+    approach: bool = False
+
+
+class GossipBody(BaseModel):
+    index: int
+    menu: int | None = None
+    code: str = ""
+
+
+class CastBody(BaseModel):
+    spell: int
+    target_spawn: int | None = None
+    target_self: bool = False
+
+
 def register(app, ctx, require_admin) -> None:
     hc = ctx.headless
 
@@ -90,6 +114,22 @@ def register(app, ctx, require_admin) -> None:
         except LookupError as e:
             raise HTTPException(404, str(e)) from e
         return sid
+
+    @app.post("/api/client/sessions/{sid}/move")
+    async def move(sid: int, body: MoveBody, actor: str = Depends(require_admin)):
+        return await run(hc.move(own(sid), actor, body.x, body.y, body.z))
+
+    @app.post("/api/client/sessions/{sid}/interact")
+    async def interact(sid: int, body: InteractBody, actor: str = Depends(require_admin)):
+        return await run(hc.interact(own(sid), actor, body.spawn, body.entry, body.approach))
+
+    @app.post("/api/client/sessions/{sid}/gossip")
+    async def gossip(sid: int, body: GossipBody, actor: str = Depends(require_admin)):
+        return await run(hc.gossip(own(sid), actor, body.index, body.menu, body.code))
+
+    @app.post("/api/client/sessions/{sid}/cast")
+    async def cast(sid: int, body: CastBody, actor: str = Depends(require_admin)):
+        return await run(hc.cast(own(sid), actor, body.spell, body.target_spawn, body.target_self))
 
     @app.get("/api/client/sessions")
     async def sessions(_: str = Depends(require_admin)):
