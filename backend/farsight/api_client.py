@@ -82,6 +82,15 @@ def register(app, ctx, require_admin) -> None:
         except LookupError as e:
             raise HTTPException(404, str(e)) from e
 
+    def own(sid: int) -> int:
+        """Admin routes reach only admin sessions (service account, DEV test accounts). A player's own
+        remote session is theirs alone: admins may list it and close it, nothing else."""
+        try:
+            hc.owned(own(sid), 0)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        return sid
+
     @app.get("/api/client/sessions")
     async def sessions(_: str = Depends(require_admin)):
         return {"t": now_ms(), "sessions": hc.list()}
@@ -94,44 +103,44 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/ah/search")
     async def ah_search(sid: int, body: SearchBody, _: str = Depends(require_admin)):
         f = {k: v for k, v in body.model_dump().items() if k not in ("search", "page") and v is not None}
-        return await run(hc.ah_search(sid, body.search, max(0, body.page), **f))
+        return await run(hc.ah_search(own(sid), body.search, max(0, body.page), **f))
 
     @app.post("/api/client/sessions/{sid}/ah/bid")
     async def ah_bid(sid: int, body: BidBody, actor: str = Depends(require_admin)):
-        return await run(hc.ah_bid(sid, actor, body.auction, body.price, body.confirm))
+        return await run(hc.ah_bid(own(sid), actor, body.auction, body.price, body.confirm))
 
     @app.post("/api/client/sessions/{sid}/ah/sell")
     async def ah_sell(sid: int, body: SellBody, actor: str = Depends(require_admin)):
-        return await run(hc.ah_sell(sid, actor, body.item_guid, body.count, body.bid, body.buyout, body.hours,
+        return await run(hc.ah_sell(own(sid), actor, body.item_guid, body.count, body.bid, body.buyout, body.hours,
                                     body.confirm))
 
     @app.get("/api/client/sessions/{sid}/mail")
     async def mail_list(sid: int, mailbox: int | None = None, _: str = Depends(require_admin)):
-        return await run(hc.mail_list(sid, mailbox))
+        return await run(hc.mail_list(own(sid), mailbox))
 
     @app.post("/api/client/sessions/{sid}/mail/take")
     async def mail_take(sid: int, body: TakeBody, actor: str = Depends(require_admin)):
-        return await run(hc.mail_take(sid, actor, body.mail, body.money, body.item_guid, body.mailbox))
+        return await run(hc.mail_take(own(sid), actor, body.mail, body.money, body.item_guid, body.mailbox))
 
     @app.get("/api/client/sessions/{sid}/characters")
     async def characters(sid: int, _: str = Depends(require_admin)):
-        return {"id": sid, "characters": await run(hc.characters(sid))}
+        return {"id": sid, "characters": await run(hc.characters(own(sid)))}
 
     @app.post("/api/client/sessions/{sid}/characters")
     async def create(sid: int, body: CreateBody, actor: str = Depends(require_admin)):
-        return await run(hc.create(sid, actor, body.name, body.race, body.class_id, body.gender))
+        return await run(hc.create(own(sid), actor, body.name, body.race, body.class_id, body.gender))
 
     @app.post("/api/client/sessions/{sid}/enter")
     async def enter(sid: int, body: EnterBody, actor: str = Depends(require_admin)):
-        return await run(hc.enter(sid, actor, body.name))
+        return await run(hc.enter(own(sid), actor, body.name))
 
     @app.post("/api/client/sessions/{sid}/chat")
     async def chat(sid: int, body: ChatBody, actor: str = Depends(require_admin)):
-        return await run(hc.chat(sid, actor, body.channel, body.text, body.to))
+        return await run(hc.chat(own(sid), actor, body.channel, body.text, body.to))
 
     @app.post("/api/client/sessions/{sid}/logout")
     async def logout(sid: int, actor: str = Depends(require_admin)):
-        return await run(hc.logout(sid, actor))
+        return await run(hc.logout(own(sid), actor))
 
     @app.delete("/api/client/sessions/{sid}")
     async def close(sid: int, _: str = Depends(require_admin)):

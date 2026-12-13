@@ -297,6 +297,17 @@ def main(argv=None) -> None:
     c.add_argument("--money", type=int)
     c.add_argument("--item-guid", type=int)
     c.add_argument("--mailbox", type=int)
+    c = csub.add_parser("guild", help="guild chat from a remote session (--officer for officer chat)")
+    c.add_argument("session", type=int)
+    c.add_argument("text")
+    c.add_argument("--officer", action="store_true")
+    c = csub.add_parser("calendar", help="calendar invites of the session's character")
+    c.add_argument("session", type=int)
+    c = csub.add_parser("rsvp", help="answer a calendar invite")
+    c.add_argument("session", type=int)
+    c.add_argument("--invite", type=int, required=True)
+    c.add_argument("--status", required=True,
+                   choices=["accepted", "declined", "tentative", "signed_up", "not_signed_up"])
     c = csub.add_parser("ah-search", help="Auction House search, one page of 50 (remote sessions)")
     c.add_argument("session", type=int)
     c.add_argument("search", nargs="?", default="")
@@ -466,6 +477,13 @@ def main(argv=None) -> None:
         elif a.action == "open":
             out = call(f"/api/{a.realm}/client/sessions", method="POST", timeout=60,
                        body={"account": a.account, "kick": a.kick})
+        elif a.action == "guild":
+            out = call(f"/api/remote/{a.session}/guild", method="POST", body={"text": a.text, "officer": a.officer})
+        elif a.action == "calendar":
+            out = call(f"/api/remote/{a.session}/calendar")
+        elif a.action == "rsvp":
+            out = call(f"/api/remote/{a.session}/calendar/rsvp", method="POST",
+                       body={"invite": a.invite, "status": a.status})
         elif a.action == "mail":
             out = call(f"{b}/mail", {"mailbox": a.mailbox})
         elif a.action == "mail-take":

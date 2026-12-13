@@ -18,7 +18,7 @@ from pathlib import Path
 
 try:
     from farsight_client import AuthError, WorldError, WorldSession, login
-    from farsight_client import auction, mail
+    from farsight_client import auction, calendar, mail
 except ImportError:  # the client package is installed by deploy/update.sh
     WorldSession = None  # type: ignore
 
@@ -31,8 +31,11 @@ NAME_RX = re.compile(r"[A-Za-z]{2,12}")
 
 
 class HeadlessClients:
-    MAX_SESSIONS = 3
+    MAX_SESSIONS = 3               # admin sessions
+    MAX_PLAYER_SESSIONS = 10
     IDLE_S = 30 * 60
+    PLAYER_IDLE_S = 15 * 60
+    CHATS_PER_MIN = 10
     MAX_AGE_S = 4 * 3600
 
     AH_SEARCH_GAP_S = 2.0          # the server's own search delay is about this
@@ -47,6 +50,7 @@ class HeadlessClients:
         self._ids = itertools.count(1)
         self._lock = asyncio.Lock()
         self._reaper: asyncio.Task | None = None
+        self._login_tries: dict[int, list[float]] = {}
 
     # ------------------------------------------------------------------ guards
     def _realm(self, realm: str):
@@ -87,7 +91,8 @@ class HeadlessClients:
             now = time.time()
             for sid, s in list(self.sessions.items()):
                 w = s["world"]
-                if w.state == "closed" or now - s["used"] > self.IDLE_S or now - s["started"] > self.MAX_AGE_S:
+                idle = self.PLAYER_IDLE_S if s["owner"] else self.IDLE_S
+                if w.state == "closed" or now - s["used"] > idle or now - s["started"] > self.MAX_AGE_S:
                     await self._close(sid, "idle or expired" if w.state != "closed" else "disconnected")
 
     async def _close(self, sid: int, reason: str) -> dict:
@@ -118,7 +123,8 @@ class HeadlessClients:
         return [self._info(sid, s) for sid, s in self.sessions.items()]
 
     def _info(self, sid: int, s: dict) -> dict:
-        return {"id": sid, "realm": s["realm"], "actor": s["actor"], "remote": s["remote"], **s["world"].status(),
+        return {"id": sid, "realm": s["realm"], "actor": s["actor"], "remote": s["remote"],
+                "player": bool(s["owner"]), **s["world"].status(),
                 "idle_s": round(time.time() - s["used"])}
 
     def _remote_account(self, realm: str, account: str) -> tuple[str, str, bytes]:
@@ -149,31 +155,41 @@ class HeadlessClients:
         return [x["name"] for x in rows]
 
     async def open(self, realm: str, actor: str, account: str | None = None, kick: bool = False) -> dict:
-        """account=None: Farsight's service account (7a). account=NAME: a remote session (7c) for a DEV
-        test player account, flagged for mod-farsight-remote."""
+        """Admin path. account=None: Farsight's service account (7a). account=NAME: a remote session (7c)
+        for a DEV test player account, flagged for mod-farsight-remote."""
         r = self._realm(realm)
-        if WorldSession is None:
-            raise ClientError("farsight_client is not installed (deploy/update.sh installs client/)")
         secret = None
         if account:
             user, pw, secret = self._remote_account(realm, account)
-            online = await asyncio.to_thread(self._online_characters, realm, user.upper())
-            if online and not kick:
-                raise ClientError(f"{user.upper()} is in game ({', '.join(online)}); logging in remotely kicks it. "
-                                  "Repeat with kick=true to go ahead.")
+            await self._kick_check(realm, user, kick)
+        else:
+            user, pw = self._creds()
+        try:
+            return await self._connect(realm, r, user, pw, secret, actor, owner=0)
+        finally:
+            del pw
+
+    async def _kick_check(self, realm: str, user: str, kick: bool) -> None:
+        online = await asyncio.to_thread(self._online_characters, realm, user.upper())
+        if online and not kick:
+            raise ClientError(f"{user.upper()} is in game ({', '.join(online)}); logging in remotely kicks it. "
+                              "Repeat with kick=true to go ahead.")
+
+    async def _connect(self, realm: str, r, user: str, pw: str, secret: bytes | None, actor: str, owner: int) -> dict:
+        if WorldSession is None:
+            raise ClientError("farsight_client is not installed (deploy/update.sh installs client/)")
         async with self._lock:
-            if len(self.sessions) >= self.MAX_SESSIONS:
-                raise ClientError(f"at most {self.MAX_SESSIONS} client sessions; close one first")
-            if not account:
-                user, pw = self._creds()
+            admin_n = sum(1 for s in self.sessions.values() if not s["owner"])
+            if not owner and admin_n >= self.MAX_SESSIONS:
+                raise ClientError(f"at most {self.MAX_SESSIONS} admin client sessions; close one first")
+            if owner and len(self.sessions) - admin_n >= self.MAX_PLAYER_SESSIONS:
+                raise ClientError("too many remote sessions right now; try again in a few minutes")
             if any(s["world"].account == user.upper() for s in self.sessions.values()):
                 raise ClientError(f"a session for {user.upper()} is already open (a second login would kick it)")
             try:
                 K, realms = await login(self.cfg.client_auth_host, self.cfg.client_auth_port, user, pw)
             except AuthError as e:
                 raise ClientError(f"login failed: {e}") from e
-            finally:
-                del pw
             info = next((x for x in realms if x.id == r.id), None)
             if not info:
                 raise ClientError(f"realm id {r.id} is not in the realm list")
@@ -187,12 +203,89 @@ class HeadlessClients:
             sid = next(self._ids)
             now = time.time()
             self.sessions[sid] = {"world": w, "realm": realm, "actor": actor, "started": now, "used": now,
-                                  "remote": bool(secret), "auctions": {}, "confirm": {}, "bids": [],
-                                  "last_search": 0.0}
+                                  "remote": bool(secret), "owner": owner, "auctions": {}, "confirm": {},
+                                  "bids": [], "chats": [], "last_search": 0.0}
         self.store.audit(actor, "client_open", {"session": sid, "realm": realm, "account": w.account,
-                                                "remote": bool(secret)})
+                                                "remote": bool(secret), "player": bool(owner)})
         self.start_reaper()
         return self._info(sid, self.sessions[sid])
+
+    # ------------------------------------------------------------------ player path (7c)
+    def _player_account(self, realm: str, account_id: int) -> str:
+        """The player's own account: a real player account (no GM level, not a bot or service account), on a
+        realm players may use. The DEV realm only for the listed DEV test accounts."""
+        if realm not in self.cfg.realms:
+            raise LookupError(f"unknown realm {realm!r}")
+        rows = self.names.query(self.cfg.auth_db, "SELECT username FROM account WHERE id = %s", (account_id,))
+        if not rows:
+            raise ClientError("unknown account")
+        user = rows[0]["username"].upper()
+        gm = self.names.query(self.cfg.auth_db, "SELECT MAX(gmlevel) AS g FROM account_access WHERE id = %s",
+                              (account_id,))
+        if gm and (gm[0]["g"] or 0) > 0:
+            raise ClientError("remote features are for player accounts only")
+        if any(user.startswith(p.upper()) for p in self.cfg.bot_prefixes) or \
+                user in {a.upper() for a in self.cfg.service_accounts}:
+            raise ClientError("remote features are for player accounts only")
+        if realm == "stable":
+            pass
+        elif realm == self.cfg.devtools_realm and user in self.cfg.remote_dev_accounts:
+            pass  # DEV test accounts may try the player path on DEV
+        else:
+            raise LookupError(f"unknown realm {realm!r}")
+        return user
+
+    def _login_rate(self, account_id: int) -> None:
+        now = time.time()
+        t = [x for x in self._login_tries.get(account_id, []) if x > now - 900]
+        if len(t) >= 5:
+            raise ClientError("too many remote logins; wait 15 minutes")
+        t.append(now)
+        self._login_tries[account_id] = t
+
+    async def open_player(self, realm: str, account_id: int, password: str, character: str,
+                          kick: bool = False) -> dict:
+        """A player starts a remote session on their own account. The password is used for this login only
+        and dropped; it is never stored or logged."""
+        try:
+            user = await asyncio.to_thread(self._player_account, realm, account_id)
+            sf = self.cfg.remote_secret_files.get(realm)
+            if not sf or not os.path.isfile(sf):
+                raise ClientError("remote features are not turned on for this realm yet")
+            secret = Path(sf).read_text(encoding="utf-8").strip().encode()
+            chars = await asyncio.to_thread(self._own_chars, realm, account_id)
+            if character.lower() not in chars:
+                raise LookupError(f"no character {character!r} on your account")
+            self._login_rate(account_id)
+            await self._kick_check(realm, user, kick)
+            info = await self._connect(realm, self.cfg.realms[realm], user, password, secret,
+                                       f"player:{account_id}", owner=account_id)
+        finally:
+            password = ""  # noqa: F841  (drop the reference)
+        sid = info["id"]
+        try:
+            return {**info, "world": await self.enter(sid, f"player:{account_id}", character)}
+        except Exception:
+            await self._close(sid, "enter world failed")
+            raise
+
+    def _own_chars(self, realm: str, account_id: int) -> set[str]:
+        rows = self.names.query(self.cfg.realms[realm].characters_db,
+                                "SELECT name FROM characters WHERE account = %s AND deleteDate IS NULL", (account_id,))
+        return {x["name"].lower() for x in rows}
+
+    def owned(self, sid: int, account_id: int | None) -> dict:
+        """account_id None = admin (any session). Players only reach their own sessions."""
+        s = self.sessions.get(sid)
+        if not s or (account_id is not None and s["owner"] != account_id):
+            raise LookupError(f"no client session {sid}")
+        return s
+
+    def player_session(self, account_id: int) -> dict | None:
+        for sid, s in self.sessions.items():
+            if s["owner"] == account_id:
+                return self._info(sid, s)
+        return None
 
     async def characters(self, sid: int) -> list[dict]:
         w = self._get(sid)["world"]
@@ -248,7 +341,9 @@ class HeadlessClients:
         return await self._close(sid, "closed by request")
 
     def events(self, sid: int, since: int = 0, kind: str | None = None, limit: int = 200) -> dict:
-        s = self._get(sid)
+        s = self.sessions.get(sid)  # reading events does not count as use (an open page must not keep it alive)
+        if not s:
+            raise LookupError(f"no client session {sid}")
         evs = [e.out() for e in s["world"].events if e.t * 1000 > since and (not kind or e.kind == kind)]
         return {"id": sid, "state": s["world"].state, "events": evs[-limit:]}
 
@@ -373,6 +468,24 @@ class HeadlessClients:
                                 (char_guid, item_low))
         return rows[0] if rows else None
 
+    def _bags(self, realm: str, char_guid: int) -> list[dict]:
+        """Items in the backpack and the 4 bags (not equipped, not bank), as last saved by the server."""
+        return self.names.query(self.cfg.realms[realm].characters_db,
+                                "SELECT ci.item AS item_guid, ii.itemEntry AS item, ii.count, (ii.flags & 1) AS soulbound "
+                                "FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item WHERE ci.guid = %s "
+                                "AND ((ci.bag = 0 AND ci.slot BETWEEN 23 AND 38) OR ci.bag IN (SELECT item FROM "
+                                "character_inventory WHERE guid = %s AND bag = 0 AND slot BETWEEN 19 AND 22)) "
+                                "ORDER BY ci.bag, ci.slot", (char_guid, char_guid))
+
+    async def bags(self, sid: int) -> dict:
+        s = self._remote(sid)
+        w = s["world"]
+        rows = await asyncio.to_thread(self._bags, s["realm"], w.character.guid & 0xFFFFFFFF)
+        for r in rows:
+            r["soulbound"] = bool(r["soulbound"])
+        return {"character": w.character.name, "note": "as last saved by the server (saves every few minutes)",
+                "items": rows}
+
     async def ah_sell(self, sid: int, actor: str, item: int, count: int, bid: int, buyout: int = 0,
                       hours: int = 12, confirm: str | None = None) -> dict:
         """Post one stack from the bags. Two steps like bids: posting costs a deposit."""
@@ -408,3 +521,85 @@ class HeadlessClients:
                                                   "item_guid": item, "item": it["item"], "count": count, "bid": bid,
                                                   "buyout": buyout, "hours": hours, "result": res["result"]})
         return {"item": it["item"], "count": count, "bid": bid, "buyout": buyout, **res}
+
+    # ------------------------------------------------------------------ guild chat, calendar (7c)
+    async def guild_chat(self, sid: int, actor: str, text: str, officer: bool = False) -> dict:
+        s = self._remote(sid)
+        text = text.strip()
+        if not 0 < len(text.encode()) <= 255:
+            raise ClientError("message must be 1-255 bytes")
+        now = time.time()
+        s["chats"] = [t for t in s["chats"] if t > now - 60]
+        if len(s["chats"]) >= self.CHATS_PER_MIN:
+            raise ClientError(f"rate limit: at most {self.CHATS_PER_MIN} messages a minute")
+        s["chats"].append(now)
+        try:
+            await s["world"].chat("officer" if officer else "guild", text)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "remote_guild_chat", {"session": sid, "account": s["world"].account,
+                                                     "character": s["world"].character.name, "officer": officer,
+                                                     "text": text})
+        return {"sent": True, "channel": "officer" if officer else "guild"}
+
+    def _invites(self, realm: str, char_guid: int) -> list[dict]:
+        db = self.cfg.realms[realm].characters_db
+        return self.names.query(db,
+                                "SELECT i.id AS invite, i.event, i.status, e.title, e.description, e.type, e.eventtime, "
+                                "e.flags, c.name AS creator FROM calendar_invites i JOIN calendar_events e ON "
+                                "e.id = i.event LEFT JOIN characters c ON c.guid = e.creator WHERE i.invitee = %s "
+                                "AND e.eventtime > UNIX_TIMESTAMP() - 86400 ORDER BY e.eventtime", (char_guid,))
+
+    async def calendar_list(self, sid: int) -> dict:
+        s = self._remote(sid)
+        w = s["world"]
+        rows = await asyncio.to_thread(self._invites, s["realm"], w.character.guid & 0xFFFFFFFF)
+        for r in rows:
+            r["status"] = calendar.STATUS_NAMES.get(r["status"], r["status"])
+            r["locked"] = bool(r.pop("flags") & 0x10)
+        return {"character": w.character.name, "invites": rows}
+
+    async def calendar_rsvp(self, sid: int, actor: str, invite_id: int, status: str) -> dict:
+        s = self._remote(sid)
+        w = s["world"]
+        # the server does not check that the invite is this character's: check it here
+        rows = await asyncio.to_thread(self._invites, s["realm"], w.character.guid & 0xFFFFFFFF)
+        inv = next((r for r in rows if r["invite"] == invite_id), None)
+        if not inv:
+            raise LookupError(f"invite {invite_id} is not {w.character.name}'s (or the event is over)")
+        try:
+            res = await calendar.rsvp(w, inv["event"], invite_id, status)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "remote_calendar_rsvp", {"session": sid, "account": w.account,
+                                                        "character": w.character.name, "event": inv["event"],
+                                                        "invite": invite_id, "status": status, "ok": res["ok"]})
+        return {"title": inv["title"], **res}
+
+
+AH_MAIL_ACTIONS = {0: "outbid", 1: "won", 2: "sold", 3: "expired", 4: "cancelled_to_bidder", 5: "cancelled",
+                   6: "sale_pending"}
+
+
+def ah_notifications(names, cfg, realm: str, account_id: int, days: int = 14) -> list[dict]:
+    """Auction house mail of the account's characters (read-only): outbid, won, sold, expired, cancelled.
+    Works without any game login. Subject format: item:randomProp:action:auctionId:count."""
+    db = cfg.realms[realm].characters_db
+    rows = names.query(db, "SELECT m.id, m.subject, m.money, m.has_items, m.deliver_time, m.expire_time, "
+                           "m.checked, c.name AS `character` FROM mail m JOIN characters c ON c.guid = m.receiver "
+                           "WHERE c.account = %s AND m.messageType = 2 AND m.deliver_time > UNIX_TIMESTAMP() - %s "
+                           "ORDER BY m.deliver_time DESC LIMIT 100", (account_id, days * 86400))
+    out = []
+    now = time.time()
+    for r in rows:
+        parts = (r["subject"] or "").split(":")
+        try:
+            item, _rp, action, aid = int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3])
+            count = int(parts[4]) if len(parts) > 4 else 1
+        except (ValueError, IndexError):
+            continue
+        out.append({"mail": r["id"], "character": r["character"], "kind": AH_MAIL_ACTIONS.get(action, action),
+                    "item": item, "count": count, "auction": aid, "money": r["money"],
+                    "has_item": bool(r["has_items"]), "t": int(r["deliver_time"]) * 1000,
+                    "arrived": r["deliver_time"] <= now, "read": bool(r["checked"] & 1)})
+    return out

@@ -35,6 +35,14 @@ async function api(path) {
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}) });
+  if (r.status === 401) { location.href = "/login?next=" + enc("/armory" + location.hash); throw new Error("signed out"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.detail || r.statusText);
+  return j;
+}
 function fail(e) { view.innerHTML = `<div class="card"><b>Couldn't load this.</b><p class="muted">${esc(e.message)}</p></div>`; }
 
 // ---------------- tooltips ----------------
@@ -121,7 +129,7 @@ function route() {
   const go = {
     "": home, search: () => search(qs.get("q") || ""), char: () => character(parts[1], parts[2], parts[3] || "profile"),
     guilds: () => guilds(qs.get("q") || ""), guild: () => guild(parts[1], parts[2]), ah: () => ah(qs),
-    calendar: calendar, talents: () => talents(parts[1], qs), realms: realms,
+    calendar: calendar, remote: () => remote(qs), talents: () => talents(parts[1], qs), realms: realms,
   }[parts[0] || ""] || home;
   window.scrollTo(0, 0);
   Promise.resolve(go()).catch(fail);
@@ -455,11 +463,172 @@ async function history_(item) {
 // ---------------- calendar ----------------
 async function calendar() {
   const r = await api(`/api/${S.realm}/calendar`);
-  view.innerHTML = `<h1>Calendar</h1><p class="muted small">${S.me.role === "admin" ? "All events on the realm." : "Events you created or are invited to."} RSVP from Farsight comes later; use the in-game calendar for now.</p>
+  view.innerHTML = `<h1>Calendar</h1><p class="muted small">${S.me.role === "admin" ? "All events on the realm." : "Events you created or are invited to."} To answer an invite, use the <a href="#/remote">Remote</a> page.</p>
     ${r.count ? r.events.map((e) => `<div class="card" style="margin-bottom:10px"><b>${esc(e.title)}</b> <span class="badge">${esc(e.type)}</span>
       <div class="muted">${when(e.time)} · by ${esc(e.creator || "?")}</div>${e.description ? `<p>${esc(e.description)}</p>` : ""}
       <table>${e.invites.map((i) => `<tr><td>${esc(i.name || "?")}${i.moderator ? ` <span class="badge">moderator</span>` : ""}</td><td class="muted">${esc(i.status)}</td></tr>`).join("")}</table></div>`).join("")
       : `<p class="muted">No upcoming events.</p>`}`;
+}
+
+// ---------------- remote (Phase 7c): AH, auction mail, guild chat, calendar RSVP on your own account ----------------
+const R = { sid: null, since: 0, timer: null, items: {}, log: [] };
+const NOTE = { outbid: "You were outbid", won: "You won", sold: "Sold", expired: "Expired", cancelled: "Cancelled",
+  cancelled_to_bidder: "Auction cancelled", sale_pending: "Sale pending" };
+async function itemNames(realm, ids) {
+  const need = [...new Set(ids)].filter((i) => i && !R.items[i]);
+  if (need.length) Object.assign(R.items, (await api(`/api/${realm}/items?ids=${need.join(",")}`)).items);
+}
+const iname = (id) => { const it = R.items[id]; return `<span class="${qcls(it?.quality)}">${esc(it?.name || "Item " + id)}</span>`; };
+
+async function remote(qs) {
+  clearInterval(R.timer);
+  const realm = qs.get("realm") || S.realm;
+  const st = await api(`/api/${realm}/remote`);
+  const notes = await api(`/api/${realm}/me/notifications`).catch(() => ({ auction_mail: [] }));
+  await itemNames(realm, notes.auction_mail.map((n) => n.item));
+  const chars = (S.me.characters[realm] || []);
+  R.sid = st.session ? st.session.id : null;
+  const noteRows = notes.auction_mail.length ? `<table>${notes.auction_mail.map((n) => `<tr><td>${esc(NOTE[n.kind] || n.kind)}</td>
+      <td>${iname(n.item)}${n.count > 1 ? " ×" + n.count : ""}</td><td>${n.money ? money(n.money) : ""}</td><td class="muted">${esc(n.character)}</td>
+      <td class="muted small">${n.arrived ? ago(n.t / 1000) : "arrives " + when(n.t / 1000)}${n.read ? "" : ` <span class="badge on">new</span>`}</td></tr>`).join("")}</table>`
+    : `<p class="muted">No auction house mail in the last 14 days.</p>`;
+  let body;
+  if (!st.enabled) body = `<div class="card"><b>Remote features are not turned on for this realm yet.</b></div>`;
+  else if (!S.me.account) body = `<div class="card">Sign in with your game account to use remote features.</div>`;
+  else if (!R.sid) body = `<div class="card"><h2>Log in remotely</h2>
+      <p class="muted small">Use the Auction House, collect auction mail, talk in guild chat and answer calendar invites without the game.
+      Your character stays where it is. Your password is used for this login only and is never stored.</p>
+      <p class="y"><b>${esc(st.warning)}</b></p>
+      <form id="rlogin" class="row" autocomplete="off">
+        <select id="rchar">${chars.map((c) => `<option>${esc(c.name)}</option>`).join("")}</select>
+        <input id="rpw" type="password" placeholder="Game password" autocomplete="current-password" required>
+        <label class="small"><input id="rkick" type="checkbox"> log me out of the game if I'm playing</label>
+        <button>Log in</button></form><p id="rmsg" class="muted"></p></div>`;
+  else body = `<div class="card row"><b>${esc(st.session.character || "")}</b>
+      <span class="badge on">remote</span><span class="spacer"></span><button id="rlogout">Log out</button></div>
+    <div class="grid">
+      <div class="card"><h2>Auction House</h2><form id="rsearch" class="row"><input id="rq" placeholder="Search items"><button>Search</button></form><div id="rah"></div></div>
+      <div class="card"><h2>Sell</h2><div id="rbags" class="small"><button id="rbagsBtn">Show my bags</button></div></div>
+      <div class="card"><h2>Mail</h2><div id="rmail"><button id="rmailBtn">Check mail</button></div></div>
+      <div class="card"><h2>Guild chat</h2><div id="rchat" class="small" style="max-height:220px;overflow:auto"></div>
+        <form id="rgchat" class="row"><input id="rgtext" maxlength="255" placeholder="Say to your guild" style="flex:1"><button>Send</button></form></div>
+      <div class="card"><h2>Calendar</h2><div id="rcal"><button id="rcalBtn">Show invites</button></div></div>
+    </div><p class="muted small">You're logged out automatically after 15 minutes without using this page.</p>`;
+  view.innerHTML = `<h1>Remote</h1>${body}<h2>Auction notifications</h2><div class="card">${noteRows}</div>`;
+  if (!R.sid && $("rlogin")) $("rlogin").onsubmit = async (e) => {
+    e.preventDefault();
+    const pw = $("rpw").value; $("rpw").value = "";
+    $("rmsg").textContent = "Logging in…";
+    try { await post(`/api/${realm}/remote/login`, { password: pw, character: $("rchar").value, kick: $("rkick").checked }); route(); }
+    catch (err) { $("rmsg").textContent = err.message; }
+  };
+  if (R.sid) remoteWire(realm);
+}
+
+function remoteWire(realm) {
+  const sid = R.sid, base = `/api/remote/${sid}`;
+  const errBox = (el) => (err) => { el.innerHTML = `<p class="muted">${esc(err.message)}</p>`; };
+  $("rlogout").onclick = async () => { await post(base + "/logout").catch(() => {}); R.sid = null; route(); };
+  $("rsearch").onsubmit = async (e) => {
+    e.preventDefault();
+    const box = $("rah"); box.textContent = "Searching…";
+    try {
+      const r = await post(base + "/ah/search", { search: $("rq").value.trim() });
+      await itemNames(realm, r.auctions.map((a) => a.item));
+      box.innerHTML = r.auctions.length ? `<p class="muted small">${r.total} found</p><table>${r.auctions.map((a) => `<tr><td>${iname(a.item)}${a.count > 1 ? " ×" + a.count : ""}</td>
+        <td>${money(a.bid || a.start_bid)}</td><td>${a.buyout ? money(a.buyout) : ""}</td><td class="muted small">${dur(a.time_left_s)}</td>
+        <td><button data-bid="${a.id}" data-p="${a.bid ? a.bid + a.min_outbid : a.start_bid}">Bid</button>${a.buyout ? ` <button data-buy="${a.id}">Buy</button>` : ""}</td></tr>`).join("")}</table>`
+        : `<p class="muted">Nothing found.</p>`;
+      for (const b of box.querySelectorAll("button[data-buy],button[data-bid]")) b.onclick = () => ahSpend(base, b.dataset.buy ? { auction: +b.dataset.buy } : { auction: +b.dataset.bid, price: +b.dataset.p }, box);
+    } catch (err) { errBox(box)(err); }
+  };
+  $("rbagsBtn").onclick = async () => {
+    const box = $("rbags");
+    try {
+      const r = await api(base + "/bags");
+      await itemNames(realm, r.items.map((i) => i.item));
+      const sell = r.items.filter((i) => !i.soulbound);
+      box.innerHTML = sell.length ? `<p class="muted">${esc(r.note)}</p><table>${sell.map((i) => `<tr><td>${iname(i.item)}${i.count > 1 ? " ×" + i.count : ""}</td>
+        <td><button data-sell="${i.item_guid}" data-n="${i.count}">Sell…</button></td></tr>`).join("")}</table>` : `<p class="muted">Nothing to sell.</p>`;
+      for (const b of box.querySelectorAll("button[data-sell]")) b.onclick = () => ahSell(base, +b.dataset.sell, +b.dataset.n, box);
+    } catch (err) { errBox(box)(err); }
+  };
+  $("rmailBtn").onclick = async () => {
+    const box = $("rmail");
+    try {
+      const r = await api(base + "/mail");
+      await itemNames(realm, r.mails.flatMap((m) => m.items.map((i) => i.item)));
+      box.innerHTML = r.mails.length ? `<table>${r.mails.map((m) => `<tr><td>${m.type === "auction" ? "Auction House" : "Mail"}</td>
+        <td>${m.items.map((i) => iname(i.item) + (i.count > 1 ? " ×" + i.count : "")).join(", ")} ${m.money ? money(m.money) : ""}</td>
+        <td>${m.type !== "auction" ? `<span class="muted small">at a mailbox</span>` : (m.money ? `<button data-mm="${m.id}" data-v="${m.money}">Take gold</button> ` : "")
+          + (m.type === "auction" ? m.items.map((i) => `<button data-mi="${m.id}" data-g="${i.item_guid}">Take</button>`).join(" ") : "")}</td></tr>`).join("")}</table>`
+        : `<p class="muted">No mail.</p>`;
+      for (const b of box.querySelectorAll("button[data-mm],button[data-mi]")) b.onclick = async () => {
+        try { await post(base + "/mail/take", b.dataset.mm ? { mail: +b.dataset.mm, money: +b.dataset.v } : { mail: +b.dataset.mi, item_guid: +b.dataset.g }); $("rmailBtn").onclick(); }
+        catch (err) { alert(err.message); }
+      };
+    } catch (err) { errBox(box)(err); }
+  };
+  $("rgchat").onsubmit = async (e) => {
+    e.preventDefault();
+    const t = $("rgtext").value.trim(); if (!t) return;
+    try { await post(base + "/guild", { text: t }); $("rgtext").value = ""; } catch (err) { alert(err.message); }
+  };
+  $("rcalBtn").onclick = async () => {
+    const box = $("rcal");
+    try {
+      const r = await api(base + "/calendar");
+      box.innerHTML = r.invites.length ? r.invites.map((i) => `<div style="margin-bottom:8px"><b>${esc(i.title)}</b> <span class="muted small">${when(i.eventtime)} · by ${esc(i.creator || "?")}</span>
+        <div class="row small">You: <span class="badge">${esc(i.status)}</span>${i.locked ? ` <span class="muted">locked</span>` : ["accepted", "tentative", "declined"].map((s) => `<button data-inv="${i.invite}" data-s="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join(" ")}</div></div>`).join("")
+        : `<p class="muted">No invites for ${esc(r.character)}.</p>`;
+      for (const b of box.querySelectorAll("button[data-inv]")) b.onclick = async () => {
+        try { const x = await post(base + "/calendar/rsvp", { invite: +b.dataset.inv, status: b.dataset.s }); if (!x.ok) alert(x.error); $("rcalBtn").onclick(); }
+        catch (err) { alert(err.message); }
+      };
+    } catch (err) { errBox(box)(err); }
+  };
+  R.since = 0;
+  const poll = async () => {
+    if (location.hash.split("?")[0] !== "#/remote" || R.sid !== sid) return clearInterval(R.timer);
+    try {
+      const r = await api(`${base}?since=${R.since}`);
+      for (const ev of r.events) {
+        R.since = Math.max(R.since, ev.t);
+        if (ev.kind === "chat" && (ev.type === "guild" || ev.type === "officer")) R.log.push(`<div><b>[${esc(ev.sender || "?")}]</b> ${esc(ev.text)}</div>`);
+        else if (ev.kind === "chat_sent" && ev.channel === "guild") R.log.push(`<div class="muted">You: ${esc(ev.text)}</div>`);
+        else if (["ah_won", "ah_outbid", "ah_sold"].includes(ev.kind)) { await itemNames(realm, [ev.item]); R.log.push(`<div class="y">${{ ah_won: "You won", ah_outbid: "You were outbid on", ah_sold: "Sold:" }[ev.kind]} ${iname(ev.item)}</div>`); }
+        else if (ev.kind === "disconnected") { R.sid = null; return route(); }
+      }
+      R.log = R.log.slice(-100);
+      const c = $("rchat"); if (c) { c.innerHTML = R.log.join(""); c.scrollTop = c.scrollHeight; }
+    } catch { R.sid = null; clearInterval(R.timer); route(); }
+  };
+  poll();
+  R.timer = setInterval(poll, 5000);
+}
+
+async function ahSpend(base, body, box) {
+  try {
+    const p = await post(base + "/ah/bid", body);
+    if (!confirm(`${p.kind === "buyout" ? "Buy out" : "Bid on"} this auction for ${Math.floor(p.price / 10000)}g ${Math.floor(p.price / 100) % 100}s ${p.price % 100}c?`)) return;
+    const r = await post(base + "/ah/bid", { ...body, price: p.price, confirm: p.confirm });
+    alert(r.ok ? (p.kind === "buyout" ? "Bought. It comes to your mailbox." : "Bid placed.") : "The auction house said: " + r.result);
+    $("rsearch").requestSubmit();
+  } catch (err) { alert(err.message); }
+}
+
+async function ahSell(base, guid, count, box) {
+  const g = (q) => { const v = prompt(q); if (v === null) throw new Error("cancelled"); return Math.round(parseFloat(v || "0") * 10000); };
+  try {
+    const bid = g("Starting bid in gold (e.g. 0.5)"), buyout = g("Buyout in gold (empty for none)");
+    const hours = +(prompt("Duration in hours: 12, 24 or 48", "24") || 24);
+    const body = { item_guid: guid, count, bid, buyout, hours };
+    const p = await post(base + "/ah/sell", body);
+    if (!confirm(`Post this auction? The deposit is ${p.deposit != null ? Math.floor(p.deposit / 10000) + "g " + Math.floor(p.deposit / 100) % 100 + "s " + p.deposit % 100 + "c" : "taken by the auction house"}.`)) return;
+    const r = await post(base + "/ah/sell", { ...body, confirm: p.confirm });
+    alert(r.ok ? "Posted." : "The auction house said: " + r.result);
+    $("rbagsBtn").onclick();
+  } catch (err) { if (err.message !== "cancelled") alert(err.message); }
 }
 
 // ---------------- talent calculator ----------------

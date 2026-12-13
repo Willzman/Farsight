@@ -228,6 +228,27 @@ class WorldSession:
             self.send("CMSG_TIME_SYNC_RESPONSE", struct.pack("<II", counter, ticks))
         elif name == "SMSG_MESSAGECHAT":
             self._event("chat", **parse_chat(data))
+        elif name == "SMSG_AUCTION_BIDDER_NOTIFICATION":
+            # AuctionHouseHandler.cpp SendAuctionBidderNotification: won (bidder = us) or outbid (= new bidder)
+            r = Reader(data)
+            m, v = [0] * 8, [0] * 8
+            r.guid_mask(m, 5, 4, 7, 6, 0, 1, 2, 3)
+            r.guid_bytes(m, v, 7, 3)
+            item = r.u32()
+            r.guid_bytes(m, v, 1, 2)
+            r.u32()  # house
+            r.guid_bytes(m, v, 0)
+            r.u32()
+            r.guid_bytes(m, v, 5, 4, 6)
+            r.u32()
+            aid = r.u32()
+            me = self.character.guid if self.character else -1
+            self._event("ah_won" if Reader.guid(v) == me else "ah_outbid", auction=aid, item=item)
+        elif name == "SMSG_AUCTION_OWNER_NOTIFICATION":
+            _z, aid, item, _z2, delay, bid = struct.unpack_from("<IIIIfQ", data)
+            self._event("ah_sold", auction=aid, item=item, price=bid, mail_delay_s=int(delay))
+        elif name == "SMSG_RECEIVED_MAIL":
+            self._event("new_mail")
         elif name == "SMSG_LOGOUT_COMPLETE":
             self._event("logged_out")
             self.state = "char_select"
