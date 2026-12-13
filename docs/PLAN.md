@@ -112,6 +112,20 @@ View-only pages (and matching API/CLI) for both realms, like the official Armory
 - Achievements: earned (with dates), points, and in-progress criteria.
 - Guild pages: roster, ranks, guild achievements.
 - Bots included and marked as bots.
+- **Activity feed** per character: recent achievements, loot (epic+), boss kills, level-ups.
+- **Raid & dungeon progression:** bosses killed per instance/difficulty, current lockouts.
+- **Collections:** mounts, companion pets, battle pets (with levels/quality), titles.
+- **Item tooltips** styled like the in-game ones, with stat comparison against the character's
+  equipped item in that slot.
+- **Talent & glyph calculator** (MoP talents per class/spec), shareable as a link.
+
+**Guild (view)**
+- **Guild news feed:** achievements, boss kills, epic loot, level-ups by members.
+- **Guild level, perks and guild reputation** for each member.
+
+**Calendar & realm (view)**
+- **In-game calendar:** events, invites and RSVP status (view here; RSVP is a remote feature below).
+- **Realm status:** online/offline, uptime, players online (real players vs bots) for both realms.
 
 **Auction House**
 - Browse/search current auctions per faction house (Alliance / Horde / neutral): item, stack, bid,
@@ -136,29 +150,46 @@ View-only pages (and matching API/CLI) for both realms, like the official Armory
 **Tester bots never use the Auction House.** Make sure playerbots' AH buying/selling is disabled in
 the dev realm's playerbots config, and Farsight's test runner never places bids, buyouts or listings.
 
-## Remote Auction House (STABLE realm, real players only)
+## Remote features (STABLE realm, real players only)
 
-The one exception to "STABLE is view-only": real players can **buy** (bid / buyout) from the Auction
-House through the Farsight website, like Blizzard's old Remote Auction House.
+The one exception to "STABLE is view-only": real players can do a few things from the website, like
+Blizzard's old Armory app. All of them go through the headless client (Phase 7).
 
+**Shared rules for every remote feature**
 - **Who:** only real player accounts. Refuse **GM accounts** (any GM level in the auth DB's account
   access table) and **bot accounts** (playerbot / random-bot accounts; find how mod-playerbots marks
   them). Check this on the server side on every request, not just in the UI.
-- **Where:** STABLE realm only. Buying on DEV is disabled.
-- **What:** bid and buyout only. No listing/selling, cancelling, or mail actions (for now).
-- **How:** through the headless client (Phase 7): log in as the player's character over the real game
-  protocol, and send the same auction packets the real client sends, so the server applies all its
-  normal rules (gold, faction house, mail delivery). **No direct DB writes** and no changes to
-  `mod-farsight`, which stays read-only.
+- **Where:** STABLE realm only. All remote features are disabled on DEV.
+- **How:** the headless client logs in as the player's character over the real game protocol and sends
+  the same packets the real client sends, so the server applies all its normal rules. **No direct DB
+  writes** and no changes to `mod-farsight`, which stays read-only.
 - **Login:** each player signs into the website with their own game account, verified against the auth
-  DB. A player can only see their own characters' gold/mail and buy for their own characters. The
+  DB. A player can only act for, and see private data (gold, mail, chat) of, their own characters. The
   password is only held in memory for the session, never written to disk or logs.
-- **Side effects to show in the UI:** logging in remotely kicks that account if it's already in game;
-  warn before doing it. Purchases arrive by in-game mail as normal.
-- **Guardrails:** confirmation step before every purchase, rate limit, optional per-purchase gold cap,
-  and an audit log of every bid/buyout (who, character, item, price, result).
+- **Side effects:** logging in remotely kicks that account if it's already in game; warn before doing
+  it. Never log in remotely without the player starting the action.
+- **Guardrails:** confirmation step for anything that spends gold, rate limits, and an audit log of
+  every remote action (who, character, action, details, result).
 - **Access:** other real players must be members of the private ZeroTier network to reach the site.
   Website accounts are separate from the admin token used by the agent/CLI.
+
+**Remote Auction House**
+- **Buy first:** bid and buyout. Optional per-purchase gold cap. Purchases arrive by in-game mail.
+- **Later:** create listings (from the character's bags), cancel own auctions, and collect AH mail
+  (gold from sales, won items, expired auctions) into the character's inventory.
+
+**Guild chat**
+- Read and send guild (and officer, if the rank allows) chat from the website, with the player shown
+  online in game while connected. Keep the session open only while the chat page is open; time out
+  when idle.
+
+**Calendar**
+- RSVP to in-game calendar events (accept / tentative / decline).
+
+**Notifications**
+- Outbid, auction won, auction sold, auction expired; optionally guild events and calendar invites.
+- Delivered as browser notifications, and/or a per-player Discord webhook the player sets themselves.
+- Sourced from the event feed / DB, so they work without the player being logged in remotely.
 
 ## Phases
 
@@ -167,17 +198,21 @@ Do them in order; each must be useful on its own.
 1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
 2. **Backend + CLI** reading it; trails and event history.
 3. **Web UI:** 2D zone map with extracted map tiles.
-4. **Armory + Auction House** (both realms, view-only): see the section above.
+4. **Armory + Auction House** (both realms, view-only), incl. guild news, progression, collections,
+   tooltips, talent calculator, calendar view and realm status: see the section above.
 5. **Command API** (DEV realm only), including playerbot commands.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
-7. **Headless client**, then the **Remote Auction House** (stable, real players only).
+7. **Headless client**, then **remote features** (stable, real players only), in this order: AH buying,
+   notifications, guild chat, calendar RSVP, then AH selling/collecting.
 8. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
+9. **3D character viewer:** characters rendered in their actual gear from client models/textures
+   (extracted locally, never committed), on the profile page.
 
 ## Rules
 
-- Never touch the STABLE realm except read-only viewing, with one exception: Remote Auction House
-  buying by real (non-GM, non-bot) players, through the headless client. Never write to game DBs from the viewer; DB reads use a
+- Never touch the STABLE realm except read-only viewing, with one exception: the remote features
+  (AH, guild chat, calendar RSVP) used by real (non-GM, non-bot) players, through the headless client. Never write to game DBs from the viewer; DB reads use a
   SELECT-only MySQL user.
 - Don't commit client game files or extracted data (see `.gitignore`).
 - Keep docs current: `README.md` (setup), `docs/ARCHITECTURE.md`, `docs/API.md` (every endpoint and

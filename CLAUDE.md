@@ -17,8 +17,8 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 ## Hard rules
 
 - **STABLE realm = view-only.** Commands, bots and tests run on the DEV realm only. Only exception:
-  Remote Auction House buying (bid/buyout) by real players' own accounts, never GM or bot accounts,
-  via the headless client (see `docs/PLAN.md`). Tester bots never use the Auction House. The command layer
+  the remote features (Auction House, guild chat, calendar RSVP) used by real players on their own
+  accounts, never GM or bot accounts, via the headless client (see `docs/PLAN.md`). Tester bots never use the Auction House. The command layer
   must enforce this itself, not rely on the caller.
 - The server module and viewer are **read-only**: no writes to game databases. Read the
   characters/world DBs with a dedicated SELECT-only MySQL user.

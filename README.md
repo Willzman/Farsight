@@ -13,8 +13,8 @@ Farsight lets you — and, more importantly, an AI agent — **see** the game wo
 | Part | What it gives you |
 |---|---|
 | **Live world viewer** | Every player and bot on a 2D zone map, updating about once a second: position, HP, target, quest state, bot AI state. Click for details, see movement trails, spawn-density heatmaps, and a live event log. |
-| **Armory + Auction House** | Character profiles like the official Armory (gear, talents, professions, reputations, guild) with achievements and progress, guild pages, and a searchable Auction House for each faction. Both realms, view-only. |
-| **Remote Auction House** | Real players can sign in with their game account and bid on or buy out auctions from the website, on the stable realm only. Not available to GM or bot accounts. |
+| **Armory + Auction House** | Character profiles like the official Armory (gear, talents, professions, reputations, guild), achievements, activity feeds, raid progression, collections (mounts, pets, battle pets, titles), in-game-style tooltips, a talent calculator, guild pages and news, the in-game calendar, realm status, and a searchable Auction House for each faction. Both realms, view-only. A 3D character viewer comes last. |
+| **Remote features** | Like the old Armory app: real players sign in with their game account to use the Auction House (buy, and later sell and collect), chat with their guild, RSVP to calendar events, and get outbid/sold notifications. Stable realm only; not available to GM or bot accounts. |
 | **Command API** | Run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API or CLI. **Dev realm only.** |
 | **Client-data checks** | Compares the server's world database against the real 5.4.8 client data to find broken references: missing display IDs, spells, items, area triggers, quest POIs, plus stacked or duplicate spawns and overcrowded areas. |
 | **Headless client** | A graphics-free client that logs in over the real 5.4.8 protocol, plays a character, and checks every packet the server sends against client data, catching bugs a real client would trip on. |
@@ -59,7 +59,7 @@ farsight cmd ".tele Halfhill"            # GM command (dev realm only)
 
 ## Safety rules
 
-- The **stable realm is view-only.** All commands and tests run on the **dev realm** only. The one exception is Remote Auction House buying by real players (never GM or bot accounts), which goes through the normal game protocol, not database writes.
+- The **stable realm is view-only.** All commands and tests run on the **dev realm** only. The one exception is the remote features (Auction House, guild chat, calendar RSVP) used by real players (never GM or bot accounts), which goes through the normal game protocol, not database writes.
 - Tester bots never use the Auction House.
 - The viewer and server module are **read-only**; they never write to the game databases (DB reads use a SELECT-only MySQL user).
 - `mod-farsight` binds to **localhost only**. The Farsight web UI/API is reachable only over a **private ZeroTier network**, at `http://farsight.home.arpa`, and requires a **token**. Nothing is exposed to the public internet.
@@ -88,11 +88,12 @@ _Coming once Phase 1 and 2 are in._
 1. `mod-farsight` server module: snapshot + event feed
 2. Backend + CLI: trails and event history
 3. Web UI: 2D zone maps
-4. Armory + Auction House browser
+4. Armory + Auction House browser, guild news, progression, collections, calendar, realm status
 5. Command API (dev realm only), including playerbot commands
 6. Client-data extraction + cross-checks + spawn reports
-7. Headless client, then Remote Auction House buying (stable, real players only)
+7. Headless client, then remote features (stable, real players only): AH, notifications, guild chat, calendar RSVP
 8. Test runner + reports; in-game addon and launcher reporting
+9. 3D character viewer
 
 Details in [`docs/PLAN.md`](docs/PLAN.md).
 
