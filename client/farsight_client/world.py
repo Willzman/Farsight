@@ -254,6 +254,9 @@ class WorldSession:
             self.position.update(x=round(mv["x"], 2), y=round(mv["y"], 2), z=round(mv["z"], 2),
                                  o=round(mv.get("o", 0.0), 3))
             self._event("teleported", **{k: self.position[k] for k in ("map", "x", "y", "z")})
+        elif name == "SMSG_INVENTORY_CHANGE_FAILURE" and data:
+            from .actions import parse_equip_error
+            self._event("equip_error", **parse_equip_error(data))
         elif name == "SMSG_NEW_WORLD" and self.character:
             x, m, y, z, o = struct.unpack_from("<fIfff", data)
             self.send("MSG_MOVE_WORLDPORT_ACK", b"")

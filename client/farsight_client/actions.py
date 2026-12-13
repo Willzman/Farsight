@@ -128,6 +128,30 @@ async def gm(s: WorldSession, command: str, wait: float = 1.5) -> list[str]:
     return out
 
 
+# InventoryResult (SkyFire Item.h), names only (generated from the server source, not client data)
+EQUIP_ERRORS = {0: 'ok', 1: 'cant_equip_level_i', 2: 'cant_equip_skill', 3: 'wrong_slot', 4: 'bag_full', 5: 'bag_in_bag', 6: 'trade_equipped_bag', 7: 'ammo_only', 8: 'proficiency_needed', 9: 'no_slot_available', 10: 'cant_equip_ever', 11: 'cant_equip_ever_2', 12: 'no_slot_available_2', 13: '2handed_equipped', 14: '2hskillnotfound', 15: 'wrong_bag_type', 16: 'wrong_bag_type_2', 17: 'item_max_count', 18: 'no_slot_available_3', 19: 'cant_stack', 20: 'not_equippable', 21: 'cant_swap', 22: 'slot_empty', 23: 'item_not_found', 24: 'drop_bound_item', 25: 'out_of_range', 26: 'too_few_to_split', 27: 'split_failed', 28: 'spell_failed_reagents_generic', 29: 'not_enough_money', 30: 'not_a_bag', 31: 'destroy_nonempty_bag', 32: 'not_owner', 33: 'only_one_quiver', 34: 'no_bank_slot', 35: 'no_bank_here', 36: 'item_locked', 37: 'generic_stunned', 38: 'player_dead', 39: 'client_locked_out', 40: 'internal_bag_error', 41: 'only_one_bolt', 42: 'only_one_ammo', 43: 'cant_wrap_stackable', 44: 'cant_wrap_equipped', 45: 'cant_wrap_wrapped', 46: 'cant_wrap_bound', 47: 'cant_wrap_unique', 48: 'cant_wrap_bags', 49: 'loot_gone', 50: 'inv_full', 51: 'bank_full', 52: 'vendor_sold_out', 53: 'bag_full_2', 54: 'item_not_found_2', 55: 'cant_stack_2', 56: 'bag_full_3', 57: 'vendor_sold_out_2', 58: 'object_is_busy', 59: 'cant_be_disenchanted', 60: 'not_in_combat', 61: 'not_while_disarmed', 62: 'bag_full_4', 63: 'cant_equip_rank', 64: 'cant_equip_reputation', 65: 'too_many_special_bags', 66: 'loot_cant_loot_that_now', 67: 'item_unique_equippable', 68: 'vendor_missing_turnins', 69: 'not_enough_honor_points', 70: 'not_enough_arena_points', 71: 'item_max_count_socketed', 72: 'mail_bound_item', 73: 'internal_bag_error_2', 74: 'bag_full_5', 75: 'item_max_count_equipped_socketed', 76: 'item_unique_equippable_socketed', 77: 'too_much_gold', 78: 'not_during_arena_match', 79: 'trade_bound_item', 80: 'cant_equip_rating', 81: 'no_output', 82: 'not_same_account', 84: 'item_max_limit_category_count_exceeded_is', 85: 'item_max_limit_category_socketed_exceeded_is', 86: 'scaling_stat_item_level_exceeded', 87: 'purchase_level_too_low', 88: 'cant_equip_need_talent', 89: 'item_max_limit_category_equipped_exceeded_is', 90: 'shapeshift_form_cannot_equip', 91: 'item_inventory_full_satchel', 92: 'scaling_stat_item_level_too_low', 93: 'cant_buy_quantity', 94: 'item_still_waiting_to_be_unlocked'}
+
+
+def parse_equip_error(data: bytes) -> dict:
+    """SMSG_INVENTORY_CHANGE_FAILURE as Player::SendEquipError writes it."""
+    r = Reader(data)
+    m1, v1, m2, v2 = [0] * 8, [0] * 8, [0] * 8, [0] * 8
+    for g, i in ((2, 4), (1, 3), (2, 6), (2, 2), (1, 4), (2, 5), (1, 1), (1, 6), (2, 0), (2, 3), (2, 1),
+                 (1, 2), (1, 0), (1, 5), (1, 7), (2, 7)):
+        (m1 if g == 1 else m2)[i] = r.bit()
+    r.guid_bytes(m2, v2, 0)
+    r.u8()
+    r.guid_bytes(m2, v2, 6)
+    r.guid_bytes(m1, v1, 4, 0, 7, 3)
+    r.guid_bytes(m2, v2, 1, 5)
+    r.guid_bytes(m1, v1, 5)
+    r.guid_bytes(m2, v2, 7, 2)
+    r.guid_bytes(m1, v1, 1, 6, 2)
+    r.guid_bytes(m2, v2, 3, 4)
+    code = r.u8()
+    return {"result": EQUIP_ERRORS.get(code, code), "item_guid": Reader.guid(v1) & 0xFFFFFFFF}
+
+
 def autoequip(s: WorldSession, bag: int, slot: int) -> None:
     s.send("CMSG_AUTOEQUIP_ITEM", Writer().u8(slot).u8(bag).bytes())
 
