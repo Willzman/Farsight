@@ -81,3 +81,32 @@ def parse_command_result(data: bytes) -> dict:
     r.guid_bytes(m, v, 3, 0, 7, 1, 4, 6, 5, 2)
     err, action, aid, _bag = struct.unpack_from("<IIII", data, r.pos)
     return {"ok": err == 0, "result": RESULT.get(err, err), "action": ACTION.get(action, action), "auction": aid}
+
+
+ITEM_HIGH = 0x400
+
+
+def item_guid(low: int) -> int:
+    return low | (ITEM_HIGH << 52)
+
+
+async def sell_item(s: WorldSession, item_low_guid: int, count: int, bid: int, buyout: int = 0,
+                    hours: int = 12) -> dict:
+    """CMSG_AUCTION_SELL_ITEM for one stack (item low guid from the bags). hours: 12, 24 or 48."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    if hours not in (12, 24, 48) or bid <= 0 or count <= 0 or (buyout and buyout < bid):
+        raise WorldError("hours 12/24/48, bid > 0, count > 0, buyout 0 or >= bid")
+    g = item_guid(item_low_guid)
+    w = Writer().u64(buyout).u64(bid).u32(hours * 60)
+    w.bit(0).bits(1, 5).bit(0)                    # auctioneer[3], item count, auctioneer[0]
+    w.guid_mask(g, 4, 6, 2, 3, 5, 7, 1, 0)
+    w.bits(0, 6)                                  # auctioneer 6, 2, 1, 4, 5, 7
+    w.flush()
+    w.guid_bytes(g, 3, 1)
+    w.u32(count)
+    w.guid_bytes(g, 6, 4, 5, 0, 2, 7)
+    s.send("CMSG_AUCTION_SELL_ITEM", w.bytes())
+    await s._w.drain()
+    _, data = await s._expect("SMSG_AUCTION_COMMAND_RESULT", timeout=15)
+    return parse_command_result(data)

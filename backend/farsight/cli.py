@@ -307,6 +307,14 @@ def main(argv=None) -> None:
     c.add_argument("session", type=int)
     c.add_argument("--auction", type=int, required=True)
     c.add_argument("--confirm")
+    c = csub.add_parser("ah-sell", help="post one stack from the bags: first call shows it and a confirm token")
+    c.add_argument("session", type=int)
+    c.add_argument("--item-guid", type=int, required=True)
+    c.add_argument("--count", type=int, default=1)
+    c.add_argument("--bid", type=int, required=True, help="copper")
+    c.add_argument("--buyout", type=int, default=0, help="copper")
+    c.add_argument("--hours", type=int, default=12, choices=[12, 24, 48])
+    c.add_argument("--confirm")
     c = csub.add_parser("ah-bid", help="bid on an auction: first call shows the price and a confirm token")
     c.add_argument("session", type=int)
     c.add_argument("--auction", type=int, required=True)
@@ -466,6 +474,9 @@ def main(argv=None) -> None:
         elif a.action == "ah-search":
             out = call(f"{b}/ah/search", method="POST", body={"search": a.search, "page": a.page,
                                                               "quality": a.quality, "item_class": a.item_class})
+        elif a.action == "ah-sell":
+            out = call(f"{b}/ah/sell", method="POST", body={"item_guid": a.item_guid, "count": a.count, "bid": a.bid,
+                                                            "buyout": a.buyout, "hours": a.hours, "confirm": a.confirm})
         elif a.action in ("ah-buyout", "ah-bid"):
             out = call(f"{b}/ah/bid", method="POST", body={"auction": a.auction, "confirm": a.confirm,
                                                            "price": getattr(a, "price", None)})

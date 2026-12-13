@@ -43,6 +43,15 @@ class BidBody(BaseModel):
     confirm: str | None = None
 
 
+class SellBody(BaseModel):
+    item_guid: int
+    count: int = 1
+    bid: int
+    buyout: int = 0
+    hours: int = 12
+    confirm: str | None = None
+
+
 class TakeBody(BaseModel):
     mail: int
     money: int | None = None
@@ -90,6 +99,11 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/ah/bid")
     async def ah_bid(sid: int, body: BidBody, actor: str = Depends(require_admin)):
         return await run(hc.ah_bid(sid, actor, body.auction, body.price, body.confirm))
+
+    @app.post("/api/client/sessions/{sid}/ah/sell")
+    async def ah_sell(sid: int, body: SellBody, actor: str = Depends(require_admin)):
+        return await run(hc.ah_sell(sid, actor, body.item_guid, body.count, body.bid, body.buyout, body.hours,
+                                    body.confirm))
 
     @app.get("/api/client/sessions/{sid}/mail")
     async def mail_list(sid: int, mailbox: int | None = None, _: str = Depends(require_admin)):

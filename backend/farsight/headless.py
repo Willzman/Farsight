@@ -365,3 +365,44 @@ class HeadlessClients:
                                                     "mail": mail_id, "money": money, "item_guid": item_guid,
                                                     "mailbox": mailbox, "result": res["result"]})
         return res
+
+    def _bag_item(self, realm: str, char_guid: int, item_low: int) -> dict | None:
+        rows = self.names.query(self.cfg.realms[realm].characters_db,
+                                "SELECT ii.itemEntry AS item, ii.count, ci.bag, ci.slot FROM character_inventory ci "
+                                "JOIN item_instance ii ON ii.guid = ci.item WHERE ci.guid = %s AND ci.item = %s",
+                                (char_guid, item_low))
+        return rows[0] if rows else None
+
+    async def ah_sell(self, sid: int, actor: str, item: int, count: int, bid: int, buyout: int = 0,
+                      hours: int = 12, confirm: str | None = None) -> dict:
+        """Post one stack from the bags. Two steps like bids: posting costs a deposit."""
+        s = self._remote(sid)
+        w = s["world"]
+        it = await asyncio.to_thread(self._bag_item, s["realm"], w.character.guid & 0xFFFFFFFF, item)
+        if not it:
+            raise LookupError(f"item {item} is not in {w.character.name}'s inventory (as last saved)")
+        if count > it["count"]:
+            raise ClientError(f"the stack has only {it['count']}")
+        key = ("sell", item, count, bid, buyout, hours)
+        if not confirm:
+            tok = secrets.token_urlsafe(12)
+            s["confirm"] = {tok: (key, None, time.time() + self.CONFIRM_TTL_S)}
+            return {"confirm_needed": True, "confirm": tok, "item_guid": item, "item": it["item"], "count": count,
+                    "bid": bid, "buyout": buyout, "hours": hours,
+                    "note": "posting costs a deposit (kept if the auction does not sell); repeat with confirm=<token>"}
+        want = s["confirm"].pop(confirm, None)
+        if not want or want[0] != key or want[2] < time.time():
+            raise ClientError("confirm token missing, expired or for another item/price")
+        now = time.time()
+        s["bids"] = [t for t in s["bids"] if t > now - 600]
+        if len(s["bids"]) >= self.AH_BIDS_PER_10MIN:
+            raise ClientError(f"rate limit: at most {self.AH_BIDS_PER_10MIN} AH actions per 10 minutes")
+        s["bids"].append(now)
+        try:
+            res = await auction.sell_item(w, item, count, bid, buyout, hours)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "remote_ah_sell", {"session": sid, "account": w.account, "character": w.character.name,
+                                                  "item_guid": item, "item": it["item"], "count": count, "bid": bid,
+                                                  "buyout": buyout, "hours": hours, "result": res["result"]})
+        return {"item": it["item"], "count": count, "bid": bid, "buyout": buyout, **res}
