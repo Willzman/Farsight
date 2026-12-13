@@ -1,6 +1,6 @@
 {
   "name": "quest-northshire-warrior",
-  "description": "Human warrior intro: accept Beating Them Back! at Marshal McBride, complete it, hand it in, take Lions for Lambs.",
+  "description": "Human warrior intro at Marshal McBride: Beating Them Back! is auto-accepted on talking to him, completes, hands in, and Lions for Lambs follows (auto-accepted too).",
   "tags": ["quest", "northshire", "smoke"],
   "covers": [{"kind": "quest", "id": 28766}, {"kind": "quest", "id": 28774}, {"kind": "npc", "id": 197}],
   "character": {"name": "Fsquest", "race": 1, "class": 1},
@@ -8,18 +8,18 @@
     {"do": "gm", "command": "quest remove 28766"},
     {"do": "gm", "command": "quest remove 28774"},
     {"do": "gm", "command": "go xyz -8910.5 -136.0 80.6 0", "wait": 3},
-    {"do": "interact", "entry": 197, "approach": true},
-    {"do": "quest", "action": "accept", "quest": 28766},
-    {"do": "wait", "event": {"type": "quest_accept", "quest": 28766}, "timeout": 10},
+    {"do": "interact", "entry": 197, "approach": true, "expect": {"opened": "questgiver_quest_details"}},
     {"do": "sleep", "seconds": 2},
-    {"do": "check", "quest": {"id": 28766, "status": "incomplete"}},
+    {"do": "check", "event": {"type": "quest_accept", "quest": 28766}, "quest": {"id": 28766, "status": "incomplete"}},
     {"do": "gm", "command": "quest complete 28766"},
     {"do": "sleep", "seconds": 2},
     {"do": "check", "quest": {"id": 28766, "status": "complete"}},
     {"do": "interact", "entry": 197},
     {"do": "quest", "action": "complete", "quest": 28766, "expect": {"ok": true, "result": "rewarded"}},
-    {"do": "wait", "event": {"type": "quest_reward", "quest": 28766}, "timeout": 10},
-    {"do": "quest", "action": "accept", "quest": 28774},
-    {"do": "wait", "event": {"type": "quest_accept", "quest": 28774}, "timeout": 10}
+    {"do": "sleep", "seconds": 3},
+    {"do": "check", "event": {"type": "quest_reward", "quest": 28766}},
+    {"do": "interact", "entry": 197},
+    {"do": "sleep", "seconds": 2},
+    {"do": "check", "event": {"type": "quest_accept", "quest": 28774}, "quest": {"id": 28774, "status": "incomplete"}}
   ]
 }
