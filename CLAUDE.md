@@ -25,7 +25,10 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 - **Every page needs a login** (game account). Roles: **admin** (GM account or agent token) sees both
   realms and everything; **player** (real, non-GM, non-bot account) sees the **STABLE realm only** and
   never the live map, bots, tests or DEV data. Enforce in the backend. See Access & roles in PLAN.md.
-- The server module and viewer are **read-only**: no writes to game databases. Read the
+- `mod-farsight` and the viewer are **read-only**: no writes to game databases. The only server-side
+  exception is `mod-farsight-remote`, which lets flagged Farsight remote sessions use the AH (and AH
+  mail) without standing at an auctioneer/mailbox. **Characters are never teleported or moved** for
+  remote features. Read the
   characters/world DBs with a dedicated SELECT-only MySQL user.
 - Network: `mod-farsight` binds to **localhost only**. The Farsight backend/web UI binds to localhost
   and/or the **ZeroTier interface only**, never all interfaces or the public internet. Access is over

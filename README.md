@@ -42,6 +42,7 @@ It's designed **JSON-first**: everything visible in the web UI is also available
 ```
 
 - **`mod-farsight`** lives in the server fork (`modules/mod-farsight`) and only reads world state; it never changes anything.
+- **`mod-farsight-remote`** (later) is a separate small module that lets the remote Auction House work from wherever a character is, so characters are **never teleported**.
 - **Everything else** lives in this repo.
 
 ## Planned CLI

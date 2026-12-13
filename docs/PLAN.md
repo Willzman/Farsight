@@ -53,6 +53,23 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
 - Config in `modules/mod-farsight.conf`: enable flag, bind address, port, token, snapshot rate,
   creature radius.
 
+### Server side: `mod-farsight-remote` (later, with the remote features)
+
+A **separate** small module in the same fork (`modules/mod-farsight-remote`), so `mod-farsight`
+stays purely read-only. Its only job: let Farsight's remote sessions use the Auction House (and the
+AH mail it produces) **from wherever the character is**, the way Blizzard's Remote Auction House did.
+
+- **Characters are never moved or teleported** for any remote feature. They log back in exactly where
+  they were.
+- Skips only the "must be next to an auctioneer" (and, for AH collecting, "next to a mailbox")
+  interaction checks, and only for AH opcodes (and AH mail) from sessions flagged as Farsight remote
+  sessions. All other rules still apply: gold, bids/buyouts, faction house, deposits, mail delivery.
+- Remote sessions are flagged securely (e.g. a session marker only the headless client on localhost
+  can set, checked server-side); a normal game client can never get the bypass.
+- Enabled per realm in `modules/mod-farsight-remote.conf`: STABLE for players, DEV for admin testing.
+- Pick the auction house by the character's faction (Alliance/Horde), as the real Remote AH did.
+- Guild chat and calendar RSVP don't need proximity, so they need nothing from this module.
+
 ### This repo
 
 - **Backend** (Python + FastAPI unless there's a strong reason otherwise): consumes the module feed,
@@ -221,7 +238,9 @@ Blizzard's old Armory app. All of them go through the headless client (Phase 7).
   like everyone else.
 - **How:** the headless client logs in as the player's character over the real game protocol and sends
   the same packets the real client sends, so the server applies all its normal rules. **No direct DB
-  writes** and no changes to `mod-farsight`, which stays read-only.
+  writes.** `mod-farsight` stays read-only; the AH proximity bypass lives in `mod-farsight-remote`.
+- **No teleporting, ever:** the character stays where it was. Never use GM teleports or move the
+  character to an auctioneer or mailbox for a remote feature.
 - **Login:** each player signs into the website with their own game account, verified against the auth
   DB. A player can only act for, and see private data (gold, mail, chat) of, their own characters. The
   password is only held in memory for the session, never written to disk or logs.
@@ -270,7 +289,7 @@ Do them in order; each must be useful on its own.
 5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
    including playerbot commands.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
-7. **Headless client**, then **remote features** (stable, real players only), in this order: AH buying,
+7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting.
 8. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
