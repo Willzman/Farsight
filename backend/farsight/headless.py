@@ -739,6 +739,7 @@ class HeadlessClients:
                 o = await self._face_point(w, info["spawn_pos"])
             elif o is not None:
                 await actions.face(w, float(o) % (2 * math.pi))
+                await asyncio.sleep(0.15)
             else:
                 raise ClientError("give spawn or o")
         except WorldError as e:

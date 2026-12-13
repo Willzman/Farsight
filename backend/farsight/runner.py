@@ -327,14 +327,19 @@ class Runner:
             return res
         if do == "cast":
             spawn = st.get("target_spawn")
-            if st.get("target_entry"):
-                c = self._nearest_live(ctx, int(st["target_entry"]), float(st.get("range", 40)))
-                spawn = c["spawn"]
-                w = self._world(ctx)
-                p = w.position
-                await hc.face(ctx["sid"], actor, None, math.atan2(c["pos"][1] - p["y"], c["pos"][0] - p["x"]))
-            res = await hc.cast(ctx["sid"], actor, int(st["spell"]), spawn, bool(st.get("self")),
-                                face=not st.get("target_entry"), wait=float(st.get("wait", 6)))
+            for attempt in range(2):
+                if st.get("target_entry"):
+                    # creatures roam: face where the live feed last saw it (retry once if it moved behind us)
+                    if attempt:
+                        await asyncio.sleep(1.2)
+                    c = self._nearest_live(ctx, int(st["target_entry"]), float(st.get("range", 40)))
+                    spawn = c["spawn"]
+                    p = self._world(ctx).position
+                    await hc.face(ctx["sid"], actor, None, math.atan2(c["pos"][1] - p["y"], c["pos"][0] - p["x"]))
+                res = await hc.cast(ctx["sid"], actor, int(st["spell"]), spawn, bool(st.get("self")),
+                                    face=not st.get("target_entry"), wait=float(st.get("wait", 6)))
+                if not (st.get("target_entry") and res.get("result") == "unit_not_infront"):
+                    break
             if st.get("target_entry"):
                 res["target_spawn"] = spawn
             if not res.get("ok") and not st.get("expect"):
