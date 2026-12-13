@@ -634,7 +634,7 @@ async function ahSell(base, guid, count, box) {
 function statTab(t, d) {
   const isMoney = (n) => /gold|money|copper/i.test(n || "");
   t.innerHTML = d.count ? d.categories.map((g) => `<div class="card" style="margin-bottom:10px"><h2>${esc(g.category)}</h2><table>
-    ${g.statistics.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${isMoney(x.name) ? money(x.value) : x.value.toLocaleString()}</td></tr>`).join("")}</table></div>`).join("")
+    ${g.statistics.map((x) => `<tr><td>${esc(x.name)}${x.shown_as === "total" ? ` <span class="muted small">(total)</span>` : ""}</td><td class="num">${isMoney(x.name) ? money(x.value) : x.value.toLocaleString()}</td></tr>`).join("")}</table></div>`).join("")
     : `<p class="muted">No statistics recorded yet.</p>`;
 }
 

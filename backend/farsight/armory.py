@@ -295,8 +295,9 @@ class Armory:
 
     def statistics(self, realm: str, name: str) -> dict:
         """Statistics (achievements with the counter flag): their value is the criteria counter the server keeps
-        in character_achievement_progress. Flags: 8 = sum of the criteria, 16 = the highest one; otherwise the
-        highest (most statistics have one criteria)."""
+        in character_achievement_progress. Flags: 0x20 = how many criteria reached their amount (e.g. factions at
+        Exalted), 8 = sum of the criteria, 16 = the highest one; otherwise the highest (most have one criteria).
+        0x40 (per-day average) is shown as the total: the server keeps no character creation date."""
         lk = self.lk.ensure()
         c = self._char(realm, name)
         prog = self.q(self.realm(realm).characters_db,
@@ -304,9 +305,9 @@ class Armory:
         vals: dict[int, list] = {}
         dates: dict[int, int] = {}
         for p in prog:
-            for ach, _node, _amount in lk.achievement_root(p["criteria"]):
+            for ach, _node, amount in lk.achievement_root(p["criteria"]):
                 if lk.achievements.get(ach, {}).get("flags", 0) & 1:
-                    vals.setdefault(ach, []).append(p["counter"])
+                    vals.setdefault(ach, []).append((p["counter"], amount or 0))
                     dates[ach] = max(dates.get(ach, 0), p["date"] or 0)
 
         def path(cat):
@@ -319,12 +320,19 @@ class Armory:
         groups: dict[str, list] = {}
         for ach, v in vals.items():
             a = lk.achievements.get(ach, {})
-            value = sum(v) if a.get("flags", 0) & 8 else max(v)
+            fl = a.get("flags", 0)
+            if fl & 0x20:
+                value = sum(1 for cnt, amt in v if amt and cnt >= amt)
+            elif fl & 8:
+                value = sum(cnt for cnt, _ in v)
+            else:
+                value = max(cnt for cnt, _ in v)
             if not value:
                 continue
             pth = path(a.get("category"))
             groups.setdefault(" / ".join(pth) or "Other", []).append(
-                {"id": ach, "name": a.get("name"), "value": value, "date": dates.get(ach) or None})
+                {"id": ach, "name": a.get("name"), "value": value, "date": dates.get(ach) or None,
+                 **({"shown_as": "total"} if fl & 0x40 else {})})
         out = [{"category": k, "statistics": sorted(v, key=lambda x: x["name"] or "")} for k, v in sorted(groups.items())]
         return {"name": c["name"], "count": sum(len(g["statistics"]) for g in out), "categories": out}
 
