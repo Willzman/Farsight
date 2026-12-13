@@ -272,7 +272,8 @@ class Armory:
             per: dict[int, list] = {}
             for p in prog:
                 for ach, node, amount in lk.achievement_root(p["criteria"]):
-                    if ach in done:
+                    # skip earned ones and statistics (flag 1 = counter: they never complete)
+                    if ach in done or lk.achievements.get(ach, {}).get("flags", 0) & 1:
                         continue
                     per.setdefault(ach, []).append({"criteria": p["criteria"], "counter": p["counter"],
                                                     "needed": amount or None,

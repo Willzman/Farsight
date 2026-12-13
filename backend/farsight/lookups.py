@@ -222,7 +222,13 @@ class Lookups:
         d = self._dbc("ItemSubClass")
         self.item_subclasses = {(r[1], r[2]): d.string(r[11]) for r in d.rows()} if d else {}
         d = self._dbc("SpellItemEnchantment")
-        self.enchants = {r[0]: d.string(r[11]) for r in d.rows()} if d else {}
+        self.enchants = {}
+        if d:  # text like "+$k1 Agility": $k<n> / $i is the n-th effect amount
+            for r in d.rows():
+                txt = d.string(r[11])
+                for n in range(3):
+                    txt = txt.replace(f"$k{n + 1}", str(r[5 + n])).replace(f"$K{n + 1}", str(r[5 + n]))
+                self.enchants[r[0]] = txt.replace("$i", str(r[5]))
         d = self._dbc("ItemReforge")
         self.reforges = {r[0]: (r[1], r[3]) for r in d.rows()} if d else {}
         d = self._dbc("ItemSet")
