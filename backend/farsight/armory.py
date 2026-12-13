@@ -518,8 +518,11 @@ class Armory:
         if desc and sort in ("buyout", "unit"):  # auctions without a buyout stay last either way
             has = sorted((a for a in res if a["buyout"]), key=key, reverse=True)
             res = has + sorted((a for a in res if not a["buyout"]), key=keys["name"])
+        elif desc:  # reverse only the column; ties stay name A-Z, cheapest first
+            res.sort(key=lambda a: (a["name"] or "", unit(a)))
+            res.sort(key=lambda a: key(a)[0], reverse=True)
         else:
-            res.sort(key=key, reverse=desc)
+            res.sort(key=key)
         return {"total": len(res), "offset": offset, "auctions": res[offset:offset + max(1, min(limit, 500))],
                 "houses": {h: sum(1 for a in rows if a["house"] == h) for h in ("alliance", "horde", "neutral")}}
 
