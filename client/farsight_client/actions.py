@@ -152,6 +152,27 @@ def parse_equip_error(data: bytes) -> dict:
     return {"result": EQUIP_ERRORS.get(code, code), "item_guid": Reader.guid(v1) & 0xFFFFFFFF}
 
 
+def swap_inv(s: WorldSession, src_slot: int, dst_slot: int) -> None:
+    """CMSG_SWAP_INV_ITEM: move between two slots of the character's own inventory (equipment 0-18,
+    backpack 23-38)."""
+    s.send("CMSG_SWAP_INV_ITEM", Writer().u8(src_slot).u8(dst_slot).bytes())
+
+
+async def equip(s: WorldSession, bag: int, slot: int, to: int | None = None, wait: float = 1.0) -> dict:
+    """Equip an item from the bags: autoequip (the server picks the slot), or into equipment slot `to`
+    (backpack items only). Returns ok, or the server's equip error."""
+    n = len(s.events)
+    if to is None:
+        autoequip(s, bag, slot)
+    else:
+        if bag != 255:
+            raise WorldError("an explicit target slot needs an item in the backpack (bag 255)")
+        swap_inv(s, slot, to)
+    await asyncio.sleep(wait)
+    errs = [e.data for e in s.events[n:] if e.kind == "equip_error"]
+    return {"ok": not errs, **({"error": errs[0]["result"]} if errs else {"result": "sent"})}
+
+
 def autoequip(s: WorldSession, bag: int, slot: int) -> None:
     s.send("CMSG_AUTOEQUIP_ITEM", Writer().u8(slot).u8(bag).bytes())
 

@@ -630,6 +630,15 @@ class HeadlessClients:
                                                 "result": res["result"]})
         return res
 
+    async def equip(self, sid: int, actor: str, bag: int, slot: int, to: int | None = None) -> dict:
+        s = self._acting(sid)
+        try:
+            res = await actions.equip(s["world"], bag, slot, to)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_equip", {"session": sid, "bag": bag, "slot": slot, "to": to, **res})
+        return res
+
     # ------------------------------------------------------------------ GM session (DEV): time controls, testchar
     async def _gm_session(self, realm: str, actor: str, character: str | None = None) -> tuple[int, dict]:
         """An admin testing session on Farsight's own GM account, in the world as `character` (default the

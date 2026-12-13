@@ -83,6 +83,12 @@ class GossipBody(BaseModel):
     code: str = ""
 
 
+class EquipBody(BaseModel):
+    slot: int
+    bag: int = 255
+    to: int | None = None
+
+
 class CastBody(BaseModel):
     spell: int
     target_spawn: int | None = None
@@ -130,6 +136,10 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/cast")
     async def cast(sid: int, body: CastBody, actor: str = Depends(require_admin)):
         return await run(hc.cast(own(sid), actor, body.spell, body.target_spawn, body.target_self))
+
+    @app.post("/api/client/sessions/{sid}/equip")
+    async def equip(sid: int, body: EquipBody, actor: str = Depends(require_admin)):
+        return await run(hc.equip(own(sid), actor, body.bag, body.slot, body.to))
 
     @app.get("/api/client/sessions")
     async def sessions(_: str = Depends(require_admin)):

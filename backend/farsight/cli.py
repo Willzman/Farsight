@@ -157,7 +157,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("char", help="Armory profile: gear, spec, talents, glyphs, professions, reputations")
     p.add_argument("realm")
     p.add_argument("name")
-    p.add_argument("--part", choices=["profile", "achievements", "collections", "progression", "activity"],
+    p.add_argument("--part", choices=["profile", "achievements", "statistics", "collections", "progression", "activity"],
                    default="profile")
     p.add_argument("--incomplete", action="store_true", help="with --part achievements: in-progress criteria too")
     p = sub.add_parser("achievements", help="earned achievements (and in-progress ones with --incomplete)")
@@ -331,6 +331,12 @@ def main(argv=None) -> None:
     c.add_argument("spell", type=int)
     c.add_argument("--target-spawn", type=int)
     c.add_argument("--self", dest="target_self", action="store_true")
+    c = csub.add_parser("equip", help="equip an item from the bags (backpack = bag 255, slots 23-38); "
+                        "--to puts it in that equipment slot")
+    c.add_argument("session", type=int)
+    c.add_argument("slot", type=int)
+    c.add_argument("--bag", type=int, default=255)
+    c.add_argument("--to", type=int)
     c = csub.add_parser("guild", help="guild chat from a remote session (--officer for officer chat)")
     c.add_argument("session", type=int)
     c.add_argument("text")
@@ -534,6 +540,9 @@ def main(argv=None) -> None:
         elif a.action == "cast":
             out = call(f"/api/client/sessions/{a.session}/cast", method="POST",
                        body={"spell": a.spell, "target_spawn": a.target_spawn, "target_self": a.target_self})
+        elif a.action == "equip":
+            out = call(f"/api/client/sessions/{a.session}/equip", method="POST",
+                       body={"slot": a.slot, "bag": a.bag, "to": a.to})
         elif a.action == "guild":
             out = call(f"/api/remote/{a.session}/guild", method="POST", body={"text": a.text, "officer": a.officer})
         elif a.action == "calendar":
