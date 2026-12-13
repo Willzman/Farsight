@@ -148,10 +148,18 @@ class DevTools:
                                f"stop/start this one unit; see README, dev snapshots)")
             steps.append(f"stopped {r.unit}")
             try:
-                with gzip.open(dump, "rb") as gz:
-                    p = subprocess.run(["mysql", *self._mysql_args(), db], stdin=gz, capture_output=True, timeout=1800)
-                if p.returncode != 0:
-                    raise DevError(f"mysql restore failed: {p.stderr.decode(errors='replace')[:500]}")
+                # stream the decompressed dump in (passing the gzip file as stdin would hand mysql the raw bytes)
+                p = subprocess.Popen(["mysql", *self._mysql_args(), db], stdin=subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                try:
+                    with gzip.open(dump, "rb") as gz:
+                        shutil.copyfileobj(gz, p.stdin, 1 << 20)
+                    p.stdin.close()
+                except BrokenPipeError:
+                    pass
+                err = p.stderr.read().decode(errors="replace")
+                if p.wait(timeout=1800) != 0:
+                    raise DevError(f"mysql restore failed: {err[:500]}")
                 steps.append(f"restored {db} from {name}")
             finally:
                 st = self._systemctl("start", r.unit)
