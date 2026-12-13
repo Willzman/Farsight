@@ -86,3 +86,10 @@ keep_auto_snapshots = 3
 [auth]
 unit = "skyfire-auth"
 log_file = "/home/william/skyfire/stable/logs/Auth.log"
+
+[client]
+# Phase 7 headless client. Sessions run on the [devtools] realm only and log in with the RA service
+# account ([commands] ra_credentials_file). Defaults: the local authserver and worldserver.
+auth_host = "127.0.0.1"
+auth_port = 3724
+world_host = "127.0.0.1"

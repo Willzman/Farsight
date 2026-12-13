@@ -254,6 +254,38 @@ def main(argv=None) -> None:
     p.add_argument("--samples", type=int, default=5)
     p.add_argument("--history", action="store_true")
     p = sub.add_parser("clientdata", help="which client files were loaded")
+    p = sub.add_parser("client", help="headless game client sessions (DEV only, Farsight's service account)")
+    csub = p.add_subparsers(dest="action", required=True)
+    c = csub.add_parser("list", help="open sessions")
+    c = csub.add_parser("open", help="log in (authserver + worldserver) to the character list")
+    c.add_argument("--realm", default="dev")
+    c = csub.add_parser("chars", help="character list of a session")
+    c.add_argument("session", type=int)
+    c = csub.add_parser("create", help="create a character through the game protocol")
+    c.add_argument("session", type=int)
+    c.add_argument("name")
+    c.add_argument("--race", type=int, required=True)
+    c.add_argument("--class", dest="class_id", type=int, required=True)
+    c.add_argument("--gender", type=int, default=0)
+    c = csub.add_parser("enter", help="enter the world with a character")
+    c.add_argument("session", type=int)
+    c.add_argument("name")
+    c = csub.add_parser("say", help="send chat: say, yell, guild, officer, party or whisper (--to)")
+    c.add_argument("session", type=int)
+    c.add_argument("text")
+    c.add_argument("--channel", default="say")
+    c.add_argument("--to")
+    c = csub.add_parser("events", help="what the session saw (chat, login, disconnects)")
+    c.add_argument("session", type=int)
+    c.add_argument("--since", type=int, default=0, help="ms timestamp")
+    c.add_argument("--kind")
+    c.add_argument("--limit", type=int, default=100)
+    c = csub.add_parser("packets", help="server packet counts, unknown opcodes")
+    c.add_argument("session", type=int)
+    c = csub.add_parser("logout", help="log out to the character list")
+    c.add_argument("session", type=int)
+    c = csub.add_parser("close", help="log out and disconnect")
+    c.add_argument("session", type=int)
     p = sub.add_parser("stacked", help="duplicate and stacked spawns")
     p.add_argument("--realm", required=True)
     p.add_argument("--kind", default="creature", choices=["creature", "gameobject"])
@@ -393,6 +425,29 @@ def main(argv=None) -> None:
             out = call(f"{base}/run", {"samples": a.samples}, method="POST", timeout=900)
         else:
             out = call(base, {"check": a.check, "samples": a.samples})
+    elif a.cmd == "client":
+        b = f"/api/client/sessions/{getattr(a, 'session', 0)}"
+        if a.action == "list":
+            out = call("/api/client/sessions")
+        elif a.action == "open":
+            out = call(f"/api/{a.realm}/client/sessions", method="POST", timeout=60)
+        elif a.action == "chars":
+            out = call(f"{b}/characters")
+        elif a.action == "create":
+            out = call(f"{b}/characters", method="POST", body={"name": a.name, "race": a.race,
+                                                               "class_id": a.class_id, "gender": a.gender})
+        elif a.action == "enter":
+            out = call(f"{b}/enter", method="POST", body={"name": a.name}, timeout=60)
+        elif a.action == "say":
+            out = call(f"{b}/chat", method="POST", body={"channel": a.channel, "text": a.text, "to": a.to})
+        elif a.action == "events":
+            out = call(f"{b}/events", {"since": a.since, "kind": a.kind, "limit": a.limit})
+        elif a.action == "packets":
+            out = call(f"{b}/packets")
+        elif a.action == "logout":
+            out = call(f"{b}/logout", method="POST", timeout=60)
+        else:
+            out = call(b, method="DELETE", timeout=60)
     elif a.cmd == "clientdata":
         out = call("/api/clientdata", timeout=120)
     elif a.cmd == "stacked":

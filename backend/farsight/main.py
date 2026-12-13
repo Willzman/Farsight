@@ -16,6 +16,7 @@ from .dbc import GameData
 from .api import create_app
 from .commands import Commands
 from .clientdata import ClientData, DataChecks
+from .headless import HeadlessClients
 from .devtools import DevTools
 from .why import Why
 from .armory import Armory
@@ -51,6 +52,7 @@ class Farsight:
         self.devtools = DevTools(cfg, self.store, self.commands, self.armory)
         self.clientdata = ClientData(cfg.dbc_dir)
         self.datachecks = DataChecks(cfg, self.names, self.store, self.game, self.clientdata)
+        self.headless = HeadlessClients(cfg, self.store)
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:
@@ -114,6 +116,7 @@ async def amain(cfg: config_mod.Config) -> None:
     try:
         await server.serve(sockets=make_sockets(cfg.bind, cfg.port))
     finally:
+        await fs.headless.shutdown()
         for t in tasks:
             t.cancel()
 

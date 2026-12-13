@@ -1,0 +1,528 @@
+"""Worldserver session for 5.4.8 (18414): connection handshake, header encryption, character list,
+character create, enter world, keepalive, chat, logout. Packet layouts follow the SkyFire fork's
+handlers (cited per function); nothing is written to any database: everything goes through the game
+protocol, so the server applies its normal rules.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import logging
+import os
+import struct
+import time
+from dataclasses import dataclass, field
+
+from .bits import Reader, Writer
+from .opcodes import CMSG, SMSG, SMSG_NAMES
+
+log = logging.getLogger("farsight.client")
+
+BUILD = 18414
+SERVER_ENCRYPTION_KEY = bytes([0x08, 0xF1, 0x95, 0x9F, 0x47, 0xE5, 0xD2, 0xDB, 0xA1, 0x3D, 0x77, 0x8F, 0x3F, 0x3E, 0xE7, 0x00])
+SERVER_DECRYPTION_KEY = bytes([0x40, 0xAA, 0xD3, 0x92, 0x26, 0x71, 0x43, 0x47, 0x3A, 0x31, 0x08, 0xA6, 0xE7, 0xDC, 0x98, 0x2A])
+AUTH_CODES = {12: "ok", 13: "failed", 14: "reject", 15: "bad server proof", 16: "unavailable", 17: "system error",
+              18: "billing error", 19: "billing expired", 20: "version mismatch", 21: "unknown account",
+              22: "incorrect password", 23: "session expired", 24: "server shutting down", 25: "already logging in",
+              26: "login server not found", 27: "wait queue", 28: "banned", 29: "already online", 30: "no time",
+              31: "db busy", 32: "suspended", 33: "parental control", 34: "locked enforced"}
+CHAR_CREATE_CODES = {47: "success", 48: "error", 49: "failed", 50: "name in use", 51: "disabled",
+                     52: "pvp teams violation", 53: "server limit", 54: "account limit", 55: "server queue",
+                     56: "only existing", 57: "expansion", 58: "expansion class", 59: "level requirement",
+                     60: "unique class limit", 61: "character in guild", 62: "restricted race/class",
+                     63: "character choose race", 64: "character arena leader", 65: "character deleted",
+                     66: "character swap faction", 67: "character race only", 68: "character gold limit",
+                     69: "force login"}
+LOGIN_FAILED = {80: "failed", 81: "no world", 82: "duplicate character", 83: "no instances", 84: "disabled",
+                85: "no character", 86: "locked for transfer", 87: "locked by billing", 88: "locked by mobile AH"}
+CHAT_TYPES = {0: "system", 1: "say", 2: "party", 3: "raid", 4: "guild", 5: "officer", 6: "yell", 7: "whisper",
+              9: "whisper_inform", 10: "emote", 11: "text_emote", 12: "monster_say", 14: "monster_yell",
+              15: "monster_whisper", 16: "monster_emote", 17: "channel", 23: "afk", 24: "dnd",
+              0x2C: "raid_warning", 0x2E: "raid_leader", 0x30: "party_leader"}
+SEND_CHAT = {"say": "CMSG_MESSAGECHAT_SAY", "yell": "CMSG_MESSAGECHAT_YELL", "guild": "CMSG_MESSAGECHAT_GUILD",
+             "officer": "CMSG_MESSAGECHAT_OFFICER", "party": "CMSG_MESSAGECHAT_PARTY"}
+
+
+class WorldError(Exception):
+    pass
+
+
+class ARC4:
+    def __init__(self, key: bytes):
+        s = list(range(256))
+        j = 0
+        for i in range(256):
+            j = (j + s[i] + key[i % len(key)]) & 0xFF
+            s[i], s[j] = s[j], s[i]
+        self.s, self.i, self.j = s, 0, 0
+        self.process(bytes(1024))  # ARC4-drop1024
+
+    def process(self, data: bytes) -> bytes:
+        s, i, j = self.s, self.i, self.j
+        out = bytearray(len(data))
+        for n, b in enumerate(data):
+            i = (i + 1) & 0xFF
+            j = (j + s[i]) & 0xFF
+            s[i], s[j] = s[j], s[i]
+            out[n] = b ^ s[(s[i] + s[j]) & 0xFF]
+        self.i, self.j = i, j
+        return bytes(out)
+
+
+@dataclass
+class Character:
+    guid: int
+    name: str
+    level: int
+    race: int
+    class_id: int
+    gender: int
+    map: int
+    zone: int
+    x: float
+    y: float
+    z: float
+    guild_guid: int = 0
+    first_login: bool = False
+    flags: int = 0
+
+    def out(self) -> dict:
+        return {"guid": self.guid & 0xFFFFFFFF, "full_guid": self.guid, "name": self.name, "level": self.level,
+                "race": self.race, "class": self.class_id, "gender": self.gender, "map": self.map, "zone": self.zone,
+                "x": round(self.x, 2), "y": round(self.y, 2), "z": round(self.z, 2),
+                "in_guild": bool(self.guild_guid), "first_login": self.first_login, "flags": self.flags}
+
+
+@dataclass
+class Event:
+    t: float
+    kind: str
+    data: dict = field(default_factory=dict)
+
+    def out(self) -> dict:
+        return {"t": int(self.t * 1000), "kind": self.kind, **self.data}
+
+
+class WorldSession:
+    """One game connection. Usage: await s.connect(); chars = await s.enum_characters();
+    await s.enter_world(guid); await s.say("hi"); await s.logout(); await s.close()."""
+
+    def __init__(self, host: str, port: int, account: str, session_key: bytes, realm_id: int,
+                 on_event=None, max_events: int = 500):
+        self.host, self.port = host, port
+        self.account = account.upper()
+        self.K = session_key
+        self.realm_id = realm_id
+        self.on_event = on_event
+        self._r: asyncio.StreamReader | None = None
+        self._w: asyncio.StreamWriter | None = None
+        self._enc: ARC4 | None = None
+        self._dec: ARC4 | None = None
+        self._waiters: dict[int, list[asyncio.Future]] = {}
+        self._reader_task: asyncio.Task | None = None
+        self._ping_task: asyncio.Task | None = None
+        self.started = time.monotonic()
+        self.events: list[Event] = []
+        self.max_events = max_events
+        self.counts: dict[str, int] = {}
+        self.unknown_opcodes: dict[int, int] = {}
+        self.state = "new"
+        self.character: Character | None = None
+        self.position: dict | None = None
+        self.error: str | None = None
+        self.closed = asyncio.Event()
+        self._ping_serial = 0
+        self.last_rx = time.time()
+
+    # ------------------------------------------------------------------ plumbing
+    def _event(self, kind: str, **data) -> None:
+        ev = Event(time.time(), kind, data)
+        self.events.append(ev)
+        if len(self.events) > self.max_events:
+            del self.events[: len(self.events) - self.max_events]
+        if self.on_event:
+            try:
+                self.on_event(self, ev)
+            except Exception:  # noqa: BLE001
+                log.exception("event callback failed")
+
+    async def _read_exact(self, n: int) -> bytes:
+        try:
+            return await self._r.readexactly(n)
+        except (asyncio.IncompleteReadError, ConnectionError) as e:
+            raise WorldError("worldserver closed the connection") from e
+
+    async def _read_packet(self) -> tuple[int, bytes]:
+        if self._dec is None:
+            size, op = struct.unpack("<HH", await self._read_exact(4))
+            return op, await self._read_exact(size - 2)
+        v = struct.unpack("<I", self._dec.process(await self._read_exact(4)))[0]
+        size, op = v >> 13, v & 0x1FFF
+        return op, await self._read_exact(size)
+
+    def send(self, opcode: str | int, payload: bytes = b"") -> None:
+        op = CMSG[opcode] if isinstance(opcode, str) else opcode
+        if self._enc is None:
+            hdr = struct.pack("<HI", len(payload) + 4, op)
+        else:
+            if len(payload) > 10236:
+                raise WorldError("packet too large")
+            hdr = self._enc.process(struct.pack("<I", (len(payload) << 13) | (op & 0x1FFF)))
+        self._w.write(hdr + payload)
+
+    async def _expect(self, *names: str, timeout: float = 20) -> tuple[str, bytes]:
+        fut = asyncio.get_running_loop().create_future()
+        ops = [SMSG[n] for n in names]
+        for op in ops:
+            self._waiters.setdefault(op, []).append(fut)
+        try:
+            return await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError as e:
+            raise WorldError(f"timed out waiting for {' / '.join(names)}") from e
+        finally:
+            for op in ops:
+                lst = self._waiters.get(op, [])
+                if fut in lst:
+                    lst.remove(fut)
+
+    async def _reader(self) -> None:
+        try:
+            while True:
+                op, data = await self._read_packet()
+                self.last_rx = time.time()
+                name = SMSG_NAMES.get(op)
+                if name:
+                    self.counts[name] = self.counts.get(name, 0) + 1
+                else:
+                    self.unknown_opcodes[op] = self.unknown_opcodes.get(op, 0) + 1
+                for fut in self._waiters.pop(op, []):
+                    if not fut.done():
+                        fut.set_result((name, data))
+                try:
+                    self._dispatch(name, data)
+                except Exception as e:  # noqa: BLE001  (a parse error must not kill the session)
+                    self._event("parse_error", opcode=name or op, error=str(e))
+        except WorldError as e:
+            if self.state not in ("closing", "closed"):
+                self.error = str(e)
+                self._event("disconnected", reason=str(e))
+        except Exception as e:  # noqa: BLE001
+            self.error = f"{type(e).__name__}: {e}"
+            self._event("disconnected", reason=self.error)
+            log.exception("reader failed")
+        finally:
+            self.state = "closed"
+            self.closed.set()
+            for lst in self._waiters.values():
+                for fut in lst:
+                    if not fut.done():
+                        fut.set_exception(WorldError(self.error or "connection closed"))
+
+    def _dispatch(self, name: str | None, data: bytes) -> None:
+        if name == "SMSG_TIME_SYNC_REQUEST":
+            counter = struct.unpack_from("<I", data)[0]
+            ticks = int((time.monotonic() - self.started) * 1000) & 0xFFFFFFFF
+            self.send("CMSG_TIME_SYNC_RESPONSE", struct.pack("<II", counter, ticks))
+        elif name == "SMSG_MESSAGECHAT":
+            self._event("chat", **parse_chat(data))
+        elif name == "SMSG_LOGOUT_COMPLETE":
+            self._event("logged_out")
+            self.state = "char_select"
+
+    async def _pinger(self) -> None:
+        # the server counts pings closer than 27 s apart as "over speed" and kicks after a few
+        while True:
+            await asyncio.sleep(30)
+            self._ping_serial += 1
+            self.send("CMSG_PING", struct.pack("<II", 50, self._ping_serial))
+            await self._w.drain()
+
+    # ------------------------------------------------------------------ steps
+    async def connect(self, timeout: float = 20) -> dict:
+        self.state = "connecting"
+        self._r, self._w = await asyncio.wait_for(asyncio.open_connection(self.host, self.port), timeout)
+        op, data = await asyncio.wait_for(self._read_packet(), timeout)
+        if op != 0x4F57 or not data.startswith(b"RLD OF WARCRAFT CONNECTION - SERVER TO CLIENT"):
+            raise WorldError(f"unexpected greeting (opcode 0x{op:04X})")
+        greet = b"WORLD OF WARCRAFT CONNECTION - CLIENT TO SERVER\0"
+        self._w.write(struct.pack("<H", len(greet)) + greet)
+        await self._w.drain()
+        op, data = await asyncio.wait_for(self._read_packet(), timeout)
+        if op != SMSG["SMSG_AUTH_CHALLENGE"]:
+            raise WorldError(f"expected SMSG_AUTH_CHALLENGE, got 0x{op:04X}")
+        server_seed = data[2 + 32 + 1: 2 + 32 + 1 + 4]  # u16 0, 32 bytes seeds, u8 1, u32 seed
+        client_seed = os.urandom(4)
+        d = hashlib.sha1(self.account.encode() + bytes(4) + client_seed + server_seed + self.K).digest()
+        w = Writer()
+        w.u32(0).u32(0)
+        w.raw(bytes([d[18], d[14], d[3], d[4], d[0]]))
+        w.u32(self.realm_id)
+        w.raw(bytes([d[11]])).raw(client_seed).raw(bytes([d[19]]))
+        w.u8(0).u8(0)
+        w.raw(bytes([d[2], d[9], d[12]]))
+        w.u64(0).u32(0)
+        w.raw(bytes([d[16], d[5], d[6], d[8]]))
+        w.u16(BUILD)
+        w.raw(bytes([d[17], d[7], d[13], d[15], d[1], d[10]]))
+        w.u32(0)  # addon data size: none
+        w.bit(0).bits(len(self.account), 11).flush().raw(self.account.encode())
+        self.send("CMSG_AUTH_SESSION", w.bytes())
+        await self._w.drain()
+        # from here every header is encrypted
+        self._enc = ARC4(hmac.new(SERVER_DECRYPTION_KEY, self.K, hashlib.sha1).digest())
+        self._dec = ARC4(hmac.new(SERVER_ENCRYPTION_KEY, self.K, hashlib.sha1).digest())
+        self._reader_task = asyncio.create_task(self._reader())
+        name, data = await self._expect("SMSG_AUTH_RESPONSE", timeout=timeout)
+        ok = data[0] >> 7
+        code = data[-1]
+        if not ok:
+            if code == 27:
+                raise WorldError("in the login queue (server full)")
+            raise WorldError(f"world login refused: {AUTH_CODES.get(code, code)}")
+        self.state = "char_select"
+        self._ping_task = asyncio.create_task(self._pinger())
+        self._event("connected", realm=self.realm_id)
+        return {"ok": True, "code": AUTH_CODES.get(code, code)}
+
+    async def enum_characters(self) -> list[Character]:
+        self.send("CMSG_ENUM_CHARACTERS")
+        await self._w.drain()
+        _, data = await self._expect("SMSG_ENUM_CHARACTERS_RESULT")
+        return parse_enum(data)
+
+    async def create_character(self, name: str, race: int, class_id: int, gender: int = 0, skin: int = 0,
+                               face: int = 0, hair_style: int = 0, hair_color: int = 0, facial_hair: int = 0,
+                               outfit: int = 0) -> str:
+        # HandleCharCreateOpcode: outfit, hairStyle, class, skin, face, race, facialHair, gender, hairColor,
+        # then bits(6) name length, bit (has template), name
+        w = Writer()
+        w.u8(outfit).u8(hair_style).u8(class_id).u8(skin).u8(face).u8(race).u8(facial_hair).u8(gender).u8(hair_color)
+        nb = name.encode()
+        w.bits(len(nb), 6).bit(0).flush().raw(nb)
+        self.send("CMSG_CHAR_CREATE", w.bytes())
+        await self._w.drain()
+        _, data = await self._expect("SMSG_CHAR_CREATE")
+        code = data[0]
+        self._event("char_create", name=name, result=CHAR_CREATE_CODES.get(code, code))
+        return CHAR_CREATE_CODES.get(code, str(code))
+
+    async def enter_world(self, char: Character, timeout: float = 40) -> dict:
+        # ReadPlayerLoginRequest: float, mask 1,4,7,3,2,6,5,0, bytes 5,1,0,6,2,4,7,3
+        w = Writer()
+        w.f32(1000.0)
+        w.guid_mask(char.guid, 1, 4, 7, 3, 2, 6, 5, 0).flush()
+        w.guid_bytes(char.guid, 5, 1, 0, 6, 2, 4, 7, 3)
+        self.state = "logging_in"
+        self.send("CMSG_PLAYER_LOGIN", w.bytes())
+        await self._w.drain()
+        name, data = await self._expect("SMSG_LOGIN_VERIFY_WORLD", "SMSG_CHARACTER_LOGIN_FAILED", timeout=timeout)
+        if name == "SMSG_CHARACTER_LOGIN_FAILED":
+            self.state = "char_select"
+            raise WorldError(f"character login failed: {LOGIN_FAILED.get(data[0], data[0])}")
+        x, o, y, m, z = _verify_world(data)
+        self.character = char
+        self.position = {"map": m, "x": round(x, 2), "y": round(y, 2), "z": round(z, 2), "o": round(o, 3)}
+        self.state = "in_world"
+        self.send("CMSG_LOADING_SCREEN_NOTIFY", Writer().u32(m).bit(0).bytes())
+        await self._w.drain()
+        self._event("entered_world", name=char.name, **self.position)
+        return {"name": char.name, **self.position}
+
+    async def chat(self, channel: str, text: str, to: str | None = None) -> None:
+        tb = text.encode()
+        if not 0 < len(tb) <= 255:
+            raise WorldError("chat text must be 1-255 bytes")
+        if self.state != "in_world":
+            raise WorldError("not in the world")
+        w = Writer().u32(0)  # LANG_UNIVERSAL: no skill needed
+        if channel == "whisper":
+            if not to:
+                raise WorldError("whisper needs a target name")
+            rb = to.encode()
+            w.bits(len(tb), 8).bits(len(rb), 9).flush().raw(tb).raw(rb)
+            self.send("CMSG_MESSAGECHAT_WHISPER", w.bytes())
+        else:
+            op = SEND_CHAT.get(channel)
+            if not op:
+                raise WorldError(f"unknown chat channel {channel!r}")
+            w.bits(len(tb), 8).flush().raw(tb)
+            self.send(op, w.bytes())
+        await self._w.drain()
+        self._event("chat_sent", channel=channel, text=text, **({"to": to} if to else {}))
+
+    async def logout(self, timeout: float = 30) -> dict:
+        if self.state != "in_world":
+            return {"logged_out": False, "state": self.state}
+        self.send("CMSG_LOGOUT_REQUEST")
+        await self._w.drain()
+        name, data = await self._expect("SMSG_LOGOUT_RESPONSE", timeout=10)
+        reason = struct.unpack_from("<I", data)[0]
+        if reason:
+            raise WorldError(f"logout refused (reason {reason}, e.g. in combat or falling)")
+        await self._expect("SMSG_LOGOUT_COMPLETE", timeout=timeout)
+        self.state = "char_select"
+        return {"logged_out": True}
+
+    async def close(self) -> None:
+        if self.state == "closed":
+            return
+        self.state = "closing"
+        for t in (self._ping_task,):
+            if t:
+                t.cancel()
+        if self._w:
+            self._w.close()
+            try:
+                await asyncio.wait_for(self._w.wait_closed(), 5)
+            except Exception:  # noqa: BLE001
+                pass
+        if self._reader_task:
+            try:
+                await asyncio.wait_for(self.closed.wait(), 5)
+            except asyncio.TimeoutError:
+                self._reader_task.cancel()
+        self.state = "closed"
+
+    def status(self) -> dict:
+        return {"state": self.state, "account": self.account, "realm": self.realm_id,
+                "character": self.character.name if self.character else None, "position": self.position,
+                "error": self.error, "uptime_s": round(time.monotonic() - self.started),
+                "last_packet_s": round(time.time() - self.last_rx, 1),
+                "packets": sum(self.counts.values()), "unknown_opcodes": len(self.unknown_opcodes)}
+
+
+def _verify_world(data: bytes):
+    # SMSG_LOGIN_VERIFY_WORLD: x, orientation, y, map, z
+    x, o, y, m, z = struct.unpack_from("<fffIf", data)
+    return x, o, y, m, z
+
+
+def parse_enum(data: bytes) -> list[Character]:
+    """SMSG_ENUM_CHARACTERS_RESULT (WorldSession::HandleCharEnum + Player::BuildEnumData)."""
+    r = Reader(data)
+    restrictions = r.bits(21)
+    count = r.bits(16)
+    if restrictions:
+        raise WorldError("faction change restrictions in the character list are not supported")
+    heads = []
+    for _ in range(count):
+        g, gg = [0] * 8, [0] * 8
+        gg[4] = r.bit(); g[0] = r.bit(); gg[3] = r.bit(); g[3] = r.bit(); g[7] = r.bit()
+        boosted = r.bit(); first = r.bit()
+        g[6] = r.bit(); gg[6] = r.bit()
+        nlen = r.bits(6)
+        g[1] = r.bit(); gg[1] = r.bit(); gg[0] = r.bit(); g[4] = r.bit(); gg[7] = r.bit()
+        g[2] = r.bit(); g[5] = r.bit(); gg[2] = r.bit(); gg[5] = r.bit()
+        heads.append((g, gg, nlen, first, boosted))
+    r.bit()  # success
+    out = []
+    for g, gg, nlen, first, _boosted in heads:
+        gv, ggv = [0] * 8, [0] * 8
+        r.u32()
+        r.guid_bytes(g, gv, 1)
+        r.u8()  # slot
+        r.u8()  # hair style
+        r.guid_bytes(gg, ggv, 2, 0, 6)
+        name = r.string(nlen)
+        r.guid_bytes(gg, ggv, 3)
+        x = r.f32()
+        r.u32()
+        r.u8()  # face
+        cls = r.u8()
+        r.guid_bytes(gg, ggv, 5)
+        r.raw(23 * 9)  # equipment: enchant aura u32, inventory type u8, display u32 per slot
+        r.u32()  # customization flags
+        r.guid_bytes(g, gv, 3, 5)
+        r.u32()  # pet family
+        r.guid_bytes(gg, ggv, 4)
+        m = r.u32()
+        race = r.u8()
+        r.u8()  # skin
+        r.guid_bytes(gg, ggv, 1)
+        level = r.u8()
+        r.guid_bytes(g, gv, 0, 2)
+        r.u8()  # hair color
+        gender = r.u8()
+        r.u8()  # facial hair
+        r.u32()  # pet level
+        r.guid_bytes(g, gv, 4, 7)
+        y = r.f32()
+        r.u32(); r.u32()  # pet display, unk
+        r.guid_bytes(g, gv, 6)
+        flags = r.u32()
+        zone = r.u32()
+        r.guid_bytes(gg, ggv, 7)
+        z = r.f32()
+        out.append(Character(Reader.guid(gv), name, level, race, cls, gender, m, zone, x, y, z,
+                             Reader.guid(ggv), bool(first), flags))
+    if r.left():
+        raise WorldError(f"character list: {r.left()} bytes left over (layout mismatch)")
+    return out
+
+
+def parse_chat(data: bytes) -> dict:
+    """SMSG_MESSAGECHAT (ChatHandler::BuildChatPacket in the fork's Chat.cpp)."""
+    r = Reader(data)
+    has_sender_name = not r.bit()
+    r.bit()  # hide in chat log
+    sender_len = r.bits(11) if has_sender_name else 0
+    r.bit()
+    has_channel = not r.bit()
+    r.bit()
+    r.bit()  # fake time
+    has_tag = not r.bit()
+    r.bit()  # realm id
+    grp = [0] * 8
+    r.guid_mask(grp, 0, 1, 5, 4, 3, 2, 6, 7)
+    tag = r.bits(9) if has_tag else 0
+    r.bit()
+    rcv = [0] * 8
+    r.guid_mask(rcv, 7, 6, 1, 4, 0, 2, 3, 5)
+    r.bit()
+    has_lang = not r.bit()
+    has_prefix = not r.bit()
+    snd = [0] * 8
+    r.guid_mask(snd, 0, 3, 7, 2, 1, 5, 4, 6)
+    has_ach = not r.bit()
+    has_msg = not r.bit()
+    chan_len = r.bits(7) if has_channel else 0
+    msg_len = r.bits(12) if has_msg else 0
+    has_rcv_name = not r.bit()
+    prefix_len = r.bits(5) if has_prefix else 0
+    r.bit()
+    rcv_len = r.bits(11) if has_rcv_name else 0
+    r.bit()
+    gld = [0] * 8
+    r.guid_mask(gld, 2, 5, 7, 4, 0, 1, 3, 6)
+    gv = [0] * 8
+    r.guid_bytes(gld, gv, 4, 5, 7, 3, 2, 6, 0, 1)
+    channel = r.string(chan_len) if has_channel else None
+    prefix = r.string(prefix_len) if has_prefix else None
+    sv = [0] * 8
+    r.guid_bytes(snd, sv, 4, 7, 1, 5, 0, 6, 2, 3)
+    ctype = r.u8()
+    ach = r.u32() if has_ach else None
+    grv = [0] * 8
+    r.guid_bytes(grp, grv, 1, 3, 4, 6, 0, 2, 5, 7)
+    rv = [0] * 8
+    r.guid_bytes(rcv, rv, 2, 5, 3, 6, 7, 4, 1, 0)
+    lang = r.u8() if has_lang else 0
+    msg = r.string(msg_len) if has_msg else ""
+    rcv_name = r.string(rcv_len) if has_rcv_name else None
+    sender_name = r.string(sender_len) if has_sender_name else None
+    out = {"type": CHAT_TYPES.get(ctype, ctype), "text": msg, "sender_guid": Reader.guid(sv) & 0xFFFFFFFF,
+           "sender_full_guid": Reader.guid(sv), "lang": lang}
+    if sender_name:
+        out["sender"] = sender_name
+    if channel:
+        out["channel"] = channel
+    if rcv_name:
+        out["receiver"] = rcv_name
+    if ach:
+        out["achievement"] = ach
+    if prefix:
+        out["addon_prefix"] = prefix
+    if tag:
+        out["tag"] = tag
+    return out

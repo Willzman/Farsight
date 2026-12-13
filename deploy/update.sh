@@ -13,7 +13,7 @@ new=$(git rev-parse HEAD)
 echo "farsight: $prev -> $new"
 
 install_and_check() {
-    "$ROOT/venv/bin/pip" install -q --disable-pip-version-check "$ROOT/backend"
+    "$ROOT/venv/bin/pip" install -q --disable-pip-version-check "$ROOT/client" "$ROOT/backend"
     sudo systemctl restart farsight-backend
     for i in $(seq 1 20); do
         sleep 1

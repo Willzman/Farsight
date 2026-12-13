@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "farsight-client"
+version = "0.1.0"
+description = "Farsight headless 5.4.8 (18414) game client"
+requires-python = ">=3.11"
+license = { text = "GPL-3.0-or-later" }
+dependencies = []
+
+[tool.setuptools]
+packages = ["farsight_client"]

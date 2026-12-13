@@ -65,6 +65,10 @@ class Config:
     mysql_admin_defaults: str = ""  # mysql option file for snapshot dump/restore (write access needed)
     snapshots_dir: str = ""
     snapshot_keep_auto: int = 3
+    # Phase 7: headless client (connects to the local authserver/worldserver)
+    client_auth_host: str = "127.0.0.1"
+    client_auth_port: int = 3724
+    client_world_host: str = "127.0.0.1"
 
     @property
     def db_path(self) -> Path:
@@ -149,4 +153,7 @@ def load(path: str | None = None) -> Config:
         mysql_admin_defaults=str(Path(dev.get("mysql_defaults_file", "")).expanduser()) if dev.get("mysql_defaults_file") else "",
         snapshots_dir=str(Path(dev.get("snapshots_dir", str(Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser() / "snapshots"))).expanduser()),
         snapshot_keep_auto=int(dev.get("keep_auto_snapshots", 3)),
+        client_auth_host=raw.get("client", {}).get("auth_host", "127.0.0.1"),
+        client_auth_port=int(raw.get("client", {}).get("auth_port", 3724)),
+        client_world_host=raw.get("client", {}).get("world_host", "127.0.0.1"),
     )
