@@ -97,8 +97,21 @@ restarts the DEV worldserver), waits for the realm, then runs every nightly scen
 ID` lists its runs and compares it with the previous sweep on another build. With no baseline
 snapshot the nightly sweep runs without a restore and raises an alert saying so.
 
-Make the baseline once, with the test characters as they should start:
+**Put back afterwards** (`[runner] sweep_put_back = true`, the default): before restoring the
+baseline the sweep saves DEV as snapshot `sweep-before`, and after the tests it restores that, so
+whatever players and bots did on DEV that day survives (a second worldserver restart). If putting it
+back fails the sweep raises an error alert naming the snapshot to restore by hand. Checked
+2026-12-13: a mail sent after the baseline was taken and every test character's position and money
+were identical before and after a sweep.
+
+The baseline only has to get the **test characters** right (Farsight's account: levelled, geared,
+their scenario setup); everyone else is put back anyway. Each scenario also resets its own state
+(teleport, `cooldown`, `combatstop`, `quest remove`). Refresh it when test characters are added or
+changed: `farsight dev snapshot delete sweep-baseline`, then
 `farsight dev snapshot save sweep-baseline --note "nightly sweep baseline"`.
+
+Keep scenarios independent of each other's order: a warlock kill once left the next Corruption cast
+silently dropped (fork issue #637), so the kill test uses the shaman.
 
 ## Combat log capture
 
