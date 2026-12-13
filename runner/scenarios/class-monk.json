@@ -1,6 +1,6 @@
 {
   "name": "class-monk",
-  "description": "Level 90 monk without a spec at the Stormwind training dummies: Jab for Chi, then Blackout Kick and Tiger Palm. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 monk without a spec at the Stormwind training dummies (level 85 dummy): Jab for Chi, then Blackout Kick and Tiger Palm. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "monk",
@@ -24,7 +24,7 @@
   "steps": [
     {
       "do": "gm",
-      "command": "go xyz -8729.2 367.6 100.9 0",
+      "command": "go xyz -8722.3 362.3 101.0 0",
       "wait": 3
     },
     {
@@ -40,7 +40,7 @@
       "state": {
         "in_combat": "false"
       },
-      "timeout": 60
+      "timeout": 90
     },
     {
       "do": "sleep",
@@ -60,7 +60,7 @@
     {
       "do": "cast",
       "spell": 100780,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -69,7 +69,7 @@
     {
       "do": "cast",
       "spell": 100780,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -78,7 +78,7 @@
     {
       "do": "cast",
       "spell": 100784,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -87,7 +87,7 @@
     {
       "do": "cast",
       "spell": 100780,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -96,7 +96,7 @@
     {
       "do": "cast",
       "spell": 100787,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",

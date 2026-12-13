@@ -483,6 +483,11 @@ class Runner:
             missing = [x for x in c.get("spells", []) if int(x) not in got["spells"]]
             if missing:
                 raise StepFail(f"no hits in the combat log from spell(s) {missing}; seen {got['spells']}")
+            for sp_id, n in (c.get("periodic_at_least") or {}).items():
+                ticks = sum(sp["periodic"] for sp in who["spells"] if sp["spell"] == int(sp_id))
+                got.setdefault("periodic", {})[str(sp_id)] = ticks
+                if ticks < int(n):
+                    raise StepFail(f"spell {sp_id} ticked {ticks} times, expected at least {n}")
             if "kills_at_least" in c and got["kills"] < int(c["kills_at_least"]):
                 raise StepFail(f"{who['name']} killed {got['kills']}, expected at least {c['kills_at_least']}")
             if "deaths" in c and got["deaths"] != int(c["deaths"]):

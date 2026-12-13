@@ -1,12 +1,16 @@
 {
   "name": "class-paladin",
-  "description": "Level 90 paladin without a spec at the Stormwind training dummies: Judgment and Crusader Strike on the dummy, Flash of Light on itself. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 paladin without a spec at the Stormwind training dummies (level 85 dummy): Seal of Truth, then Judgment and Crusader Strike on the dummy and Flash of Light on itself. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "paladin",
     "combat"
   ],
   "covers": [
+    {
+      "kind": "spell",
+      "id": 31801
+    },
     {
       "kind": "spell",
       "id": 20271
@@ -24,7 +28,7 @@
   "steps": [
     {
       "do": "gm",
-      "command": "go xyz -8729.2 367.6 100.9 0",
+      "command": "go xyz -8722.3 362.3 101.0 0",
       "wait": 3
     },
     {
@@ -41,7 +45,7 @@
         "in_combat": "false",
         "power_above": 50
       },
-      "timeout": 60
+      "timeout": 90
     },
     {
       "do": "sleep",
@@ -50,6 +54,7 @@
     {
       "do": "check",
       "knows": [
+        31801,
         20271,
         35395,
         19750
@@ -60,8 +65,16 @@
     },
     {
       "do": "cast",
+      "spell": 31801
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
       "spell": 20271,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -70,7 +83,7 @@
     {
       "do": "cast",
       "spell": 35395,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",

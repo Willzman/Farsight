@@ -1,0 +1,66 @@
+{
+  "name": "dummy-dot-ticks",
+  "description": "A DoT on a training dummy keeps ticking for its whole duration when nothing else hits the dummy (priest Shadow Word: Pain, 18 s, a tick every 3 s). Fails while the dummy drops it after the first tick (fork issue).",
+  "tags": [
+    "combat",
+    "dummy",
+    "priest"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 589
+    },
+    {
+      "kind": "npc",
+      "id": 46647
+    }
+  ],
+  "character": "Fspriest",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 589,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 13
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          589
+        ],
+        "periodic_at_least": {
+          "589": 4
+        }
+      }
+    }
+  ]
+}

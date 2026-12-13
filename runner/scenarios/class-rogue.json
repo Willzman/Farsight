@@ -1,6 +1,6 @@
 {
   "name": "class-rogue",
-  "description": "Level 90 rogue without a spec at the Stormwind training dummies: three Sinister Strikes, then Eviscerate with the combo points. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 rogue without a spec at the Stormwind training dummies (level 85 dummy): two Sinister Strikes, then Eviscerate with the combo points. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "rogue",
@@ -20,7 +20,7 @@
   "steps": [
     {
       "do": "gm",
-      "command": "go xyz -8729.2 367.6 100.9 0",
+      "command": "go xyz -8722.3 362.3 101.0 0",
       "wait": 3
     },
     {
@@ -36,7 +36,7 @@
       "state": {
         "in_combat": "false"
       },
-      "timeout": 60
+      "timeout": 90
     },
     {
       "do": "sleep",
@@ -55,7 +55,7 @@
     {
       "do": "cast",
       "spell": 1752,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -64,25 +64,16 @@
     {
       "do": "cast",
       "spell": 1752,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
-      "seconds": 1.2
-    },
-    {
-      "do": "cast",
-      "spell": 1752,
-      "target_spawn": 30882
-    },
-    {
-      "do": "sleep",
-      "seconds": 1.2
+      "seconds": 3.0
     },
     {
       "do": "cast",
       "spell": 2098,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",

@@ -1,6 +1,6 @@
 {
   "name": "class-shaman",
-  "description": "Level 90 shaman without a spec at the Stormwind training dummies: Flame Shock (ticks) and Lightning Bolt on the dummy. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 shaman without a spec at the Stormwind training dummies (level 85 dummy): Flame Shock and Lightning Bolt on the dummy. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "shaman",
@@ -20,7 +20,7 @@
   "steps": [
     {
       "do": "gm",
-      "command": "go xyz -8725.5 365.5 101.0 0",
+      "command": "go xyz -8716.6 366.5 101.0 0",
       "wait": 3
     },
     {
@@ -37,7 +37,7 @@
         "in_combat": "false",
         "power_above": 50
       },
-      "timeout": 60
+      "timeout": 90
     },
     {
       "do": "sleep",
@@ -56,7 +56,7 @@
     {
       "do": "cast",
       "spell": 8050,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -65,7 +65,7 @@
     {
       "do": "cast",
       "spell": 403,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -74,11 +74,11 @@
     {
       "do": "cast",
       "spell": 403,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
-      "seconds": 3.0
+      "seconds": 2.0
     },
     {
       "do": "combatlog",

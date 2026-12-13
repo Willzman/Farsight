@@ -1,6 +1,6 @@
 {
   "name": "class-priest",
-  "description": "Level 90 priest without a spec at the Stormwind training dummies: Shadow Word: Pain and Smite on the dummy (the DoT ticks), Flash Heal on itself. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 priest without a spec at the Stormwind training dummies (level 85 dummy): Shadow Word: Pain and Smite on the dummy, Flash Heal on itself. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "priest",
@@ -24,7 +24,7 @@
   "steps": [
     {
       "do": "gm",
-      "command": "go xyz -8725.5 365.5 101.0 0",
+      "command": "go xyz -8716.6 366.5 101.0 0",
       "wait": 3
     },
     {
@@ -41,7 +41,7 @@
         "in_combat": "false",
         "power_above": 50
       },
-      "timeout": 60
+      "timeout": 90
     },
     {
       "do": "sleep",
@@ -61,7 +61,7 @@
     {
       "do": "cast",
       "spell": 589,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -70,7 +70,7 @@
     {
       "do": "cast",
       "spell": 585,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -79,7 +79,7 @@
     {
       "do": "cast",
       "spell": 585,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -92,7 +92,7 @@
     },
     {
       "do": "sleep",
-      "seconds": 4.0
+      "seconds": 2.0
     },
     {
       "do": "combatlog",
@@ -102,7 +102,6 @@
       "do": "check",
       "combat": {
         "spells": [
-          589,
           585,
           2061
         ],

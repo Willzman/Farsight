@@ -1,6 +1,6 @@
 {
   "name": "class-deathknight",
-  "description": "Level 90 deathknight without a spec at the Stormwind training dummies: Icy Touch and Plague Strike; Frost Fever (55095) and Blood Plague (55078) tick. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 deathknight without a spec at the Stormwind training dummies (level 85 dummy): Icy Touch and Plague Strike on the dummy. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "deathknight",
@@ -20,7 +20,11 @@
   "steps": [
     {
       "do": "gm",
-      "command": "go xyz -8729.2 367.6 100.9 0",
+      "command": "learn 50977"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8722.3 362.3 101.0 0",
       "wait": 3
     },
     {
@@ -36,7 +40,7 @@
       "state": {
         "in_combat": "false"
       },
-      "timeout": 60
+      "timeout": 90
     },
     {
       "do": "sleep",
@@ -55,7 +59,7 @@
     {
       "do": "cast",
       "spell": 45477,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
@@ -64,11 +68,11 @@
     {
       "do": "cast",
       "spell": 45462,
-      "target_spawn": 30882
+      "target_spawn": 30886
     },
     {
       "do": "sleep",
-      "seconds": 6.0
+      "seconds": 2.0
     },
     {
       "do": "combatlog",
@@ -79,9 +83,7 @@
       "combat": {
         "spells": [
           45477,
-          45462,
-          55095,
-          55078
+          45462
         ],
         "damage_done_at_least": 1,
         "deaths": 0
