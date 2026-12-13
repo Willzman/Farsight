@@ -14,6 +14,9 @@ from .alerts import Alerts
 from .auth import Sessions
 from .dbc import GameData
 from .api import create_app
+from .commands import Commands
+from .devtools import DevTools
+from .why import Why
 from .armory import Armory
 from .lookups import Lookups
 from .feed import RealmFeed
@@ -42,6 +45,9 @@ class Farsight:
             f.game = self.game
         self.lookups = Lookups(cfg.dbc_dir, str(Path(cfg.tiles_dir).parent / "icons"))
         self.armory = Armory(cfg, self.names, self.lookups, self.game)
+        self.commands = Commands(cfg, self.store)
+        self.why = Why(cfg, self.names, self.lookups)
+        self.devtools = DevTools(cfg, self.store, self.commands, self.armory)
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:

@@ -1,0 +1,147 @@
+"""Phase 5 endpoints, admin only: commands (RA), the "why" explainer, DEV snapshots, test characters,
+game events. The checks that matter (allowlist, DEV-only, database guards) live in commands.py and
+devtools.py, so the CLI, the web page and anything else get the same answers."""
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import Depends, HTTPException, Request
+
+from .devtools import DevError
+from .store import now_ms
+
+
+def register(app, ctx, require_admin) -> None:
+    cmds, dev, why = ctx.commands, ctx.devtools, ctx.why
+
+    def realm_ok(realm: str) -> str:
+        if realm not in ctx.cfg.realms:
+            raise HTTPException(404, f"unknown realm {realm!r}")
+        return realm
+
+    async def run(fn, *a, **kw):
+        try:
+            return await asyncio.to_thread(fn, *a, **kw)
+        except DevError as e:
+            raise HTTPException(400, str(e)) from e
+
+    async def body(request: Request) -> dict:
+        try:
+            b = await request.json()
+        except ValueError:
+            b = {}
+        if not isinstance(b, dict):
+            raise HTTPException(400, "JSON object body expected")
+        return b
+
+    def env(realm: str | None = None) -> dict:
+        return {**({"realm": realm} if realm else {}), "t": now_ms()}
+
+    # ---------------- commands ----------------
+    @app.get("/api/{realm}/commands/allowed")
+    async def allowed(realm: str, _: str = Depends(require_admin)):
+        return {**env(realm), **cmds.allowed(realm_ok(realm))}
+
+    @app.post("/api/{realm}/command")
+    async def command(realm: str, request: Request, actor: str = Depends(require_admin)):
+        b = await body(request)
+        c = b.get("command")
+        if not isinstance(c, str):
+            raise HTTPException(400, "body: {\"command\": \"...\", \"confirm\": false}")
+        res = await asyncio.to_thread(cmds.run, actor, realm_ok(realm), c, bool(b.get("confirm")), "api")
+        return {**env(realm), **res}
+
+    @app.get("/api/commands/log")
+    async def command_log(realm: str | None = None, limit: int = 50, since: int = 0, _: str = Depends(require_admin)):
+        rows = await asyncio.to_thread(ctx.store.audit_log, ["command"], since, limit, realm)
+        return {**env(), "commands": [{"id": r["id"], "t": r["t"], "actor": r["actor"], **r["details"]} for r in rows]}
+
+    @app.get("/api/audit")
+    async def audit(action: str | None = None, limit: int = 100, since: int = 0, _: str = Depends(require_admin)):
+        rows = await asyncio.to_thread(ctx.store.audit_log, action.split(",") if action else None, since, limit)
+        return {**env(), "audit": rows}
+
+    # ---------------- why ----------------
+    @app.get("/api/{realm}/why/quest/{quest_id}")
+    async def why_quest(realm: str, quest_id: int, char: str | None = None, _: str = Depends(require_admin)):
+        return {**env(realm), **await run(why.quest, realm_ok(realm), quest_id, char)}
+
+    @app.get("/api/{realm}/why/npc/{entry}")
+    async def why_npc(realm: str, entry: int, _: str = Depends(require_admin)):
+        res = await run(why.npc, realm_ok(realm), entry, None)
+        if "error" in res:
+            raise HTTPException(404, res["error"])
+        return {**env(realm), **res}
+
+    @app.get("/api/{realm}/why/spawn/{guid}")
+    async def why_spawn(realm: str, guid: int, _: str = Depends(require_admin)):
+        res = await run(why.npc, realm_ok(realm), None, guid)
+        if "error" in res:
+            raise HTTPException(404, res["error"])
+        return {**env(realm), **res}
+
+    # ---------------- DEV snapshots ----------------
+    @app.get("/api/{realm}/snapshots")
+    async def snapshots(realm: str, _: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        return {**env(realm), "database": await run(dev.target_db), "snapshots": await run(dev.snapshots)}
+
+    @app.post("/api/{realm}/snapshots")
+    async def snapshot_save(realm: str, request: Request, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        b = await body(request)
+        return {**env(realm), **await run(dev.save, actor, str(b.get("name", "")), str(b.get("note", "")))}
+
+    @app.post("/api/{realm}/snapshots/{name}/restore")
+    async def snapshot_restore(realm: str, name: str, request: Request, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        b = await body(request)
+        return {**env(realm), **await run(dev.restore, actor, name, bool(b.get("confirm")))}
+
+    @app.delete("/api/{realm}/snapshots/{name}")
+    async def snapshot_delete(realm: str, name: str, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        return {**env(realm), **await run(dev.delete, actor, name)}
+
+    # ---------------- test characters ----------------
+    @app.get("/api/{realm}/gearset")
+    async def gearset(realm: str, class_id: int, race: int, level: int = 90, ilvl: int = 463, spec: int | None = None,
+                      _: str = Depends(require_admin)):
+        return {**env(realm), **await run(dev.gear_set, realm_ok(realm), class_id, race, spec, level, ilvl)}
+
+    @app.post("/api/{realm}/testchar")
+    async def testchar(realm: str, request: Request, actor: str = Depends(require_admin)):
+        b = await body(request)
+        if not b.get("name"):
+            raise HTTPException(400, "body: {\"name\", \"level\", \"ilvl\", \"spec\", \"gold\"}")
+
+        def num(k, lo, hi):
+            v = b.get(k)
+            if v in (None, ""):
+                return None
+            try:
+                v = int(v)
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"{k} must be a number")
+            if not lo <= v <= hi:
+                raise HTTPException(400, f"{k} must be {lo}-{hi}")
+            return v
+        return {**env(realm), **await run(dev.testchar, actor, realm, str(b["name"]), num("level", 1, 90),
+                                          num("ilvl", 1, 600), num("spec", 1, 1000), num("gold", 0, 100000) or 0)}
+
+    # ---------------- time controls ----------------
+    @app.get("/api/{realm}/game-events")
+    async def game_events(realm: str, _: str = Depends(require_admin)):
+        return {**env(realm), **await run(dev.events, realm_ok(realm))}
+
+    @app.post("/api/{realm}/game-events/{event_id}/{action}")
+    async def game_event(realm: str, event_id: int, action: str, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        if action not in ("start", "stop"):
+            raise HTTPException(400, "start or stop")
+        return {**env(realm), **await asyncio.to_thread(cmds.run, actor, realm, f"event {action} {event_id}", False, "time")}
+
+    @app.post("/api/{realm}/revive/{name}")
+    async def revive(realm: str, name: str, actor: str = Depends(require_admin)):
+        await run(dev.dev_realm, realm)
+        return {**env(realm), **await asyncio.to_thread(cmds.run, actor, realm, f"revive {name}", False, "time")}

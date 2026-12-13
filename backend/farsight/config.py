@@ -7,6 +7,9 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# STABLE commands that may be enabled; each has its own argument check in commands.py.
+DEFAULT_STABLE_ALLOWLIST = ["announce", "notify", "server info", "kick", "unstuck", "server restart",
+                            "server restart cancel", "server shutdown cancel"]
 DEFAULT_CONFIG = os.environ.get("FARSIGHT_CONFIG", str(Path.home() / "farsight" / "config.toml"))
 
 
@@ -31,6 +34,7 @@ class RealmConfig:
     binary: str
     characters_db: str
     world_db: str
+    ra_port: int = 0  # worldserver remote console (RA) on 127.0.0.1; 0 = no commands on this realm
 
 
 @dataclass
@@ -52,6 +56,14 @@ class Config:
     web_dir: str = ""
     bot_prefixes: list[str] = field(default_factory=lambda: ["RNDBOT", "AHBOT"])
     ah_stats_minutes: int = 60
+    # Phase 5: commands (RA) and dev tools
+    ra_credentials_file: str = ""   # user=/password= lines of a GM account allowed on RA (Ra.MinLevel)
+    stable_allowlist: list[str] = field(default_factory=list)
+    command_timeout: float = 30
+    devtools_realm: str = "dev"     # the only realm snapshot/restore and test characters may touch
+    mysql_admin_defaults: str = ""  # mysql option file for snapshot dump/restore (write access needed)
+    snapshots_dir: str = ""
+    snapshot_keep_auto: int = 3
 
     @property
     def db_path(self) -> Path:
@@ -88,11 +100,14 @@ def load(path: str | None = None) -> Config:
             binary=r.get("binary", ""),
             characters_db=r.get("characters_db", ""),
             world_db=r.get("world_db", ""),
+            ra_port=int(r.get("ra_port", 0)),
         )
     ret = {"trails_days": 7, "events_days": 30, "logs_days": 14, "alerts_days": 365,
            "audit_days": 365, "ah_stats_days": 30, "disk_warn_percent": 85}
     ret.update(raw.get("retention", {}))
     auth = raw.get("auth", {})
+    cmd = raw.get("commands", {})
+    dev = raw.get("devtools", {})
     token = read_secret(srv.get("admin_token_file", ""))
     if len(token) < 32:
         raise ValueError("admin token missing or shorter than 32 characters")
@@ -114,4 +129,11 @@ def load(path: str | None = None) -> Config:
         web_dir=srv.get("web_dir", str(Path.home() / "farsight" / "web")),
         bot_prefixes=list(raw.get("accounts", {}).get("bot_prefixes", ["RNDBOT", "AHBOT"])),
         ah_stats_minutes=int(raw.get("armory", {}).get("ah_stats_minutes", 60)),
+        ra_credentials_file=str(Path(cmd.get("ra_credentials_file", "")).expanduser()) if cmd.get("ra_credentials_file") else "",
+        stable_allowlist=list(cmd.get("stable_allowlist", DEFAULT_STABLE_ALLOWLIST)),
+        command_timeout=float(cmd.get("timeout_seconds", 30)),
+        devtools_realm=dev.get("realm", "dev"),
+        mysql_admin_defaults=str(Path(dev.get("mysql_defaults_file", "")).expanduser()) if dev.get("mysql_defaults_file") else "",
+        snapshots_dir=str(Path(dev.get("snapshots_dir", str(Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser() / "snapshots"))).expanduser()),
+        snapshot_keep_auto=int(dev.get("keep_auto_snapshots", 3)),
     )

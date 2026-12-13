@@ -202,6 +202,20 @@ class Store:
         self.db.execute("INSERT INTO audit(t,actor,action,details) VALUES(?,?,?,?)",
                         (now_ms(), actor, action, json.dumps(details or {})))
 
+    def audit_log(self, actions: list[str] | None = None, since_t: int = 0, limit: int = 100,
+                  realm: str | None = None) -> list[dict]:
+        sql, args = "SELECT id, t, actor, action, details FROM audit WHERE t >= ?", [since_t]
+        if actions:
+            sql += f" AND action IN ({','.join('?' * len(actions))})"
+            args += actions
+        if realm:
+            sql += " AND json_extract(details, '$.realm') = ?"
+            args.append(realm)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(max(1, min(limit, 1000)))
+        return [{"id": r["id"], "t": r["t"], "actor": r["actor"], "action": r["action"],
+                 "details": json.loads(r["details"] or "{}")} for r in self.db.execute(sql, args)]
+
     # --- Auction House history ---
     def add_ah_stats(self, realm: str, rows: list[tuple]) -> None:
         t = now_ms()

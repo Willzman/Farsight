@@ -47,11 +47,17 @@ def q(s: str) -> str:
     return urllib.parse.quote(s, safe="")
 
 
-def call(path: str, params: dict | None = None, method: str = "GET", timeout: float = 30, raw: bool = False):
+def call(path: str, params: dict | None = None, method: str = "GET", timeout: float = 30, raw: bool = False,
+         body: dict | None = None):
     base = os.environ.get("FARSIGHT_URL", "http://127.0.0.1").rstrip("/")
     qs = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
     url = base + path + ("?" + qs if qs else "")
-    req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {token()}"})
+    headers = {"Authorization": f"Bearer {token()}"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = r.read()
@@ -199,6 +205,48 @@ def main(argv=None) -> None:
     p = sub.add_parser("talents", help="talent calculator data: classes, or one class's specs/talents/glyphs")
     p.add_argument("class_id", nargs="?", type=int)
 
+    # ---- Phase 5 (admin): commands, why, dev tools ----
+    p = sub.add_parser("cmd", help="run a GM/playerbot command: any on DEV, allowlist on STABLE")
+    p.add_argument("--realm", required=True, help="dev or stable (required, no default)")
+    p.add_argument("command", nargs="+", help='e.g. ".server info" (quote it)')
+    p.add_argument("--confirm", action="store_true", help="for commands that need it (STABLE restart)")
+    p = sub.add_parser("cmd-allowed", help="commands allowed on a realm")
+    p.add_argument("realm")
+    p = sub.add_parser("cmd-log", help="command audit log")
+    p.add_argument("--realm")
+    p.add_argument("--limit", type=int, default=50)
+    p = sub.add_parser("why", help="why can't a character take a quest; what drives an NPC")
+    p.add_argument("what", choices=["quest", "npc", "spawn"])
+    p.add_argument("id", type=int, help="quest id, creature entry, or creature spawn guid")
+    p.add_argument("--realm", required=True)
+    p.add_argument("--char", help="with quest: check this character")
+    p = sub.add_parser("dev", help="DEV tools: dev snapshot list|save|restore|delete")
+    p.add_argument("tool", choices=["snapshot"])
+    p.add_argument("action", choices=["list", "save", "restore", "delete"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("--note", default="")
+    p.add_argument("--confirm", action="store_true", help="restore: really replace the DEV characters DB")
+    p = sub.add_parser("testchar", help="prepare a DEV character: level, gear set by mail, gold")
+    p.add_argument("name")
+    p.add_argument("--level", type=int)
+    p.add_argument("--gear", type=int, help="item level of the gear set to mail")
+    p.add_argument("--spec", type=int, help="spec id for the gear's stat weights (default: active spec)")
+    p.add_argument("--gold", type=int, default=0)
+    p = sub.add_parser("gearset", help="preview the gear set testchar would send")
+    p.add_argument("--realm", default="dev")
+    p.add_argument("--class", dest="class_id", type=int, required=True)
+    p.add_argument("--race", type=int, required=True)
+    p.add_argument("--spec", type=int)
+    p.add_argument("--level", type=int, default=90)
+    p.add_argument("--ilvl", type=int, default=463)
+    p = sub.add_parser("game-events", help="game events (holidays) and which are active")
+    p.add_argument("realm")
+    p = sub.add_parser("game-event", help="start or stop a game event on DEV")
+    p.add_argument("action", choices=["start", "stop"])
+    p.add_argument("id", type=int)
+    p = sub.add_parser("revive", help="revive a DEV character")
+    p.add_argument("name")
+
     p = sub.add_parser("alerts", help="open alerts (--all for history)")
     p.add_argument("--all", action="store_true")
     p.add_argument("--ack", type=int, metavar="ID", help="acknowledge an alert")
@@ -276,6 +324,42 @@ def main(argv=None) -> None:
         out = call("/api/pawn")
     elif a.cmd == "talents":
         out = call(f"/api/talents/{a.class_id}" if a.class_id else "/api/talents")
+    elif a.cmd == "cmd":
+        out = call(f"/api/{a.realm}/command", method="POST", timeout=90,
+                   body={"command": " ".join(a.command), "confirm": a.confirm})
+        code = 0 if out.get("ok") or out.get("needs_confirm") else 2
+    elif a.cmd == "cmd-allowed":
+        out = call(f"/api/{a.realm}/commands/allowed")
+    elif a.cmd == "cmd-log":
+        out = call("/api/commands/log", {"realm": a.realm, "limit": a.limit})
+    elif a.cmd == "why":
+        path = {"quest": "quest", "npc": "npc", "spawn": "spawn"}[a.what]
+        out = call(f"/api/{a.realm}/why/{path}/{a.id}", {"char": a.char})
+    elif a.cmd == "dev":
+        base = "/api/dev/snapshots"
+        if a.action == "list":
+            out = call(base)
+        elif not a.name:
+            die("needs a snapshot name")
+        elif a.action == "save":
+            out = call(base, method="POST", body={"name": a.name, "note": a.note}, timeout=600)
+        elif a.action == "restore":
+            out = call(f"{base}/{q(a.name)}/restore", method="POST", body={"confirm": a.confirm}, timeout=1800)
+        else:
+            out = call(f"{base}/{q(a.name)}", method="DELETE")
+    elif a.cmd == "testchar":
+        out = call("/api/dev/testchar", method="POST", timeout=120,
+                   body={"name": a.name, "level": a.level, "ilvl": a.gear, "spec": a.spec, "gold": a.gold})
+        code = 0 if out.get("ok") else 2
+    elif a.cmd == "gearset":
+        out = call(f"/api/{a.realm}/gearset", {"class_id": a.class_id, "race": a.race, "spec": a.spec,
+                                               "level": a.level, "ilvl": a.ilvl}, timeout=120)
+    elif a.cmd == "game-events":
+        out = call(f"/api/{a.realm}/game-events")
+    elif a.cmd == "game-event":
+        out = call(f"/api/dev/game-events/{a.id}/{a.action}", method="POST")
+    elif a.cmd == "revive":
+        out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
     elif a.cmd == "alerts":
         out = call(f"/api/alerts/{a.ack}/ack", method="POST") if a.ack else call("/api/alerts", {"all": int(a.all)})
     print(json.dumps(out, indent=2 if a.pretty else None, separators=None if a.pretty else (",", ":"),

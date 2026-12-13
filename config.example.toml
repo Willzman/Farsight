@@ -38,6 +38,8 @@ unit = "skyfire-world-dev"
 log_dir = "/home/william/skyfire/dev/logs"
 binary = "/home/william/skyfire/dev/bin/worldserver"
 characters_db = "characters_dev"
+# worldserver remote console (Ra.Port), 127.0.0.1 only; 0 or missing = no commands on this realm
+ra_port = 3444
 world_db = "world_dev"
 
 [realms.stable]
@@ -50,6 +52,7 @@ unit = "skyfire-world-stable"
 log_dir = "/home/william/skyfire/stable/logs"
 binary = "/home/william/skyfire/stable/bin/worldserver"
 characters_db = "characters_stable"
+ra_port = 3443
 world_db = "world_stable"
 
 [accounts]
@@ -60,6 +63,23 @@ bot_prefixes = ["RNDBOT", "AHBOT"]
 # How often the Auction House price history takes a sample, per realm. A row is stored only for
 # items whose count / cheapest / median price changed since the last sample.
 ah_stats_minutes = 60
+
+[commands]
+# GM account for the remote console: a file with user= and password= lines (chmod 600, outside git).
+# Its GM level must reach Ra.MinLevel in worldserver.conf.
+ra_credentials_file = "/home/william/farsight-secrets/ra.cnf"
+timeout_seconds = 30
+# STABLE runs only these (each has its own argument check in commands.py; unknown names are ignored).
+stable_allowlist = ["announce", "notify", "server info", "kick", "unstuck", "server restart",
+                    "server restart cancel", "server shutdown cancel"]
+
+[devtools]
+# The only realm whose characters DB may be snapshotted/restored and whose characters testchar prepares.
+realm = "dev"
+# mysql option file with a user that can dump and restore that DB (the SELECT-only user can't).
+mysql_defaults_file = "/home/william/.my.cnf"
+snapshots_dir = "/home/william/farsight/var/snapshots"
+keep_auto_snapshots = 3
 
 [auth]
 unit = "skyfire-auth"

@@ -462,4 +462,6 @@ def create_app(ctx) -> FastAPI:
 
     from .api_armory import register
     register(app, ctx, require_user, require_admin)
+    from .api_dev import register as register_dev
+    register_dev(app, ctx, require_admin)
     return app
