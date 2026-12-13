@@ -19,8 +19,10 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 - **STABLE realm = view-only.** Commands, bots and tests run on the DEV realm only. The command layer
   must enforce this itself, not rely on the caller.
 - The server module and viewer are **read-only**: no writes to game databases.
-- Server endpoint: **LAN-only bind + token auth.** No secrets in git; use config files that are
-  gitignored, with `*.example` templates committed.
+- Network: `mod-farsight` binds to **localhost only**. The Farsight backend/web UI binds to localhost
+  and/or the **ZeroTier interface only**, never all interfaces or the public internet. Access is over
+  the private ZeroTier network at `http://farsight.home.arpa` (names via ZeroNSd). Token auth always.
+- No secrets in git; use config files that are gitignored, with `*.example` templates committed.
 - **Never commit Blizzard client files or anything extracted from them** (MPQ, DBC/DB2, BLP, map tiles,
   models). Extraction is a local step documented in the README.
 - Keep core SkyFire edits minimal; prefer module code and add ScriptMgr hooks only when needed.

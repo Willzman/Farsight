@@ -25,7 +25,7 @@ It's designed **JSON-first**: everything visible in the web UI is also available
 ```
  ┌──────────────────────────── server (Linux) ────────────────────────────┐
  │  worldserver  ──  mod-farsight  (snapshot + event feed, read-only)     │
- │       │                 │  HTTP / WebSocket, LAN-only, token auth      │
+ │       │                 │  HTTP / WebSocket, localhost, token auth     │
  │   SOAP / RA             │                                              │
  └───────┼─────────────────┼──────────────────────────────────────────────┘
          │                 │
@@ -57,7 +57,7 @@ farsight cmd ".tele Halfhill"            # GM command (dev realm only)
 
 - The **stable realm is view-only.** All commands and tests run on the **dev realm** only.
 - The viewer and server module are **read-only**; they never write to the game databases.
-- The server endpoint binds to the **LAN only** and requires a **token**.
+- `mod-farsight` binds to **localhost only**. The Farsight web UI/API is reachable only over a **private ZeroTier network**, at `http://farsight.home.arpa`, and requires a **token**. Nothing is exposed to the public internet.
 - **No client game files or extracted data are committed** to this repo. You extract them yourself from your own client.
 
 ## Requirements (planned)
@@ -65,6 +65,14 @@ farsight cmd ".tele Halfhill"            # GM command (dev realm only)
 - A SkyFire_548-based server (5.4.8) with `mod-farsight` built in
 - Python 3.11+ for the backend and CLI
 - A 5.4.8 client (build 18414) to extract map tiles and DBC/DB2 data from
+
+## Access
+
+Farsight runs on the server PC and is reached over ZeroTier:
+
+- The server PC, your PC and phone are members of a private ZeroTier network (only your own devices).
+- **ZeroNSd** (ZeroTier's DNS server) runs on the server PC and gives members names under `home.arpa`, so Farsight is at `http://farsight.home.arpa`.
+- Plain HTTP is fine to start: ZeroTier already encrypts the traffic. HTTPS can be added later with a reverse proxy.
 
 ## Setup
 

@@ -8,7 +8,13 @@
     `feature/...` = new work merged into `stable` via PR.
   - The fork has a `modules/` folder for self-contained modules. Keep core edits minimal;
     add ScriptMgr hooks only when a module needs them.
-- **Host:** Lenovo ThinkCentre M720q, Ubuntu Server 24.04, on the LAN.
+- **Host:** Lenovo ThinkCentre M720q, Ubuntu Server 24.04, on the LAN. All Farsight server-side parts
+  (module, backend, web UI, test runner, headless clients) run here, 24/7.
+- **Network access:** the user's devices share a private **ZeroTier** network. **ZeroNSd** runs on the
+  M720q to give members DNS names under `home.arpa`; Farsight is reached at `http://farsight.home.arpa`.
+  Plain HTTP to start (ZeroTier encrypts traffic); HTTPS via a reverse proxy is optional later.
+- **Windows PC:** holds the 5.4.8 client. Used for one-time client-data extraction (copy results to the
+  M720q), the real client + addon/launcher reporting, development, and viewing Farsight in a browser.
 - **Realms:** a **DEV** realm and a **STABLE** realm. At most ~4 real players.
 - **Bots:** the dev realm runs playerbots (ported from ProjectSkyFire-Modules/mod-playerbots and
   LoA-Pandaria-Playerbots).
@@ -41,14 +47,16 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
   map update threads. **Check how SkyFire's MapUpdater threading works first.**
 - Event feed: deaths, kills, quest accept/complete/fail, dungeon enter/leave, boss encounter state,
   loot, errors.
-- Served over a small HTTP + WebSocket endpoint. **LAN-only bind, token auth, read-only.**
+- Served over a small HTTP + WebSocket endpoint. **Localhost-only bind, token auth, read-only.**
+  Only the Farsight backend on the same machine talks to it.
 - Config in `modules/mod-farsight.conf`: enable flag, bind address, port, token, snapshot rate,
   creature radius.
 
 ### This repo
 
 - **Backend** (Python + FastAPI unless there's a strong reason otherwise): consumes the module feed,
-  stores short position history (trails) and event history, and exposes the API.
+  stores short position history (trails) and event history, and exposes the API. Binds to localhost
+  and/or the ZeroTier interface only (configurable), never 0.0.0.0. Runs as a systemd service.
 - **Command layer:** wraps SkyFire SOAP/remote console + playerbot commands. **Must refuse to run
   anything against the STABLE realm.**
 - **Web UI:** 2D zone maps using minimap/worldmap tiles extracted from the client; entity dots, click
@@ -66,6 +74,15 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
   - `farsight events --since 5m`
   - `farsight cmd "<gm command>"`
   - `farsight density <zone>`
+
+## Networking setup (part of Phase 2)
+
+- Install and configure **ZeroNSd** on the M720q (needs a ZeroTier Central API token, kept out of git)
+  so `farsight.home.arpa` resolves for every network member. Document the steps in the README.
+- Make sure the M720q's ZeroTier member name gives the hostname `farsight` (or add the record
+  ZeroNSd needs).
+- Verify from the Windows PC: `http://farsight.home.arpa` loads, and the port is NOT reachable from
+  the LAN IP or anything outside ZeroTier.
 
 ## Phases
 
