@@ -58,8 +58,9 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
 - **Backend** (Python + FastAPI unless there's a strong reason otherwise): consumes the module feed,
   stores short position history (trails) and event history, and exposes the API. Binds to localhost
   and/or the ZeroTier interface only (configurable), never 0.0.0.0. Runs as a systemd service.
-- **Command layer:** wraps SkyFire SOAP/remote console + playerbot commands. **Must refuse to run
-  anything against the STABLE realm.**
+- **Command layer:** wraps SkyFire SOAP/remote console + playerbot commands. Admin only. Everything
+  is allowed on DEV; on STABLE only a small **allowlist** of safe commands runs (see Command API),
+  and everything else is refused by the command layer itself.
 - **Web UI:** 2D zone maps using minimap/worldmap tiles extracted from the client; entity dots, click
   for details, trails, density heatmap, event log.
 - **Client-data tools:** extract DBC/DB2 + map tiles from the client (reuse SkyFire's extractors where
@@ -173,6 +174,34 @@ the STABLE realm only (see Access & roles).
 **Tester bots never use the Auction House.** Make sure playerbots' AH buying/selling is disabled in
 the dev realm's playerbots config, and Farsight's test runner never places bids, buyouts or listings.
 
+## Command API & GM console (admin only)
+
+**DEV realm:** any GM command and any playerbot command.
+
+**STABLE realm: allowlist only.** Anything not on this list is refused by the backend:
+- Server announcements / notifications to all players (e.g. `.announce`, `.notify`).
+- Server info: uptime, online count, version (e.g. `.server info`).
+- Kick a character (`.kick`).
+- Unstick a character (send to its hearthstone/graveyard). Check what SkyFire offers (e.g. `.unstuck`
+  or `.tele` to the hearth location) and allow only that form.
+- Scheduled restart with an in-game warning, plus cancelling it (e.g. `.server restart <seconds>`,
+  `.server shutdown cancel`). Minimum delay (e.g. 5 minutes), and always a confirmation step.
+- Match on the command name **and** validate the arguments; reject chained/multiple commands.
+- Item/gold/level/spawn/delete/ban/account/DB-reload commands etc. are never allowed on STABLE.
+- Keep the allowlist in config, but changes to it require an admin and are logged.
+
+**Everywhere:**
+- Every command is logged: who (admin or agent token), realm, command, output, time.
+- CLI: `farsight cmd --realm dev ".tele Halfhill"`, `farsight cmd --realm stable ".announce ..."`.
+  `--realm` is required, with no default.
+
+**GM console page (web, admin only)**
+- Realm selector (DEV / STABLE); a command box that shows the commands allowed for the selected realm,
+  with autocomplete; output shown below; recent history from the audit log.
+- Shortcuts for common actions (announce, kick, unstuck, scheduled restart, bot orders).
+- A confirmation step for every STABLE command, with the STABLE realm clearly highlighted.
+- Works on a phone.
+
 ## Remote features (STABLE realm, real players only)
 
 The one exception to "STABLE is view-only": real players can do a few things from the website, like
@@ -238,7 +267,8 @@ Do them in order; each must be useful on its own.
 3. **Web UI:** 2D zone map with extracted map tiles.
 4. **Login + roles**, then **Armory + Auction House** (view-only; players see STABLE only), incl. guild news, progression, collections,
    tooltips, talent calculator, calendar view and realm status: see the section above.
-5. **Command API** (DEV realm only), including playerbot commands.
+5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
+   including playerbot commands.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
 7. **Headless client**, then **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting.

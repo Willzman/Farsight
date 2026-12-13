@@ -15,7 +15,7 @@ Farsight lets you — and, more importantly, an AI agent — **see** the game wo
 | **Live world viewer** | Every player and bot on a 2D zone map, updating about once a second: position, HP, target, quest state, bot AI state. Click for details, see movement trails, spawn-density heatmaps, and a live event log. |
 | **Armory + Auction House** | Character profiles like the official Armory (gear, talents, professions, reputations, guild), achievements, activity feeds, raid progression, collections (mounts, pets, battle pets, titles), in-game-style tooltips, a talent calculator, guild pages and news, the in-game calendar, realm status, and a searchable Auction House for each faction. View-only; players see the stable realm, admins see both. A 3D character viewer comes last. |
 | **Remote features** | Like the old Armory app: real players sign in with their game account to use the Auction House (buy, and later sell and collect), chat with their guild, RSVP to calendar events, and get outbid/sold notifications. Stable realm only; not available to GM or bot accounts. |
-| **Command API** | Run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API or CLI. **Dev realm only.** |
+| **Command API + GM console** | Admins run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API, CLI, or a GM console page on the website. Anything goes on dev; on stable only a short list of safe commands (announce, server info, kick, unstuck, scheduled restart). Every command is logged. |
 | **Client-data checks** | Compares the server's world database against the real 5.4.8 client data to find broken references: missing display IDs, spells, items, area triggers, quest POIs, plus stacked or duplicate spawns and overcrowded areas. |
 | **Headless client** | A graphics-free client that logs in over the real 5.4.8 protocol, plays a character, and checks every packet the server sends against client data, catching bugs a real client would trip on. |
 | **Test runner** | Scripted scenarios ("take this character through the Jade Forest quest chain") and overnight sweeps that write reports. |
@@ -54,7 +54,7 @@ farsight events --since 5m               # deaths, kills, quests, dungeons, erro
 farsight density "Valley of the Four Winds"   # spawn density + stacked spawns
 farsight char Thrall                     # armory profile: gear, talents, achievements
 farsight ah search "Ghost Iron Ore"      # current auctions
-farsight cmd ".tele Halfhill"            # GM command (dev realm only)
+farsight cmd --realm dev ".tele Halfhill"            # GM command (dev realm only)
 ```
 
 ## Safety rules
@@ -97,7 +97,7 @@ _Coming once Phase 1 and 2 are in._
 2. Backend + CLI: trails and event history
 3. Web UI: 2D zone maps
 4. Armory + Auction House browser, guild news, progression, collections, calendar, realm status
-5. Command API (dev realm only), including playerbot commands
+5. Command API + GM console page (everything on dev, safe allowlist on stable), including playerbot commands
 6. Client-data extraction + cross-checks + spawn reports
 7. Headless client, then remote features (stable, real players only): AH, notifications, guild chat, calendar RSVP
 8. Test runner + reports; in-game addon and launcher reporting
