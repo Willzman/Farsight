@@ -30,10 +30,6 @@ class ClientError(Exception):
 NAME_RX = re.compile(r"[A-Za-z]{2,12}")
 
 
-def eq_items(rows) -> set:
-    return {r["item"] for r in rows}
-
-
 class HeadlessClients:
     MAX_SESSIONS = 3               # admin sessions
     MAX_PLAYER_SESSIONS = 10
@@ -735,71 +731,57 @@ class HeadlessClients:
             steps.append(await self.gm(realm, actor, f"levelup {level - w.character.level}", 0, None, wait=1.0))
         if gold:
             steps.append(await self.gm(realm, actor, f"modify money {int(gold) * 10000}", 0, None, wait=0.6))
-        equipped = None
+        equipped, used = None, set()
         for i in range(0, len(items), 6):   # in batches: a new character's backpack has 16 slots
             for it in items[i:i + 6]:
                 steps.append(await self.gm(realm, actor, f"additem {it}", 0, None, wait=0.6))
             await self.gm(realm, actor, "save", 0, None, wait=1.5)
-            equipped = await self.equip_bags(realm, actor, items)
+            equipped = await self.equip_bags(realm, actor, items[i:i + 6], used)
         if equipped is None:
-            await self.gm(realm, actor, "save", 0, None, wait=1.5)
-            equipped = await self.equip_bags(realm, actor)
+            equipped = await self.equip_bags(realm, actor, [])
         equipped["gear_items"] = len(items)
         equipped["missing"] = [it for it in items if it not in equipped["equipped_slots"].values()]
         return {"created": bool(created), "character": w.character.name, "session": sid, "equipped": equipped,
                 "gm_output": [o for st in steps for o in st["output"]][-20:]}
 
-    async def equip_bags(self, realm: str, actor: str, weapons: list[int] | None = None) -> dict:
-        """Equip every wearable item in the GM session character's backpack (as last saved), then save."""
+    async def equip_bags(self, realm: str, actor: str, items: list[int], used: set[int] | None = None) -> dict:
+        """Put the given items from the GM session character's backpack (as last saved) into their equipment
+        slots, one explicit swap each (autoequip picks the first ring/trinket slot every time and will not
+        replace a two-handed weapon with a one-hander), then save."""
         sid, s = await self._gm_session(realm, actor)
         w = s["world"]
         guid = w.character.guid & 0xFFFFFFFF
-        rows = await asyncio.to_thread(lambda: self.names.query(
-            self.cfg.realms[realm].characters_db,
-            "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
-            "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot BETWEEN 23 AND 38 ORDER BY ci.slot", (guid,)))
+        db = self.cfg.realms[realm].characters_db
+        inv_sql = ("SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+                   "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot {} ORDER BY ci.slot")
         n0 = len(w.events)
-        # two passes: a one-hander can only go to the off hand once a two-hander in the main hand is swapped out
-        for _ in range(2):
-            for r in rows:
-                actions.autoequip(w, 255, r["slot"])
-                await asyncio.sleep(0.15)
-            await self.gm(realm, actor, "save", 0, None, wait=1.5)
-            rows = await asyncio.to_thread(lambda: self.names.query(
-                self.cfg.realms[realm].characters_db,
-                "SELECT ci.slot FROM character_inventory ci WHERE ci.guid = %s AND ci.bag = 0 "
-                "AND ci.slot BETWEEN 23 AND 38 ORDER BY ci.slot", (guid,)))
-        eq = await asyncio.to_thread(lambda: self.names.query(
-            self.cfg.realms[realm].characters_db,
-            "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
-            "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19 ORDER BY ci.slot", (guid,)))
-        if weapons:
-            # autoequip does not swap a one-hander for a two-handed starter weapon: put weapons in their slots
-            ws = await asyncio.to_thread(lambda: self.names.query(
-                self.cfg.realms[realm].characters_db,
-                "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
-                "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot BETWEEN 23 AND 38", (guid,)))
-            itypes = {r["entry"]: r["InventoryType"] for r in await asyncio.to_thread(lambda: self.names.query(
-                self.cfg.realms[realm].world_db, "SELECT entry, InventoryType FROM item_template WHERE entry IN ("
-                + ",".join(["%s"] * len(weapons)) + ")", tuple(weapons)))}
-            used = set()
-            for r in sorted((r for r in ws if r["item"] in weapons and r["item"] not in eq_items(eq)),
-                            key=lambda r: weapons.index(r["item"])):
-                t = itypes.get(r["item"])
-                to = 15 if t in (17, 21, 15, 26) or (t == 13 and 15 not in used) else 16 if t in (13, 22, 14, 23) else None
+        if items:
+            bag = await asyncio.to_thread(self.names.query, db, inv_sql.format("BETWEEN 23 AND 38"), (guid,))
+            itypes = {r["entry"]: r["InventoryType"] for r in await asyncio.to_thread(
+                self.names.query, self.cfg.realms[realm].world_db,
+                "SELECT entry, InventoryType FROM item_template WHERE entry IN (" + ",".join(["%s"] * len(items)) + ")",
+                tuple(items))}
+            fixed = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 20: 4, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9, 16: 14, 19: 18,
+                     17: 15, 21: 15, 15: 15, 26: 15, 22: 16, 14: 16, 23: 16}
+            pairs = {11: [10, 11], 12: [12, 13], 13: [15, 16]}
+            used = set() if used is None else used
+            pos = {}
+            for r in bag:
+                pos.setdefault(r["item"], r["slot"])
+            for it in items:
+                if it not in pos:
+                    continue
+                t = itypes.get(it)
+                to = fixed.get(t) if t in fixed else next((x for x in pairs.get(t, []) if x not in used), None)
                 if to is None or to in used:
                     continue
                 used.add(to)
-                actions.swap_inv(w, r["slot"], to)
+                actions.swap_inv(w, pos[it], to)
                 await asyncio.sleep(0.3)
-            await self.gm(realm, actor, "save", 0, None, wait=1.5)
-            eq = await asyncio.to_thread(lambda: self.names.query(
-                self.cfg.realms[realm].characters_db,
-                "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
-                "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19 ORDER BY ci.slot", (guid,)))
+        await self.gm(realm, actor, "save", 0, None, wait=1.5)
+        eq = await asyncio.to_thread(self.names.query, db, inv_sql.format("< 19"), (guid,))
         errs = sorted({str(e.data["result"]) for e in w.events[n0:] if e.kind == "equip_error"})
-        return {"character": w.character.name, "left_in_bags": len(rows), "errors": errs,
-                "equipped_slots": {r["slot"]: r["item"] for r in eq}}
+        return {"character": w.character.name, "errors": errs, "equipped_slots": {r["slot"]: r["item"] for r in eq}}
 
     # ------------------------------------------------------------------ guild chat, calendar (7c)
     async def guild_chat(self, sid: int, actor: str, text: str, officer: bool = False) -> dict:
