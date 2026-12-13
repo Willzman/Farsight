@@ -124,11 +124,16 @@ class Lookups:
         d = self._dbc("SpellMisc")
         if d:
             misc_icon = {r[0]: r[23] for r in d.rows()}
+        d = self._dbc("SpellClassOptions")
+        family_of_opt = {r[0]: r[6] for r in d.rows()} if d else {}
         self.spells: dict[int, tuple[str, str, int]] = {}
+        self.spell_family: dict[int, int] = {}
         d = self._dbc("Spell")
         if d:
             for r in d.rows():
                 self.spells[r[0]] = (d.string(r[1]), d.string(r[3]), misc_icon.get(r[24], 0))
+                if r[14] and family_of_opt.get(r[14]):
+                    self.spell_family[r[0]] = family_of_opt[r[14]]
         # spell effects: mounts and glyph spells
         self.mount_spells: set[int] = set()
         self.glyph_spell: dict[int, int] = {}  # glyph property id -> teaching spell
@@ -291,6 +296,14 @@ class Lookups:
     def class_specs(self, cls: int) -> list[dict]:
         return sorted((s for s in self.specs.values() if s["class"] == cls and not s["pet"]),
                       key=lambda s: s["order"])
+
+    FAMILY_CLASS = {3: 8, 4: 1, 5: 9, 6: 5, 7: 11, 8: 4, 9: 3, 10: 2, 11: 7, 15: 6, 53: 10}
+
+    def glyph_class(self, gid: int) -> int | None:
+        """Class of a glyph from its spell's class family (client data), not the item's subclass:
+        the world DB has at least one glyph item in the wrong class (Glyph of Black Ice)."""
+        g = self.glyphs.get(gid)
+        return self.FAMILY_CLASS.get(self.spell_family.get(g["spell"], 0)) if g else None
 
     def glyph(self, gid: int) -> dict | None:
         g = self.glyphs.get(gid)

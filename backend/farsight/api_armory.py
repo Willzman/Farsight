@@ -199,7 +199,7 @@ def register(app, ctx, require_user, require_admin) -> None:
                 g = next((spell_to_glyph[s] for s in (r["spellid_2"], r["spellid_1"], r["spellid_3"])
                           if s in spell_to_glyph), None)
                 if g:
-                    by_class.setdefault(r["subclass"], set()).add(g)
+                    by_class.setdefault(lk.glyph_class(g) or r["subclass"], set()).add(g)
             glyph_cache["by_class"] = by_class
             glyph_cache["t"] = time.time()
         glyphs = [lk.glyph(g) for g in sorted(glyph_cache["by_class"].get(class_id, ()))]
