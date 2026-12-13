@@ -15,6 +15,7 @@ import configparser
 import json
 import logging
 import re
+import time
 from pathlib import Path
 
 import httpx
@@ -185,20 +186,15 @@ class Issues:
     def feedback(self, days: int = 30, limit: int = 50) -> dict:
         db = self.cfg.auth_db
         q = self.names.query
-        cutoff = f"NOW() - INTERVAL {int(days)} DAY"
+        cutoff = int(time.time()) - int(days) * 86400   # the feedback tables keep Unix seconds
         reports = q(db, "SELECT id, realm_id, character_name, created_at, category, LEFT(description, 300) AS description, "
                         "map_id, zone_id, level, class, race, core_revision, status, github_issue FROM bug_reports "
-                        f"WHERE created_at >= {cutoff} ORDER BY id DESC LIMIT %s", (limit,))
+                        "WHERE created_at >= %s ORDER BY id DESC LIMIT %s", (cutoff, limit))
         crashes = q(db, "SELECT id, title, build, first_seen, last_seen, occurrences, accounts, github_issue "
                         "FROM feedback_crash_group ORDER BY last_seen DESC LIMIT %s", (limit,))
         lua = q(db, "SELECT id, kind, LEFT(message, 300) AS message, file, line, build, first_seen, last_seen, "
                     "occurrences, accounts, github_issue FROM feedback_lua_error_group "
-                    f"WHERE last_seen >= {cutoff} ORDER BY occurrences DESC LIMIT %s", (limit,))
-        for rows in (reports, crashes, lua):
-            for r in rows:
-                for k, v in list(r.items()):
-                    if hasattr(v, "isoformat"):
-                        r[k] = v.isoformat(sep=" ")
+                    "WHERE last_seen >= %s ORDER BY occurrences DESC LIMIT %s", (cutoff, limit))
         realm_keys = {r.id: k for k, r in self.cfg.realms.items()}
         for r in reports:
             r["realm"] = realm_keys.get(r.pop("realm_id"))

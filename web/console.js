@@ -377,7 +377,7 @@ async function testsPage(qs) {
   } else if (tab === "feedback") {
     const d = await api("/api/feedback?days=30");
     const tbl = (rows, cols) => `<div class="scroll"><table class="grid"><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map((r) =>
-      `<tr>${cols.map((c) => `<td class="small">${esc(r[c])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+      `<tr>${cols.map((c) => `<td class="small">${/_at$|_seen$/.test(c) && r[c] ? when(r[c] * 1000) : esc(r[c])}</td>`).join("")}</tr>`).join("")}</table></div>`;
     tv.innerHTML = `<div class="card"><h3>Bug reports (30 days)</h3>${tbl(d.bug_reports, ["id", "realm", "created_at", "character_name", "category", "description", "status", "github_issue"])}</div>
       <div class="card"><h3>Crash groups</h3>${tbl(d.crash_groups, ["id", "title", "build", "last_seen", "occurrences", "accounts", "github_issue"])}</div>
       <div class="card"><h3>Lua error groups (30 days)</h3>${tbl(d.lua_error_groups, ["id", "message", "file", "line", "last_seen", "occurrences", "accounts", "github_issue"])}</div>`;
