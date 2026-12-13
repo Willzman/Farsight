@@ -1,0 +1,114 @@
+{
+  "name": "class-druid",
+  "description": "Level 90 druid without a spec at the Stormwind training dummies (level 85 dummy): Moonfire and Wrath on the dummy, Healing Touch on itself. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "druid",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 8921
+    },
+    {
+      "kind": "spell",
+      "id": 5176
+    },
+    {
+      "kind": "spell",
+      "id": 5185
+    }
+  ],
+  "character": "Fsdruid",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false",
+        "power_above": 50
+      },
+      "timeout": 90
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        8921,
+        5176,
+        5185
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 8921,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 5176,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 0.5
+    },
+    {
+      "do": "cast",
+      "spell": 5176,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 0.5
+    },
+    {
+      "do": "cast",
+      "spell": 5185,
+      "self": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 2.0
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          8921,
+          5176,
+          5185
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}

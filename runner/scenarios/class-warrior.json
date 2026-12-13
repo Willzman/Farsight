@@ -1,0 +1,104 @@
+{
+  "name": "class-warrior",
+  "description": "Level 90 warrior without a spec at the Stormwind training dummies (level 85 dummy): Charge from 8 yd for rage, then Heroic Strike and Thunder Clap. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "warrior",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 100
+    },
+    {
+      "kind": "spell",
+      "id": 78
+    },
+    {
+      "kind": "spell",
+      "id": 6343
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 90
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        100,
+        78,
+        6343
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 100,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.0
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.6
+    },
+    {
+      "do": "cast",
+      "spell": 6343,
+      "target_spawn": 30886
+    },
+    {
+      "do": "sleep",
+      "seconds": 2.0
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          100,
+          78,
+          6343
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}
