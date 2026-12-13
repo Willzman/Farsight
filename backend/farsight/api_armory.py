@@ -213,7 +213,8 @@ def register(app, ctx, require_user, require_admin) -> None:
         gear, info = await pawn_setup(who, compare, spec, weights)
         items = await run(armory.items, realm, idl)
         return {**envelope(realm), "pawn": info,
-                "items": {str(i): pawn.compare(items.get(i) or {}, gear, info["weights"], info["class_id"]) for i in idl}}
+                "items": {str(i): pawn.compare(items.get(i) or {}, gear, info["weights"], info["class_id"])
+                          if armory.usable(items.get(i) or {}, info["class_id"]) else None for i in idl}}
 
     @app.get("/api/{realm}/ah/history/{item}")
     async def ah_history(realm: str, item: int, days: float = 14, who: Who = Depends(require_user)):

@@ -470,6 +470,19 @@ class Armory:
                 out[r["guid"]] = lk.faction_team.get(r["faction_A"], "neutral")
         return out
 
+    def usable(self, it: dict, class_id: int | None) -> bool:
+        """Can this class use the item: its allowed classes, and weapon/armor proficiency (client data)."""
+        if not class_id:
+            return True
+        ac = it.get("allowable_class") or -1
+        if ac not in (-1, 0) and ac & 0x7FF and not ac & (1 << (class_id - 1)):
+            return False
+        if it.get("class") in (2, 4):
+            if (it["class"], it.get("subclass")) in self.lk.ensure().proficiency.get(class_id, set()):
+                return True
+            return it["class"] == 4 and it.get("subclass") not in (1, 2, 3, 4, 6)  # cosmetic, relics...
+        return True
+
     def ah_search(self, realm: str, text: str = "", house: str | None = None, quality: int | None = None,
                   item_class: int | None = None, subclass: int | None = None, min_level: int | None = None,
                   max_level: int | None = None, item: int | None = None, sort: str = "unit",
@@ -486,27 +499,16 @@ class Armory:
                and (min_level is None or (a["required_level"] or 0) >= min_level)
                and (max_level is None or (a["required_level"] or 0) <= max_level)]
         if usable_class:
-            prof = lk.proficiency.get(usable_class, set())
-            bit = 1 << (usable_class - 1)
             items = self.items(realm, {a["item"] for a in res})
-
-            def usable(a):
-                it = items.get(a["item"]) or {}
-                ac = it.get("allowable_class") or -1
-                if ac not in (-1, 0) and ac & 0x7FF and not ac & bit:
-                    return False
-                if usable_level is not None and (a["required_level"] or 0) > usable_level:
-                    return False
-                if a["class"] in (2, 4) and (a["class"], a["subclass"]) not in prof:
-                    return a["class"] == 4 and a["subclass"] not in (1, 2, 3, 4, 6)  # cosmetic, relics...
-                return True
-            res = [a for a in res if usable(a)]
+            res = [a for a in res if self.usable(items.get(a["item"]) or {}, usable_class)
+                   and (usable_level is None or (a["required_level"] or 0) <= usable_level)]
         if pawn_ctx:  # (gear by slot, weights): score every result against what's equipped
             gear, w, cls = pawn_ctx
             items = self.items(realm, {a["item"] for a in res})
             scored = []
             for a in res:
-                p = pawn.compare(items.get(a["item"]) or {}, gear, w, cls)
+                it = items.get(a["item"]) or {}
+                p = pawn.compare(it, gear, w, cls) if self.usable(it, cls) else None
                 if upgrades_only and not (p and p["diff"] > 0):
                     continue
                 scored.append({**a, "pawn": p})
