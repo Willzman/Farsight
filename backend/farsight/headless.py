@@ -113,9 +113,9 @@ class HeadlessClients:
                 "idle_s": round(time.time() - s["used"])}
 
     async def open(self, realm: str, actor: str) -> dict:
+        r = self._realm(realm)
         if WorldSession is None:
             raise ClientError("farsight_client is not installed (deploy/update.sh installs client/)")
-        r = self._realm(realm)
         async with self._lock:
             if len(self.sessions) >= self.MAX_SESSIONS:
                 raise ClientError(f"at most {self.MAX_SESSIONS} client sessions; close one first")
