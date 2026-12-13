@@ -306,6 +306,19 @@ class WorldSession:
             cf = parse_cast_failed(data)
             self._seen("spell", name, cf["spell"])
             self._event("cast_failed", **cf)
+        elif name == "SMSG_SPELL_GO" and self.character:
+            from .actions import parse_spell_go
+            try:
+                go = parse_spell_go(data)
+            except (ValueError, IndexError) as e:
+                self._spell_go_errors = getattr(self, "_spell_go_errors", 0) + 1
+                if self._spell_go_errors <= 3:
+                    log.warning("SMSG_SPELL_GO parse: %s", e)
+                return
+            if go["caster"] == self.character.guid and go["cast_count"]:
+                self._seen("spell", name, go["spell"])
+                self._event("spell_go", spell=go["spell"], cast_count=go["cast_count"], hits=go["hits"],
+                            misses=go["misses"])
         elif name == "SMSG_RECEIVED_MAIL":
             self._event("new_mail")
         elif name == "SMSG_LOGOUT_COMPLETE":

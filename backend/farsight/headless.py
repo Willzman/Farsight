@@ -703,7 +703,7 @@ class HeadlessClients:
         return res
 
     async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,
-                   target_self: bool = False, face: bool = True) -> dict:
+                   target_self: bool = False, face: bool = True, wait: float = 6.0) -> dict:
         s = self._acting(sid)
         w = s["world"]
         target = 0
@@ -714,7 +714,7 @@ class HeadlessClients:
         elif target_self:
             target = w.character.guid
         try:
-            res = await actions.cast(w, spell, target)
+            res = await actions.cast(w, spell, target, max(0.5, min(float(wait), 30.0)))
         except WorldError as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_cast", {"session": sid, "spell": spell, "target_spawn": target_spawn,

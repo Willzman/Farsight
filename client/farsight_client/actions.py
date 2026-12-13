@@ -430,14 +430,20 @@ async def gossip_select(s: WorldSession, guid: int, menu: int, index: int, code:
     return {"selected": index, "answer": name.removeprefix("SMSG_").lower()}
 
 
-async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 2.0) -> dict:
-    """Cast a spell on a unit (target GUID) or with no explicit target (self / no target). The answer is
-    SMSG_CAST_FAILED for this spell, or 'sent' when the server raised no error within `wait` seconds."""
+async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) -> dict:
+    """Cast a spell on a unit (target GUID) or with no explicit target (self / no target).
+
+    The answer is the server's: SMSG_CAST_FAILED for this cast (ok:false, its reason), or SMSG_SPELL_GO
+    for it (ok:true, result "cast", with the units hit and missed). Both carry the cast counter we sent,
+    so other spells (triggered ones, the pet's) are never mistaken for this one. Cast-time spells answer
+    when the cast finishes, channels when they start. Nothing within `wait` seconds: ok:false,
+    result "no_answer" (the server dropped the cast without saying why, or it was interrupted)."""
     if s.state != "in_world":
         raise WorldError("not in the world")
     if target:
         set_selection(s, target)
-    s._cast_count = (getattr(s, "_cast_count", 0) + 1) & 0xFF
+    n = (getattr(s, "_cast_count", 0) % 255) + 1     # 1..255: the server treats 0 as "no client cast"
+    s._cast_count = n
     tb = [(target >> (8 * i)) & 0xFF for i in range(8)]
     w = Writer()
     w.bit(0)              # fake bit
@@ -462,17 +468,168 @@ async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 2.0) 
     for i in (3, 4, 7, 6, 2, 0, 1, 5):
         if tb[i]:
             w.u8(tb[i] ^ 1)
-    w.u8(s._cast_count).u32(spell)
+    w.u8(n).u32(spell)
     seen_from = len(s.events)
+    t0 = time.monotonic()
     s.send("CMSG_CAST_SPELL", w.bytes())
     await s._w.drain()
-    deadline = time.monotonic() + wait
+    deadline = t0 + wait
     while time.monotonic() < deadline:
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.05)
         for e in s.events[seen_from:]:
-            if e.kind == "cast_failed" and e.data.get("spell") == spell:
+            if e.kind == "cast_failed" and (e.data.get("cast_count") == n or e.data.get("spell") == spell):
                 return {"spell": spell, "ok": False, "result": e.data["result"]}
-    return {"spell": spell, "ok": True, "result": "sent"}
+            if e.kind == "spell_go" and e.data.get("cast_count") == n:
+                out = {"spell": spell, "ok": True, "result": "cast", "ms": int((time.monotonic() - t0) * 1000),
+                       "hits": len(e.data["hits"]), "misses": e.data["misses"]}
+                if e.data["spell"] != spell:
+                    out["cast_as"] = e.data["spell"]    # the server cast a replacement (talent, glyph, spec)
+                return out
+    return {"spell": spell, "ok": False, "result": "no_answer"}
+
+
+SPELL_MISS = {1: "miss", 2: "resist", 3: "dodge", 4: "parry", 5: "block", 6: "evade", 7: "immune", 8: "immune",
+              9: "deflect", 10: "absorb", 11: "reflect"}
+
+
+def parse_spell_go(data: bytes) -> dict:
+    """SMSG_SPELL_GO as Spell::SendSpellGo writes it (5.4.8): caster, spell, cast counter, units hit
+    and missed (with the miss type)."""
+    r = Reader(data)
+    cu, cg, tg, it, uk, st, dt = ([0] * 8 for _ in range(7))
+    cuv, cgv, tgv, itv, ukv, stv, dtv = ([0] * 8 for _ in range(7))
+    r.guid_mask(cu, 2)
+    r.bit()                               # ammo display type (absent)
+    has_src = r.bit()
+    r.guid_mask(cg, 2)
+    if has_src:
+        r.guid_mask(st, 3, 7, 4, 2, 0, 6, 1, 5)
+    r.guid_mask(cg, 6)
+    has_dest_byte = not r.bit()
+    r.guid_mask(cu, 7)
+    extra = r.bits(20)
+    miss_type_count = r.bits(25)
+    miss_count = r.bits(24)
+    r.guid_mask(cu, 1)
+    r.guid_mask(cg, 0)
+    r.bits(13)
+    miss_m = []
+    for _ in range(miss_count):
+        m = [0] * 8
+        r.guid_mask(m, 1, 3, 6, 4, 5, 2, 0, 7)
+        miss_m.append(m)
+    if extra:
+        raise ValueError("SMSG_SPELL_GO with extra targets (not written by this core)")
+    r.guid_mask(cu, 5)
+    r.bit(); r.bit()                      # fake bits
+    has_str = not r.bit()
+    r.guid_mask(it, 7, 2, 1, 3, 6, 0, 5, 4)
+    r.guid_mask(cg, 7)
+    r.guid_mask(tg, 0, 6, 5, 7, 4, 2, 3, 1)
+    runes_before = not r.bit()
+    power_count = r.bits(21)
+    r.guid_mask(cg, 1)
+    has_pred_type = not r.bit()
+    has_mask = not r.bit()
+    r.guid_mask(cu, 3)
+    str_len = r.bits(7) if has_str else 0
+    r.bit(); r.bit(); r.bit()             # predicted heal, power data, cast immunities
+    r.guid_mask(cu, 6)
+    r.bit()                               # fake bit
+    has_chain = r.bit()
+    r.guid_mask(uk, 7, 6, 1, 2, 0, 5, 3, 4)
+    has_delay = not r.bit()
+    r.bit()                               # school immunities
+    rune_passed = r.bits(3)
+    r.guid_mask(cu, 0)
+    miss_types = []
+    for _ in range(miss_type_count):
+        t = r.bits(4)
+        if t == 11:
+            r.bits(4)
+        miss_types.append(t)
+    if has_mask:
+        r.bits(20)
+    has_elev = not r.bit()
+    runes_after = not r.bit()
+    r.guid_mask(cg, 4)
+    r.bit()                               # ammo display id (absent)
+    has_dest = r.bit()
+    r.guid_mask(cg, 5)
+    hit_count = r.bits(24)
+    if has_dest:
+        r.guid_mask(dt, 0, 3, 2, 1, 4, 5, 6, 7)
+    r.guid_mask(cu, 4)
+    hit_m = []
+    for _ in range(hit_count):
+        m = [0] * 8
+        r.guid_mask(m, 2, 7, 1, 6, 4, 5, 0, 3)
+        hit_m.append(m)
+    r.guid_mask(cg, 3)
+    r.guid_bytes(tg, tgv, 5, 2, 1, 6, 0, 3, 4, 7)
+    r.guid_bytes(it, itv, 5, 2, 0, 6, 7, 3, 1, 4)
+    r.guid_bytes(cg, cgv, 2)
+    hits = []
+    for m in hit_m:
+        v = [0] * 8
+        r.guid_bytes(m, v, 0, 6, 2, 7, 5, 4, 3, 1)
+        hits.append(Reader.guid(v))
+    r.guid_bytes(uk, ukv, 6, 2, 7, 1, 4, 3, 5, 0)
+    if has_delay:
+        r.u32()
+    r.u32()                               # spell go time
+    misses = []
+    for m, t in zip(miss_m, miss_types):
+        v = [0] * 8
+        r.guid_bytes(m, v, 4, 2, 0, 6, 7, 5, 1, 3)
+        misses.append({"guid": Reader.guid(v), "type": SPELL_MISS.get(t, t)})
+    if has_dest:
+        r.f32(); r.f32()
+        r.guid_bytes(dt, dtv, 4, 5, 7, 6, 1, 2)
+        r.f32()
+        r.guid_bytes(dt, dtv, 0, 3)
+    r.guid_bytes(cg, cgv, 6)
+    r.guid_bytes(cu, cuv, 7)
+    r.guid_bytes(cg, cgv, 1)
+    if has_chain:
+        r.u32(); r.u32()
+    r.u32()                               # cast flags
+    if has_src:
+        r.guid_bytes(st, stv, 2)
+        r.f32(); r.f32()
+        r.guid_bytes(st, stv, 6, 5, 1, 7)
+        r.f32()
+        r.guid_bytes(st, stv, 3, 0, 4)
+    r.guid_bytes(cu, cuv, 6)
+    if has_pred_type:
+        r.u8()
+    r.guid_bytes(cg, cgv, 4)
+    r.guid_bytes(cu, cuv, 1)
+    for _ in range(power_count):
+        r.u8(); r.i32()
+    if runes_after:
+        r.u8()
+    for _ in range(rune_passed):
+        r.u8()
+    if runes_before:
+        r.u8()
+    r.guid_bytes(cg, cgv, 0)
+    if has_dest_byte:
+        r.u8()
+    cast_count = r.u8()
+    r.guid_bytes(cg, cgv, 5)
+    r.guid_bytes(cu, cuv, 2)
+    r.guid_bytes(cg, cgv, 3)
+    r.guid_bytes(cu, cuv, 5)
+    if has_str:
+        r.string(str_len)
+    spell = r.u32()
+    if has_elev:
+        r.f32()
+    r.guid_bytes(cu, cuv, 0, 3, 4)
+    r.guid_bytes(cg, cgv, 7)
+    return {"caster": Reader.guid(cuv), "spell": spell, "cast_count": cast_count, "target": Reader.guid(tgv),
+            "hits": hits, "misses": misses}
 
 
 def parse_item_push(data: bytes) -> dict:

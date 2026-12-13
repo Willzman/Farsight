@@ -385,6 +385,7 @@ def main(argv=None) -> None:
     c.add_argument("spell", type=int)
     c.add_argument("--target-spawn", type=int)
     c.add_argument("--self", dest="target_self", action="store_true")
+    c.add_argument("--wait", type=float, default=6.0, help="seconds to wait for the server's answer (longer casts)")
     c = csub.add_parser("equip", help="equip an item from the bags (backpack = bag 255, slots 23-38); "
                         "--to puts it in that equipment slot")
     c.add_argument("session", type=int)
@@ -655,7 +656,8 @@ def main(argv=None) -> None:
                        body={"index": a.index, "menu": a.menu, "code": a.code})
         elif a.action == "cast":
             out = call(f"/api/client/sessions/{a.session}/cast", method="POST",
-                       body={"spell": a.spell, "target_spawn": a.target_spawn, "target_self": a.target_self})
+                       body={"spell": a.spell, "target_spawn": a.target_spawn, "target_self": a.target_self,
+                             "wait": a.wait})
         elif a.action == "equip":
             out = call(f"/api/client/sessions/{a.session}/equip", method="POST",
                        body={"slot": a.slot, "bag": a.bag, "to": a.to})

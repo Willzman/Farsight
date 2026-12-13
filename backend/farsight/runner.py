@@ -334,7 +334,7 @@ class Runner:
                 p = w.position
                 await hc.face(ctx["sid"], actor, None, math.atan2(c["pos"][1] - p["y"], c["pos"][0] - p["x"]))
             res = await hc.cast(ctx["sid"], actor, int(st["spell"]), spawn, bool(st.get("self")),
-                                face=not st.get("target_entry"))
+                                face=not st.get("target_entry"), wait=float(st.get("wait", 6)))
             if st.get("target_entry"):
                 res["target_spawn"] = spawn
             if not res.get("ok") and not st.get("expect"):
