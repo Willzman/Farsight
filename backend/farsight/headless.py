@@ -745,6 +745,7 @@ class HeadlessClients:
             self.cfg.realms[realm].characters_db,
             "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
             "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot BETWEEN 23 AND 38 ORDER BY ci.slot", (guid,)))
+        n0 = len(w.events)
         # two passes: a one-hander can only go to the off hand once a two-hander in the main hand is swapped out
         for _ in range(2):
             for r in rows:
@@ -759,7 +760,9 @@ class HeadlessClients:
             self.cfg.realms[realm].characters_db,
             "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
             "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19 ORDER BY ci.slot", (guid,)))
-        return {"character": w.character.name, "tried": len(rows), "equipped_slots": {r["slot"]: r["item"] for r in eq}}
+        errs = sorted({str(e.data["result"]) for e in w.events[n0:] if e.kind == "equip_error"})
+        return {"character": w.character.name, "left_in_bags": len(rows), "errors": errs,
+                "equipped_slots": {r["slot"]: r["item"] for r in eq}}
 
     # ------------------------------------------------------------------ guild chat, calendar (7c)
     async def guild_chat(self, sid: int, actor: str, text: str, officer: bool = False) -> dict:
