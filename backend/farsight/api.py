@@ -106,6 +106,14 @@ def create_app(ctx) -> FastAPI:
         return FileResponse(f, headers={"Cache-Control": "private, no-cache"})
 
     tile_re = re.compile(r"^\d+_\d+\.webp$")
+    wm_re = re.compile(r"^(zone|floor)_\d+(_\d+)?\.webp$")
+
+    @app.get("/tiles/worldmap/{name}")
+    async def worldmap_pic(name: str, _=Depends(require_admin)):
+        f = tiles_dir / "worldmap" / name
+        if not wm_re.match(name) or not f.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})
 
     @app.get("/tiles/{map_id}/{z}/{name}")
     async def tile(map_id: int, z: int, name: str, _=Depends(require_admin)):
@@ -128,12 +136,18 @@ def create_app(ctx) -> FastAPI:
     async def maps(_=Depends(require_admin)):
         man = manifest()
         out = []
-        for mid_s, t in man.get("maps", {}).items():
-            mid = int(mid_s)
+        wm: dict[int, list] = {}
+        for w in man.get("worldmap", []):
+            wm.setdefault(w["map"], []).append({**w, "url": f"/tiles/worldmap/{w['file']}",
+                                                "area_name": ctx.game.area_name(w["area"])})
+        ids = {int(k) for k in man.get("maps", {})} | set(wm)
+        for mid in ids:
+            t = man.get("maps", {}).get(str(mid), {})
             m = ctx.game.maps.get(mid, {})
-            out.append({"id": mid, "name": m.get("name") or t.get("dir"), "type": m.get("type"),
-                        "tiles": t, "zones": [{k: z[k] for k in ("zone", "name", "y_left", "y_right", "x_top",
-                                                                   "x_bottom")} for z in ctx.game.zones(mid)]})
+            out.append({"id": mid, "name": m.get("name") or t.get("dir") or str(mid), "type": m.get("type"),
+                        "tiles": t, "worldmap": wm.get(mid, []),
+                        "zones": [{k: z[k] for k in ("zone", "name", "y_left", "y_right", "x_top",
+                                                     "x_bottom")} for z in ctx.game.zones(mid)]})
         out.sort(key=lambda m: (m["type"] != "world", -(m["tiles"].get("count") or 0)))
         return {"build": man.get("build"), "tile_size": 256, "native_zoom": 6, "count": len(out), "maps": out}
 
@@ -176,8 +190,9 @@ def create_app(ctx) -> FastAPI:
             pts = ctx.store.trail(realm, char, now_ms() - int(max(0.0, trail_minutes) * 60000))
             trail = [[q["t"], q["map"], q["zone"], q["x"], q["y"]] for q in pts if q["map"] == map]
         title = f"{realm} {ctx.game.map_name(map) or map}" + (f" - {p['name']}" if p else f" ({x:.0f}, {y:.0f})")
+        floors = [w for w in manifest().get("worldmap", []) if w["map"] == map and w["kind"] == "floor"]
         png = await asyncio.to_thread(render, tiles_dir, map, x, y, radius, size, players, view["creatures"],
-                                      trail, char, title)
+                                      trail, char, title, floors)
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store",
                         "X-Farsight-Data-Age": str(f.data_age_s())})
 

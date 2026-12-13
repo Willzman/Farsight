@@ -64,3 +64,4 @@ ol#events li.bad .ty { color: var(--bad); }
   #details { max-height: 70%; }
   header#top { gap: 4px; padding: 4px 6px; }
 }
+[hidden] { display: none !important; }

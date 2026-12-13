@@ -29,12 +29,13 @@ def world_to_px(x: float, y: float, z: int) -> tuple[float, float]:
 
 def render(tiles_dir: Path, map_id: int, cx: float, cy: float, radius: float, size: int,
            players: list[dict], creatures: list[list], trail: list[list] | None = None,
-           highlight: str | None = None, title: str = "") -> bytes:
+           highlight: str | None = None, title: str = "", floors: list[dict] | None = None) -> bytes:
     radius = max(10.0, min(radius, 20000.0))
     size = max(128, min(size, 2048))
     want_ppy = size / (2 * radius)                      # pixels per yard wanted
     native_ppy = TILE / ADT                             # at zoom 6
-    z = max(0, min(NATIVE_ZOOM, math.ceil(NATIVE_ZOOM + math.log2(want_ppy / native_ppy))))
+    floor_mode = not (tiles_dir / str(map_id)).is_dir() and bool(floors)
+    z = max(0, min(9 if floor_mode else NATIVE_ZOOM, math.ceil(NATIVE_ZOOM + math.log2(want_ppy / native_ppy))))
     ppy = native_ppy * 2 ** (z - NATIVE_ZOOM)
     pcx, pcy = world_to_px(cx, cy, z)
     half = radius * ppy
@@ -48,6 +49,19 @@ def render(tiles_dir: Path, map_id: int, cx: float, cy: float, radius: float, si
             if f.is_file():
                 with Image.open(f) as im:
                     canvas.paste(im.convert("RGB"), (int(round(tx * TILE - x0)), int(round(ty * TILE - y0))))
+    if floor_mode:
+        # dungeon/raid without terrain tiles: draw the floor picture whose bounds hold the point
+        fl = next((f for f in floors if f["x_bottom"] <= cx <= f["x_top"] and f["y_right"] <= cy <= f["y_left"]),
+                  floors[0])
+        pic = tiles_dir / "worldmap" / fl["file"]
+        if pic.is_file():
+            fx0, fy0 = world_to_px(fl["x_top"], fl["y_left"], z)
+            fx1, fy1 = world_to_px(fl["x_bottom"], fl["y_right"], z)
+            with Image.open(pic) as im:
+                fw, fh = max(1, int(round(fx1 - fx0))), max(1, int(round(fy1 - fy0)))
+                if fw * fh < 6e7:
+                    canvas.paste(im.convert("RGB").resize((fw, fh), Image.LANCZOS),
+                                 (int(round(fx0 - x0)), int(round(fy0 - y0))))
     img = canvas.resize((size, size), Image.LANCZOS) if w != size else canvas
     k = size / w
     d = ImageDraw.Draw(img, "RGBA")

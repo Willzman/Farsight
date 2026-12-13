@@ -38,6 +38,7 @@ const gPlayers = L.layerGroup().addTo(map);
 const gTargets = L.layerGroup().addTo(map);
 const gTrail = L.layerGroup().addTo(map);
 const gSpawnPts = L.layerGroup().addTo(map);
+const gArt = L.layerGroup().addTo(map);     // world map art: zone pictures or dungeon floors
 
 function setTiles(mapId) {
   if (tiles) map.removeLayer(tiles);
@@ -98,6 +99,8 @@ async function init() {
   for (const id of ["lyPlayers", "lyCreatures", "lyLabels", "lyTargets"]) $(id).onchange = () => redraw();
   $("lySpawnHeat").onchange = () => toggleSpawns();
   $("lySpawnPts").onchange = () => toggleSpawns();
+  $("lyWorldArt").onchange = () => drawArt();
+  $("floorSel").onchange = () => drawArt(true);
   $("lyEvents").onchange = (e) => { $("eventsSec").hidden = !e.target.checked; };
   $("detClose").onclick = clearSelection;
   $("evFilter").oninput = renderEvents;
@@ -121,6 +124,12 @@ function switchMap(mapId, fit) {
   const zs = $("zoneSel");
   zs.length = 1;
   for (const z of (S.mapsById[mapId] || {}).zones || []) if (z.name) zs.add(new Option(z.name, z.zone));
+  const floors = ((S.mapsById[mapId] || {}).worldmap || []).filter((w) => w.kind === "floor");
+  const fs = $("floorSel");
+  fs.length = 0;
+  for (const f of floors) fs.add(new Option(`Floor ${f.floor}${f.area_name ? " · " + f.area_name : ""}`, f.file));
+  fs.hidden = floors.length === 0;
+  drawArt(fit && !b);
   gCreatures.clearLayers(); gPlayers.clearLayers(); gTargets.clearLayers(); gSpawnPts.clearLayers();
   S.players = {}; S.creatures = {};
   if (S.spawnHeat) { map.removeLayer(S.spawnHeat); S.spawnHeat = null; }
@@ -128,6 +137,30 @@ function switchMap(mapId, fit) {
   toggleSpawns();
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ map: mapId }));
   saveUrl();
+}
+
+function artBounds(w) { return L.latLngBounds(toLatLng(w.x_top, w.y_left), toLatLng(w.x_bottom, w.y_right)); }
+
+function drawArt(fit) {
+  gArt.clearLayers();
+  const m = S.mapsById[S.mapId] || {};
+  const wm = m.worldmap || [];
+  const floors = wm.filter((w) => w.kind === "floor");
+  const hasTiles = m.tiles && m.tiles.count;
+  if (floors.length && !hasTiles) {   // dungeon or raid: show the chosen floor
+    const f = floors.find((x) => x.file === $("floorSel").value) || floors[0];
+    gArt.addLayer(L.imageOverlay(f.url, artBounds(f), { opacity: 1 }));
+    if (fit) map.fitBounds(artBounds(f));
+    return;
+  }
+  if ($("lyWorldArt").checked) for (const z of wm.filter((w) => w.kind === "zone"))
+    gArt.addLayer(L.imageOverlay(z.url, artBounds(z), { opacity: 0.85 }).bindTooltip(z.area_name || z.dir));
+}
+
+function pickFloorFor(x, y) {
+  const floors = ((S.mapsById[S.mapId] || {}).worldmap || []).filter((w) => w.kind === "floor");
+  const f = floors.find((w) => x <= w.x_top && x >= w.x_bottom && y <= w.y_left && y >= w.y_right);
+  if (f && $("floorSel").value !== f.file) { $("floorSel").value = f.file; drawArt(false); }
 }
 
 function zoomToZone(zoneId) {
@@ -231,6 +264,7 @@ function onSnapshot(d) {
     const p = d.players.find((q) => q.name.toLowerCase() === S.follow.toLowerCase());
     if (p) {
       if (p.map !== S.mapId && S.mapsById[p.map]) switchMap(p.map, false);
+      pickFloorFor(p.pos[0], p.pos[1]);
       map.panTo(toLatLng(p.pos[0], p.pos[1]), { animate: true, duration: 0.8 });
     }
   }
