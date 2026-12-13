@@ -131,8 +131,34 @@ View-only pages (and matching API/CLI) for both realms, like the official Armory
 **CLI examples**: `farsight char <name>`, `farsight achievements <name> [--incomplete]`,
 `farsight guild <name>`, `farsight ah search "<item>" [--faction horde]`.
 
-**Testing use**: spot wrong quest rewards or gear, achievement criteria that never complete, and check
-AH behaviour (including any future AH bot).
+**Testing use**: spot wrong quest rewards or gear and achievement criteria that never complete.
+
+**Tester bots never use the Auction House.** Make sure playerbots' AH buying/selling is disabled in
+the dev realm's playerbots config, and Farsight's test runner never places bids, buyouts or listings.
+
+## Remote Auction House (STABLE realm, real players only)
+
+The one exception to "STABLE is view-only": real players can **buy** (bid / buyout) from the Auction
+House through the Farsight website, like Blizzard's old Remote Auction House.
+
+- **Who:** only real player accounts. Refuse **GM accounts** (any GM level in the auth DB's account
+  access table) and **bot accounts** (playerbot / random-bot accounts; find how mod-playerbots marks
+  them). Check this on the server side on every request, not just in the UI.
+- **Where:** STABLE realm only. Buying on DEV is disabled.
+- **What:** bid and buyout only. No listing/selling, cancelling, or mail actions (for now).
+- **How:** through the headless client (Phase 7): log in as the player's character over the real game
+  protocol, and send the same auction packets the real client sends, so the server applies all its
+  normal rules (gold, faction house, mail delivery). **No direct DB writes** and no changes to
+  `mod-farsight`, which stays read-only.
+- **Login:** each player signs into the website with their own game account, verified against the auth
+  DB. A player can only see their own characters' gold/mail and buy for their own characters. The
+  password is only held in memory for the session, never written to disk or logs.
+- **Side effects to show in the UI:** logging in remotely kicks that account if it's already in game;
+  warn before doing it. Purchases arrive by in-game mail as normal.
+- **Guardrails:** confirmation step before every purchase, rate limit, optional per-purchase gold cap,
+  and an audit log of every bid/buyout (who, character, item, price, result).
+- **Access:** other real players must be members of the private ZeroTier network to reach the site.
+  Website accounts are separate from the admin token used by the agent/CLI.
 
 ## Phases
 
@@ -141,16 +167,17 @@ Do them in order; each must be useful on its own.
 1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
 2. **Backend + CLI** reading it; trails and event history.
 3. **Web UI:** 2D zone map with extracted map tiles.
-4. **Armory + Auction House** (both realms, view-only): see the section below.
+4. **Armory + Auction House** (both realms, view-only): see the section above.
 5. **Command API** (DEV realm only), including playerbot commands.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
-7. **Headless client.**
+7. **Headless client**, then the **Remote Auction House** (stable, real players only).
 8. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
 
 ## Rules
 
-- Never touch the STABLE realm except read-only viewing. Never write to game DBs from the viewer; DB reads use a
+- Never touch the STABLE realm except read-only viewing, with one exception: Remote Auction House
+  buying by real (non-GM, non-bot) players, through the headless client. Never write to game DBs from the viewer; DB reads use a
   SELECT-only MySQL user.
 - Don't commit client game files or extracted data (see `.gitignore`).
 - Keep docs current: `README.md` (setup), `docs/ARCHITECTURE.md`, `docs/API.md` (every endpoint and
