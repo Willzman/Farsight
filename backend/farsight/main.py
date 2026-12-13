@@ -52,16 +52,27 @@ class Farsight:
 
 async def ah_sampler(fs: "Farsight") -> None:
     """Loads the Armory lookups in the background, then samples Auction House prices per realm."""
+    import time
     await asyncio.to_thread(fs.lookups.ensure)
+    every = max(5, fs.cfg.ah_stats_minutes) * 60
+    last_vals: dict[str, dict] = {}
     while True:
         for key in fs.cfg.realms:
+            if time.time() - (fs.store.get_meta(f"ah_sample_{key}", 0) or 0) < every - 30:
+                continue  # sampled recently (e.g. before a restart)
             try:
                 rows = await asyncio.to_thread(fs.armory.ah_stats_now, key)
-                if rows:
-                    fs.store.add_ah_stats(key, rows)
+                prev = last_vals.setdefault(key, fs.store.ah_last_values(key))
+                # a row only where something changed since the last sample of that item/house
+                changed = [r for r in rows if prev.get((r[0], r[1])) != r[2:]]
+                for r in rows:
+                    prev[(r[0], r[1])] = r[2:]
+                if changed:
+                    fs.store.add_ah_stats(key, changed)
+                fs.store.set_meta(f"ah_sample_{key}", time.time())
             except Exception as e:  # noqa: BLE001
                 log.warning("AH stats for %s failed: %s", key, e)
-        await asyncio.sleep(max(5, fs.cfg.ah_stats_minutes) * 60)
+        await asyncio.sleep(60)
 
 
 def make_sockets(binds: list[str], port: int) -> list[socket.socket]:

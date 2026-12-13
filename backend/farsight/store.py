@@ -210,6 +210,12 @@ class Store:
                             "VALUES(?,?,?,?,?,?,?)", [(realm, t, *r) for r in rows])
         self.db.execute("COMMIT")
 
+    def ah_last_values(self, realm: str) -> dict[tuple, tuple]:
+        rows = self.db.execute(
+            "SELECT item, house, listed, min_buyout, median_buyout FROM ah_stats s WHERE realm=? AND t = "
+            "(SELECT MAX(t) FROM ah_stats WHERE realm=s.realm AND item=s.item AND house=s.house)", (realm,))
+        return {(r[0], r[1]): (r[2], r[3], r[4]) for r in rows}
+
     def ah_history(self, realm: str, item: int, since_t: int) -> list[dict]:
         return [dict(r) for r in self.db.execute(
             "SELECT t, house, listed, min_buyout, median_buyout FROM ah_stats WHERE realm=? AND item=? AND t>=? "

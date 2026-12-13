@@ -330,7 +330,7 @@ async function ah(qs) {
 async function history_(item) {
   const r = await api(`/api/${S.realm}/ah/history/${item}?days=14`);
   const h = $("hist");
-  if (!r.count) { h.innerHTML = `<div class="card" style="margin-top:12px"><b>${esc(r.item?.name || item)}</b><p class="muted">No price history yet (one sample every 30 minutes).</p></div>`; return; }
+  if (!r.count) { h.innerHTML = `<div class="card" style="margin-top:12px"><b>${esc(r.item?.name || item)}</b><p class="muted">No price history yet (sampled every hour).</p></div>`; return; }
   const pts = r.history.filter((x) => x[3]);
   const max = Math.max(...pts.map((x) => x[4] || x[3])), min = Math.min(...pts.map((x) => x[3]));
   const t0 = r.history[0][0], t1 = r.history[r.history.length - 1][0] || t0 + 1;
