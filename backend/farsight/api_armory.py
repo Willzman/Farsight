@@ -153,13 +153,14 @@ def register(app, ctx, require_user, require_admin) -> None:
     @app.get("/api/{realm}/ah")
     async def ah(realm: str, q: str = "", house: str | None = None, quality: int | None = None,
                  item_class: int | None = None, subclass: int | None = None, min_level: int | None = None,
-                 max_level: int | None = None, item: int | None = None, sort: str = "buyout", limit: int = 50,
-                 offset: int = 0, who: Who = Depends(require_user)):
+                 max_level: int | None = None, item: int | None = None, sort: str = "unit", limit: int = 50,
+                 offset: int = 0, dir: str = "asc", usable_class: int | None = None, usable_level: int | None = None,
+                 who: Who = Depends(require_user)):
         realm = realm_for(who, realm)
         if house and house not in ("alliance", "horde", "neutral"):
             raise HTTPException(400, "house is alliance, horde or neutral")
         res = await run(armory.ah_search, realm, q, house, quality, item_class, subclass, min_level, max_level,
-                        item, sort, limit, max(0, offset))
+                        item, sort, limit, max(0, offset), dir == "desc", usable_class, usable_level)
         return {**envelope(realm), "cache_s": 60, **res}
 
     @app.get("/api/{realm}/ah/history/{item}")
@@ -170,6 +171,16 @@ def register(app, ctx, require_user, require_admin) -> None:
         return {**envelope(realm), "item": info, "fields": ["t", "house", "listed", "min_buyout", "median_buyout"],
                 "count": len(rows), "history": [[r["t"], r["house"], r["listed"], r["min_buyout"], r["median_buyout"]]
                                                 for r in rows]}
+
+    @app.get("/api/item-classes")
+    async def item_classes(who: Who = Depends(require_user)):
+        lk = await asyncio.to_thread(ctx.lookups.ensure)
+        subs: dict[int, list] = {}
+        for (c, s), name in sorted(lk.item_subclasses.items()):
+            if name:
+                subs.setdefault(c, []).append({"id": s, "name": name})
+        return {"classes": [{"id": c, "name": n, "subclasses": subs.get(c, [])}
+                            for c, n in sorted(lk.item_classes.items()) if n]}
 
     # ---------------- calendar ----------------
     @app.get("/api/{realm}/calendar")

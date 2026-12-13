@@ -177,7 +177,7 @@ async function character(realm, name, tab) {
     <div class="tabs">${TABS.map(([k, n]) => `<a class="${k === tab ? "on" : ""}" href="${base}/${k}">${n}</a>`).join("")}</div><div id="tab"></div>`;
   view.innerHTML = head;
   const cmp = $("cmpBtn");
-  if (cmp) cmp.onclick = () => { S.compare = { name: c.name, realm, gear: c.gear }; localStorage.setItem("farsight.compare", JSON.stringify({ name: c.name, realm })); cmp.textContent = "Comparing ✓"; };
+  if (cmp) cmp.onclick = () => { S.compare = { name: c.name, realm, gear: c.gear, class_id: c.class_id, class: c.class, level: c.level }; localStorage.setItem("farsight.compare", JSON.stringify({ name: c.name, realm })); cmp.textContent = "Comparing ✓"; };
   const t = $("tab");
   if (tab === "profile") return profileTab(t, c);
   if (tab === "talents") return talentsTab(t, c);
@@ -290,35 +290,92 @@ async function guild(realm, name) {
 }
 
 // ---------------- Auction House ----------------
-const ITEM_CLASSES = [[0, "Consumable"], [1, "Container"], [2, "Weapon"], [3, "Gem"], [4, "Armor"], [7, "Trade Goods"], [9, "Recipe"], [12, "Quest"], [15, "Miscellaneous"], [16, "Glyph"], [17, "Battle Pets"]];
+// Columns sort like the in-game browse: click a header, click again to reverse.
+const AH_COLS = [["rarity", "Item", ""], ["count", "Qty", "num"], ["level", "Lvl", "num"], ["ilvl", "iLvl", "num hide-sm"],
+  ["time", "Time Left", "hide-sm"], ["seller", "Seller", "hide-sm"], ["bid", "Current Bid", "num"], ["buyout", "Buyout", "num"],
+  ["unit", "Per Item", "num hide-sm"]];
+const DESC_FIRST = new Set(["rarity", "ilvl", "level"]);   // first click on these shows the highest first
+function timeLeft(exp) {
+  const s = exp - Date.now() / 1000;
+  return s <= 0 ? "Ending" : s < 1800 ? "Short" : s < 7200 ? "Medium" : s < 43200 ? "Long" : "Very Long";
+}
+let itemClasses = null;
+
+function compareOptions() {
+  const opts = [["", "Nobody"]];
+  const seen = new Set();
+  for (const [realm, list] of Object.entries(S.me.characters || {})) for (const c of list) {
+    const k = realm + "/" + c.name; seen.add(k); opts.push([k, `${c.name} (${realm}, ${c.level} ${c.class})`]);
+  }
+  if (S.compare && !seen.has(S.compare.realm + "/" + S.compare.name)) opts.push([S.compare.realm + "/" + S.compare.name, `${S.compare.name} (${S.compare.realm})`]);
+  opts.push(["?", "Other character…"]);
+  return opts;
+}
+
+async function setCompare(realm, name) {
+  if (!name) { S.compare = null; localStorage.removeItem("farsight.compare"); return; }
+  const d = await api(`/api/${enc(realm)}/character/${enc(name)}`);
+  const c = d.character;
+  S.compare = { name: c.name, realm, gear: c.gear, class_id: c.class_id, class: c.class, level: c.level };
+  localStorage.setItem("farsight.compare", JSON.stringify({ name: c.name, realm }));
+}
+
 async function ah(qs) {
   const p = Object.fromEntries(qs);
   const off = +(p.offset || 0);
-  const url = new URLSearchParams({ q: p.q || "", sort: p.sort || "buyout", limit: 50, offset: off });
-  for (const k of ["house", "quality", "item_class", "min_level", "max_level"]) if (p[k]) url.set(k, p[k]);
+  const sort = p.sort || "unit", dir = p.dir || "asc";
+  if (!itemClasses) itemClasses = (await api("/api/item-classes")).classes;
+  if (S.compare && S.compare.class_id == null) await setCompare(S.compare.realm, S.compare.name).catch(() => {});
+  const url = new URLSearchParams({ q: p.q || "", sort, dir, limit: 50, offset: off });
+  for (const k of ["house", "quality", "item_class", "subclass", "min_level", "max_level"]) if (p[k]) url.set(k, p[k]);
+  if (p.usable && S.compare) { url.set("usable_class", S.compare.class_id); url.set("usable_level", S.compare.level); }
   const r = await api(`/api/${S.realm}/ah?${url}`);
-  const opt = (v, n, cur) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${n}</option>`;
-  view.innerHTML = `<h1>Auction House</h1><p class="muted small">${S.realm} realm · ${r.houses.alliance} Alliance, ${r.houses.horde} Horde, ${r.houses.neutral} neutral auctions · updates every minute${S.compare ? ` · comparing with ${esc(S.compare.name)}` : ""}</p>
+  const opt = (v, n, cur) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(n)}</option>`;
+  const cls = itemClasses.find((c) => String(c.id) === String(p.item_class));
+  const link = (changes) => { const u = new URLSearchParams(qs); for (const [k, v] of Object.entries(changes)) v === null ? u.delete(k) : u.set(k, v); return "#/ah?" + u; };
+  const head = AH_COLS.map(([k, n, c]) => {
+    const on = sort === k;
+    const next = on ? (dir === "asc" ? "desc" : "asc") : (DESC_FIRST.has(k) ? "desc" : "asc");
+    return `<th class="${c} sortable${on ? " on" : ""}"><a href="${link({ sort: k, dir: next, offset: 0 })}">${n}${on ? (dir === "asc" ? " ▲" : " ▼") : ""}</a></th>`;
+  }).join("");
+  const cmpVal = S.compare ? S.compare.realm + "/" + S.compare.name : "";
+  view.innerHTML = `<h1>Auction House</h1><p class="muted small">${esc(S.realm)} realm · ${r.houses.alliance} Alliance, ${r.houses.horde} Horde, ${r.houses.neutral} neutral auctions · updates every minute</p>
     <form id="af" class="filters">
       <input name="q" placeholder="Item name…" value="${esc(p.q || "")}">
       <select name="house">${opt("", "All houses", p.house)}${opt("alliance", "Alliance", p.house)}${opt("horde", "Horde", p.house)}${opt("neutral", "Neutral", p.house)}</select>
-      <select name="item_class">${opt("", "All types", p.item_class)}${ITEM_CLASSES.map(([v, n]) => opt(v, n, p.item_class)).join("")}</select>
-      <select name="quality">${opt("", "Any quality", p.quality)}${["Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary"].map((n, i) => opt(i, n + "+", p.quality)).join("")}</select>
-      <input name="min_level" type="number" min="0" max="90" placeholder="min lvl" value="${esc(p.min_level || "")}">
-      <input name="max_level" type="number" min="0" max="90" placeholder="max lvl" value="${esc(p.max_level || "")}">
-      <select name="sort">${opt("buyout", "Cheapest each", p.sort)}${opt("name", "Name", p.sort)}${opt("level", "Item level", p.sort)}${opt("time", "Ending soonest", p.sort)}</select>
-      <button>Search</button></form>
-    <table><tr><th>Item</th><th class="num">Qty</th><th class="num hide-sm">Level</th><th class="num">Bid</th><th class="num">Buyout</th><th class="hide-sm">Seller</th><th class="hide-sm">House</th><th class="hide-sm">Ends</th></tr>
+      <select name="item_class" id="afClass">${opt("", "All categories", p.item_class)}${itemClasses.map((c) => opt(c.id, c.name, p.item_class)).join("")}</select>
+      ${cls && cls.subclasses.length > 1 ? `<select name="subclass">${opt("", "All " + cls.name.toLowerCase(), p.subclass)}${cls.subclasses.map((s) => opt(s.id, s.name, p.subclass)).join("")}</select>` : ""}
+      <select name="quality">${opt("", "Any rarity", p.quality)}${["Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary"].map((n, i) => opt(i, n + " and better", p.quality)).join("")}</select>
+      <input name="min_level" type="number" min="0" max="90" placeholder="Lvl from" value="${esc(p.min_level || "")}">
+      <input name="max_level" type="number" min="0" max="90" placeholder="Lvl to" value="${esc(p.max_level || "")}">
+      ${S.compare ? `<label class="chk"><input type="checkbox" name="usable" value="1" ${p.usable ? "checked" : ""}> Usable by ${esc(S.compare.name)}</label>` : ""}
+      <input type="hidden" name="sort" value="${esc(sort)}"><input type="hidden" name="dir" value="${esc(dir)}">
+      <button>Search</button>
+      <span class="spacer"></span>
+      <label class="chk" title="Item tooltips compare with this character's equipped item in the same slot">Compare to
+        <select id="cmpSel">${compareOptions().map(([v, n]) => opt(v, n, cmpVal)).join("")}</select></label>
+    </form>
+    <table class="ah"><tr>${head}<th class="hide-sm">House</th></tr>
     ${r.auctions.map((a) => `<tr><td><span class="row" ${tipAttr("")} data-item="${a.item}">${icon(a.icon, "sm")} <a class="${qcls(a.quality_id)}" href="#" data-hist="${a.item}">${esc(a.name || "Item " + a.item)}</a></span></td>
-      <td class="num">${a.count}</td><td class="num hide-sm">${a.item_level || ""}</td><td class="num">${money(a.bid)}</td><td class="num">${a.buyout ? money(a.buyout) : "–"}</td>
-      <td class="hide-sm">${esc(a.seller || "?")}${a.ahbot ? ` <span class="badge bot">AH bot</span>` : a.bot_seller ? ` <span class="badge bot">bot</span>` : ""}</td><td class="hide-sm">${a.house}</td><td class="hide-sm muted small">${a.expires > Date.now() / 1000 ? dur(a.expires - Date.now() / 1000) : "ending"}</td></tr>`).join("") || `<tr><td class="muted">No auctions match.</td></tr>`}</table>
-    <div class="pager">${off > 0 ? `<button id="prev">‹ Previous</button>` : ""}<span class="muted">${r.total ? off + 1 : 0}–${Math.min(off + 50, r.total)} of ${r.total}</span>${off + 50 < r.total ? `<button id="next">Next ›</button>` : ""}</div>
+      <td class="num">${a.count}</td><td class="num">${a.required_level || ""}</td><td class="num hide-sm">${a.item_level || ""}</td>
+      <td class="hide-sm" title="${esc(when(a.expires))}">${timeLeft(a.expires)}</td>
+      <td class="hide-sm">${esc(a.seller || "?")}${a.ahbot ? ` <span class="badge bot">AH bot</span>` : a.bot_seller ? ` <span class="badge bot">bot</span>` : ""}</td>
+      <td class="num">${money(a.bid)}${a.has_bid ? ` <span class="muted small" title="someone has bid">●</span>` : ""}</td><td class="num">${a.buyout ? money(a.buyout) : "–"}</td>
+      <td class="num hide-sm">${a.buyout ? money(Math.round(a.buyout / a.count)) : "–"}</td><td class="hide-sm">${a.house}</td></tr>`).join("") || `<tr><td class="muted" colspan="10">No auctions match.</td></tr>`}</table>
+    <div class="pager">${off > 0 ? `<a class="btn" href="${link({ offset: Math.max(0, off - 50) })}">‹ Previous</a>` : ""}<span class="muted">${r.total ? off + 1 : 0}–${Math.min(off + 50, r.total)} of ${r.total}</span>${off + 50 < r.total ? `<a class="btn" href="${link({ offset: off + 50 })}">Next ›</a>` : ""}</div>
     <div id="hist"></div>`;
-  const nav = (o) => { const u = new URLSearchParams(qs); u.set("offset", o); location.hash = "#/ah?" + u; };
-  if ($("prev")) $("prev").onclick = () => nav(Math.max(0, off - 50));
-  if ($("next")) $("next").onclick = () => nav(off + 50);
   $("af").onsubmit = (e) => { e.preventDefault(); const u = new URLSearchParams(); for (const [k, v] of new FormData(e.target)) if (v !== "") u.set(k, v); location.hash = "#/ah?" + u; };
-  // tooltips: item details are fetched in one go for the page
+  $("afClass").onchange = () => { const sub = $("af").querySelector("[name=subclass]"); if (sub) sub.value = ""; $("af").requestSubmit(); };
+  $("cmpSel").onchange = async (e) => {
+    let v = e.target.value;
+    if (v === "?") {
+      const n = prompt(`Character name on ${S.realm}:`);
+      if (!n) { e.target.value = cmpVal; return; }
+      v = S.realm + "/" + n.trim();
+    }
+    try { const [rlm, ...nm] = v.split("/"); await setCompare(rlm, nm.join("/")); } catch (err) { alert(err.message); }
+    route();
+  };
   const ids = [...new Set(r.auctions.map((a) => a.item))];
   if (ids.length) {
     const d = await api(`/api/${S.realm}/items?ids=${ids.join(",")}`);
@@ -414,7 +471,7 @@ async function realms() {
   $("searchForm").onsubmit = (e) => { e.preventDefault(); location.hash = "#/search?q=" + enc($("searchBox").value.trim()); };
   try {
     const c = JSON.parse(localStorage.getItem("farsight.compare") || "null");
-    if (c && S.me.realms.includes(c.realm)) api(`/api/${enc(c.realm)}/character/${enc(c.name)}`).then((d) => { S.compare = { name: d.character.name, realm: c.realm, gear: d.character.gear }; }).catch(() => {});
+    if (c && S.me.realms.includes(c.realm)) setCompare(c.realm, c.name).catch(() => {});
   } catch { /* ignore */ }
   addEventListener("hashchange", route);
   route();

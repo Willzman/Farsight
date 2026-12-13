@@ -48,6 +48,10 @@ INVITE_STATUS = {0: "invited", 1: "accepted", 2: "declined", 3: "confirmed", 4: 
 DIFFICULTY = {0: "normal", 1: "normal", 2: "heroic", 3: "10 normal", 4: "25 normal", 5: "10 heroic",
               6: "25 heroic", 7: "LFR", 8: "challenge", 9: "40", 11: "heroic scenario", 12: "scenario",
               14: "flex"}
+# skill line -> (item class, subclass) it lets a class use
+PROFICIENCY_SKILLS = {44: (2, 0), 172: (2, 1), 45: (2, 2), 46: (2, 3), 54: (2, 4), 160: (2, 5), 229: (2, 6),
+                      43: (2, 7), 55: (2, 8), 136: (2, 10), 473: (2, 13), 173: (2, 15), 226: (2, 18),
+                      228: (2, 19), 415: (4, 1), 414: (4, 2), 413: (4, 3), 293: (4, 4), 433: (4, 6)}
 MOUNTED_AURA = 78
 APPLY_AURA = 6
 APPLY_GLYPH = 74
@@ -227,6 +231,17 @@ class Lookups:
         self.item_classes = {r[0]: d.string(r[3]) for r in d.rows()} if d else {}
         d = self._dbc("ItemSubClass")
         self.item_subclasses = {(r[1], r[2]): d.string(r[11]) for r in d.rows()} if d else {}
+        # weapon / armor proficiency per class, from SkillRaceClassInfo (skill line -> class mask)
+        self.proficiency: dict[int, set] = {c: {(4, 0), (4, 1)} for c in range(1, 12)}  # misc + cloth: all
+        d = self._dbc("SkillRaceClassInfo")
+        if d:
+            for r in d.rows():
+                kind = PROFICIENCY_SKILLS.get(r[1])
+                if not kind:
+                    continue
+                for c in range(1, 12):
+                    if r[3] == 0xFFFFFFFF or r[3] & (1 << (c - 1)):
+                        self.proficiency[c].add(kind)
         d = self._dbc("SpellItemEnchantment")
         self.enchants = {}
         if d:  # text like "+$k1 Agility": $k<n> / $i is the n-th effect amount

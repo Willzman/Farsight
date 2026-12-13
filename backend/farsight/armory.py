@@ -471,8 +471,10 @@ class Armory:
 
     def ah_search(self, realm: str, text: str = "", house: str | None = None, quality: int | None = None,
                   item_class: int | None = None, subclass: int | None = None, min_level: int | None = None,
-                  max_level: int | None = None, item: int | None = None, sort: str = "buyout",
-                  limit: int = 100, offset: int = 0) -> dict:
+                  max_level: int | None = None, item: int | None = None, sort: str = "unit",
+                  limit: int = 100, offset: int = 0, desc: bool = False, usable_class: int | None = None,
+                  usable_level: int | None = None) -> dict:
+        lk = self.lk.ensure()
         rows = self.auctions(realm)
         t = text.lower().strip()
         res = [a for a in rows
@@ -481,9 +483,43 @@ class Armory:
                and (subclass is None or a["subclass"] == subclass) and (item is None or a["item"] == item)
                and (min_level is None or (a["required_level"] or 0) >= min_level)
                and (max_level is None or (a["required_level"] or 0) <= max_level)]
-        keys = {"buyout": lambda a: (a["buyout"] or 1 << 62) / max(1, a["count"]), "name": lambda a: a["name"] or "",
-                "level": lambda a: -(a["item_level"] or 0), "time": lambda a: a["expires"]}
-        res.sort(key=keys.get(sort, keys["buyout"]))
+        if usable_class:
+            prof = lk.proficiency.get(usable_class, set())
+            bit = 1 << (usable_class - 1)
+            items = self.items(realm, {a["item"] for a in res})
+
+            def usable(a):
+                it = items.get(a["item"]) or {}
+                ac = it.get("allowable_class") or -1
+                if ac not in (-1, 0) and ac & 0x7FF and not ac & bit:
+                    return False
+                if usable_level is not None and (a["required_level"] or 0) > usable_level:
+                    return False
+                if a["class"] in (2, 4) and (a["class"], a["subclass"]) not in prof:
+                    return a["class"] == 4 and a["subclass"] not in (1, 2, 3, 4, 6)  # cosmetic, relics...
+                return True
+            res = [a for a in res if usable(a)]
+        # like the in-game browse: click a column to sort, again to reverse; ties by name, then unit price
+        BIG = 1 << 62
+        unit = lambda a: (a["buyout"] or BIG) / max(1, a["count"])  # noqa: E731
+        keys = {
+            "rarity": lambda a: (-a["quality_id"], a["name"] or "", unit(a)),
+            "name": lambda a: (a["name"] or "", unit(a)),
+            "level": lambda a: (a["required_level"] or 0, a["name"] or "", unit(a)),
+            "ilvl": lambda a: (a["item_level"] or 0, a["name"] or "", unit(a)),
+            "time": lambda a: (a["expires"], unit(a)),
+            "seller": lambda a: ((a["seller"] or "").lower(), a["name"] or "", unit(a)),
+            "bid": lambda a: (a["bid"] or 0, a["name"] or ""),
+            "buyout": lambda a: (a["buyout"] or BIG, a["name"] or ""),
+            "unit": lambda a: (unit(a), a["name"] or ""),
+            "count": lambda a: (a["count"], a["name"] or "", unit(a)),
+        }
+        key = keys.get(sort, keys["unit"])
+        if desc and sort in ("buyout", "unit"):  # auctions without a buyout stay last either way
+            has = sorted((a for a in res if a["buyout"]), key=key, reverse=True)
+            res = has + sorted((a for a in res if not a["buyout"]), key=keys["name"])
+        else:
+            res.sort(key=key, reverse=desc)
         return {"total": len(res), "offset": offset, "auctions": res[offset:offset + max(1, min(limit, 500))],
                 "houses": {h: sum(1 for a in rows if a["house"] == h) for h in ("alliance", "horde", "neutral")}}
 

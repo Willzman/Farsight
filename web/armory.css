@@ -72,6 +72,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .glyphs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px; }
 .glyph { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 5px; cursor: pointer; opacity: .6; }
 .glyph.on { opacity: 1; background: #2a2614; }
+th.sortable a { color: var(--muted); white-space: nowrap; }
+th.sortable.on a { color: var(--text); }
+th.sortable a:hover { color: var(--text); text-decoration: none; }
+label.chk { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); white-space: nowrap; }
+a.btn { padding: 5px 10px; border: 1px solid #3a3f4a; border-radius: 5px; background: #111317; color: var(--text); }
+a.btn:hover { text-decoration: none; border-color: var(--accent); }
 .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .filters input[type=number] { width: 70px; }

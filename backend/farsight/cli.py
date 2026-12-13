@@ -173,7 +173,12 @@ def main(argv=None) -> None:
     p.add_argument("--min-level", type=int)
     p.add_argument("--max-level", type=int)
     p.add_argument("--item", type=int)
-    p.add_argument("--sort", choices=["buyout", "name", "level", "time"], default="buyout")
+    p.add_argument("--subclass", type=int)
+    p.add_argument("--sort", choices=["rarity", "name", "level", "ilvl", "time", "seller", "bid", "buyout", "unit",
+                                      "count"], default="unit", help="default: buyout per item")
+    p.add_argument("--desc", action="store_true", help="reverse the sort")
+    p.add_argument("--usable-by-class", type=int, help="only what this class id can use")
+    p.add_argument("--usable-level", type=int, help="with --usable-by-class: required level at most this")
     p.add_argument("--limit", type=int, default=50)
     p = sub.add_parser("ah-history", help="price history of one item (sampled every 30 min)")
     p.add_argument("realm")
@@ -248,6 +253,8 @@ def main(argv=None) -> None:
         out = call(f"/api/{a.realm}/ah", {"q": a.query, "house": a.house, "quality": a.quality,
                                           "item_class": a.item_class, "min_level": a.min_level,
                                           "max_level": a.max_level, "item": a.item, "sort": a.sort,
+                                          "dir": "desc" if a.desc else "asc", "subclass": a.subclass,
+                                          "usable_class": a.usable_by_class, "usable_level": a.usable_level,
                                           "limit": a.limit})
     elif a.cmd == "ah-history":
         out = call(f"/api/{a.realm}/ah/history/{a.item}", {"days": a.days})

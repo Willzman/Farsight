@@ -264,7 +264,8 @@ client DBC/DB2 files on the server (`lookups.py`), items from the world DB.
 
 | CLI | API | What |
 |---|---|---|
-| `farsight ah <realm> [text] [--faction horde] [--quality 3] [--class 4] [--min-level] [--max-level] [--item] [--sort buyout\|name\|level\|time] [--limit 50]` | `GET /api/{realm}/ah?q=&house=&quality=&item_class=&subclass=&min_level=&max_level=&item=&sort=&limit=&offset=` | current auctions (cached 60 s) with item, house (from the auctioneer's faction), bid, buyout, seller, `ahbot` / `bot_seller` flags; `houses` counts per house |
+| `farsight ah <realm> [text] [--faction horde] [--quality 3] [--class 4] [--subclass 7] [--min-level] [--max-level] [--item] [--sort unit] [--desc] [--usable-by-class 4 --usable-level 90] [--limit 50]` | `GET /api/{realm}/ah?q=&house=&quality=&item_class=&subclass=&min_level=&max_level=&item=&sort=&dir=asc\|desc&usable_class=&usable_level=&limit=&offset=` | current auctions (cached 60 s) with item, house (from the auctioneer's faction), bid, buyout, seller, `ahbot` / `bot_seller` flags; `houses` counts per house. `sort`: `rarity`, `name`, `level` (required), `ilvl`, `time`, `seller`, `bid`, `buyout`, `unit` (buyout per item, default), `count`; ties by name then unit price; auctions without a buyout stay last. `usable_class` keeps what that class can use (weapon/armor proficiency from the client's `SkillRaceClassInfo.dbc`, the item's allowed classes) at `usable_level` or lower |
+| | `GET /api/item-classes` | item categories and subcategories (client `ItemClass` / `ItemSubClass`) for the AH filters |
 | `farsight ah-history <realm> <item> [--days 14]` | `GET /api/{realm}/ah/history/{item}?days=` | price history: `[t, house, listed, min_buyout, median_buyout]` per unit, sampled hourly (a row only when something changed), kept 30 days |
 
 `farsight ah stable linen --faction horde --limit 1`:
