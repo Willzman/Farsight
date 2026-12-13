@@ -27,6 +27,10 @@
       "seconds": 2
     },
     {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
       "do": "combatlog"
     },
     {

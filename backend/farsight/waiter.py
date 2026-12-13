@@ -13,8 +13,8 @@ import math
 from dataclasses import dataclass, field
 
 MAX_TIMEOUT_S = 600
-STATE_KEYS = {"hp_below", "hp_above", "dead", "alive", "map", "zone", "area", "level_at_least",
-              "in_combat", "near", "online", "offline"}
+STATE_KEYS = {"hp_below", "hp_above", "power_below", "power_above", "dead", "alive", "map", "zone", "area",
+              "level_at_least", "in_combat", "near", "online", "offline"}
 
 
 def _eq(a, b) -> bool:
@@ -56,6 +56,12 @@ def state_matches(p: dict | None, cond: dict) -> bool:
                 return False
         elif k == "hp_above":
             if not p.get("max_hp") or 100.0 * p["hp"] / p["max_hp"] <= float(v):
+                return False
+        elif k == "power_below":
+            if not p.get("max_power") or 100.0 * p["power"] / p["max_power"] >= float(v):
+                return False
+        elif k == "power_above":
+            if not p.get("max_power") or 100.0 * p["power"] / p["max_power"] <= float(v):
                 return False
         elif k == "dead":
             if p.get("life") == "alive":
