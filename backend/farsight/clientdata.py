@@ -131,18 +131,35 @@ class Check:
     def __init__(self, cid: str, title: str, severity: str, table: str, why: str):
         self.id, self.title, self.severity, self.table, self.why = cid, title, severity, table, why
         self.count = 0
-        self.samples: list[dict] = []
+        self.live: int | None = None  # rows that matter in game now (spawned / quest can be started)
+        self._live: list[dict] = []
+        self._other: list[dict] = []
+        self.patterns: Counter | None = None
 
-    def add(self, **row) -> None:
+    def add(self, live: bool | None = None, **row) -> None:
+        """live=None: the check has no notion of live; else live rows are counted and listed first."""
         self.count += 1
-        if len(self.samples) < SAMPLES:
-            self.samples.append(row)
+        if live is not None:
+            self.live = (self.live or 0) + (1 if live else 0)
+            row["live"] = bool(live)
+        target = self._live if live else self._other
+        if len(target) < SAMPLES:
+            target.append(row)
+
+    def pattern(self, key) -> None:
+        if self.patterns is None:
+            self.patterns = Counter()
+        self.patterns[key] += 1
 
     def out(self, samples: bool = True) -> dict:
         d = {"id": self.id, "title": self.title, "severity": self.severity, "table": self.table,
              "why": self.why, "count": self.count}
+        if self.live is not None:
+            d["live"] = self.live
+        if self.patterns:
+            d["patterns"] = [{"what": k, "count": n} for k, n in self.patterns.most_common(25)]
         if samples:
-            d["samples"] = self.samples
+            d["samples"] = (self._live + self._other)[:SAMPLES]
         return d
 
 
@@ -197,6 +214,13 @@ class DataChecks:
                        "spell1, spell2, spell3, spell4, spell5, spell6, spell7, spell8, VehicleId, family "
                        "FROM creature_template")
         templates = {r["entry"]: r["name"] for r in ct}
+        spawned_c = {r["id"] for r in self.q(w, "SELECT DISTINCT id FROM creature")}
+        spawned_go = {r["id"] for r in self.q(w, "SELECT DISTINCT id FROM gameobject")}
+        startable = {r["quest"] for r in self.q(w, "SELECT s.quest FROM creature_queststarter s "
+                                                   "JOIN (SELECT DISTINCT id FROM creature) c ON c.id = s.id "
+                                                   "UNION SELECT s.quest FROM gameobject_queststarter s "
+                                                   "JOIN (SELECT DISTINCT id FROM gameobject) g ON g.id = s.id "
+                                                   "UNION SELECT startquest FROM item_template WHERE startquest > 0")}
         c_disp = new("creature_display", "Creature template uses a display id the client doesn't have", "error",
                      "creature_template.modelid1-4", "the creature is invisible or shows as a cube in game")
         c_nomodel = new("creature_no_model", "Creature template has no display id at all", "error",
@@ -212,21 +236,21 @@ class DataChecks:
         for r in ct:
             models = [r[f"modelid{i}"] for i in range(1, 5) if r[f"modelid{i}"]]
             if not models:
-                c_nomodel.add(entry=r["entry"], name=r["name"])
+                c_nomodel.add(r["entry"] in spawned_c, entry=r["entry"], name=r["name"])
             for m in models:
                 if m not in cd.creature_display:
-                    c_disp.add(entry=r["entry"], name=r["name"], display=m)
+                    c_disp.add(r["entry"] in spawned_c, entry=r["entry"], name=r["name"], display=m)
             for f in ("faction_A", "faction_H"):
                 if r[f] and r[f] not in cd.faction_templates:
-                    c_fac.add(entry=r["entry"], name=r["name"], field=f, faction=r[f])
+                    c_fac.add(r["entry"] in spawned_c, entry=r["entry"], name=r["name"], field=f, faction=r[f])
             for i in range(1, 9):
                 s = r[f"spell{i}"]
                 if s and s not in cd.spells:
-                    c_spell.add(entry=r["entry"], name=r["name"], field=f"spell{i}", spell=s)
+                    c_spell.add(r["entry"] in spawned_c, entry=r["entry"], name=r["name"], field=f"spell{i}", spell=s)
             if r["VehicleId"] and r["VehicleId"] not in cd.vehicles:
-                c_veh.add(entry=r["entry"], name=r["name"], vehicle=r["VehicleId"])
+                c_veh.add(r["entry"] in spawned_c, entry=r["entry"], name=r["name"], vehicle=r["VehicleId"])
             if r["family"] and r["family"] not in cd.families:
-                c_fam.add(entry=r["entry"], name=r["name"], family=r["family"])
+                c_fam.add(r["entry"] in spawned_c, entry=r["entry"], name=r["name"], family=r["family"])
 
         c_addon = new("addon_aura", "Creature addon aura isn't in the client's Spell.dbc", "warn",
                       "creature_template_addon/creature_addon.auras", "the aura is skipped at spawn")
@@ -249,14 +273,16 @@ class DataChecks:
         gt = self.q(w, "SELECT entry, name, type, displayId, faction FROM gameobject_template")
         go_templates = {r["entry"]: r["name"] for r in gt}
         c_godisp = new("go_display", "Gameobject display id isn't in GameObjectDisplayInfo.dbc", "error",
-                       "gameobject_template.displayId", "the object is invisible (some types, e.g. traps, are meant to be)")
+                       "gameobject_template.displayId",
+                       "the object is invisible; for traps, spell focuses and aura generators that's often on purpose")
         c_gofac = new("go_faction", "Gameobject faction isn't a client FactionTemplate", "warn",
                       "gameobject_template.faction", "")
         for r in gt:
             if r["displayId"] and r["displayId"] not in cd.go_display:
-                c_godisp.add(entry=r["entry"], name=r["name"], type=r["type"], display=r["displayId"])
+                c_godisp.add(r["entry"] in spawned_go, entry=r["entry"], name=r["name"], type=r["type"],
+                             display=r["displayId"], invisible_type=r["type"] in (6, 8, 30))
             if r["faction"] and r["faction"] not in cd.faction_templates:
-                c_gofac.add(entry=r["entry"], name=r["name"], faction=r["faction"])
+                c_gofac.add(r["entry"] in spawned_go, entry=r["entry"], name=r["name"], faction=r["faction"])
 
         # spawns -----------------------------------------------------------------
         c_orphan = new("spawn_no_template", "Spawn whose template doesn't exist", "error",
@@ -265,8 +291,9 @@ class DataChecks:
                     "nobody can ever see it")
         c_off = new("spawn_off_grid", "Spawn outside the map grid (|x| or |y| > 17066)", "error",
                     "creature/gameobject.position_x/y", "")
-        c_phase = new("spawn_phase", "Spawn phaseId isn't in Phase.dbc", "warn", "creature/gameobject.phaseId",
-                      "the spawn is never visible")
+        c_phase = new("spawn_phase", "Spawn phaseId isn't in the client's Phase.dbc (server-only phase)", "info",
+                      "creature/gameobject.phaseId",
+                      "fine for who sees it (the server decides), but the client can't use it for terrain swaps")
         c_cmodel = new("spawn_model", "Spawn overrides the display with one the client doesn't have", "error",
                        "creature.modelid", "")
         for kind, tmpl in (("creature", templates), ("gameobject", go_templates)):
@@ -310,6 +337,8 @@ class DataChecks:
                     diff[f] = {"server": r[f], "client": ci[i]}
             if diff:
                 c_idiff.add(entry=e, name=r["name"], differs=diff)
+                for f, v in diff.items():
+                    c_idiff.pattern(f"{f}: server {v['server']}, client {v['client']}")
 
         c_iref = new("item_missing", "Reference to an item that exists nowhere", "error",
                      "loot / npc_vendor / creature_equip_template / quest_template",
@@ -319,7 +348,7 @@ class DataChecks:
                       "disenchant_loot_template", "fishing_loot_template", "prospecting_loot_template",
                       "milling_loot_template", "spell_loot_template", "mail_loot_template"):
             try:
-                rows = self.q(w, f"SELECT entry, item FROM {table} WHERE mincountOrRef >= 0")
+                rows = self.q(w, f"SELECT entry, item FROM {table} WHERE mincountOrRef >= 0 AND item >= 0")  # < 0: currency
             except Exception:  # noqa: BLE001  (table missing in this world DB)
                 continue
             for r in rows:
@@ -336,10 +365,11 @@ class DataChecks:
                 v = r[f"itemEntry{i}"]
                 if not v:
                     continue
-                if v not in all_items:
+                # NPC weapons only need the client's Item.db2 (display), not a full item
+                if v not in cd.items and v not in db_items:
                     c_iref.add(table="creature_equip_template", entry=r["entry"], item=v)
                 elif v not in cd.items:
-                    c_equip.add(entry=r["entry"], id=r["id"], item=v)
+                    c_equip.add(r["entry"] in spawned_c, entry=r["entry"], id=r["id"], item=v)
 
         # quests -------------------------------------------------------------------
         qcols = ["RewardItemId1", "RewardItemId2", "RewardItemId3", "RewardItemId4"] + \
@@ -355,11 +385,11 @@ class DataChecks:
         for r in qt:
             for f in ("RewardSpell", "RewardSpellCast", "SourceSpellId"):
                 if r[f] and r[f] > 0 and r[f] not in cd.spells:
-                    c_qspell.add(quest=r["Id"], title=r["Title"], field=f, spell=r[f])
+                    c_qspell.add(r["Id"] in startable, quest=r["Id"], title=r["Title"], field=f, spell=r[f])
             for f, s in (("RewardTitleId", cd.titles), ("RewardSkillId", cd.skills),
                          ("RequiredSkillId", cd.skills), ("PointMapId", cd.maps)):
                 if r[f] and r[f] not in s:
-                    c_qref.add(quest=r["Id"], title=r["Title"], field=f, value=r[f])
+                    c_qref.add(r["Id"] in startable, quest=r["Id"], title=r["Title"], field=f, value=r[f])
             for f in qcols:
                 if r[f] and r[f] not in all_items:
                     c_iref.add(table="quest_template", entry=r["Id"], field=f, item=r[f])
@@ -370,7 +400,7 @@ class DataChecks:
             bad = ((t in (0, 3) and o not in templates) or (t == 1 and o not in all_items)
                    or (t == 2 and o not in go_templates) or (t == 5 and o not in cd.spells))
             if bad:
-                c_qobj.add(quest=r["questId"], objective=r["id"], type=t, object=o,
+                c_qobj.add(r["questId"] in startable, quest=r["questId"], objective=r["id"], type=t, object=o,
                            title=quests.get(r["questId"]))
 
         # quest POIs -----------------------------------------------------------------
@@ -391,22 +421,23 @@ class DataChecks:
             if r["questId"] not in quests:
                 c_poiq.add(quest=r["questId"], poi=r["id"])
             if r["mapid"] not in cd.maps or (r["WorldMapAreaId"] and r["WorldMapAreaId"] not in cd.wma):
-                c_poi.add(quest=r["questId"], poi=r["id"], map=r["mapid"], wma=r["WorldMapAreaId"])
+                c_poi.add(r["questId"] in startable, quest=r["questId"], poi=r["id"], map=r["mapid"],
+                          wma=r["WorldMapAreaId"], title=quests.get(r["questId"]))
                 continue
             wa = cd.wma.get(r["WorldMapAreaId"])
             if wa and wa["map"] != r["mapid"]:
-                c_poimap.add(quest=r["questId"], poi=r["id"], map=r["mapid"], wma=r["WorldMapAreaId"],
+                c_poimap.add(r["questId"] in startable, quest=r["questId"], poi=r["id"], map=r["mapid"], wma=r["WorldMapAreaId"],
                              wma_map=wa["map"], wma_name=wa["name"])
             p = pts.get(key)
             if not p:
-                c_poinone.add(quest=r["questId"], poi=r["id"], title=quests.get(r["questId"]))
+                c_poinone.add(r["questId"] in startable, quest=r["questId"], poi=r["id"], title=quests.get(r["questId"]))
             elif wa and wa["x_top"] != wa["x_bottom"]:
                 xlo, xhi = sorted((wa["x_top"], wa["x_bottom"]))
                 ylo, yhi = sorted((wa["y_left"], wa["y_right"]))
                 pad = 0.1 * max(xhi - xlo, yhi - ylo)
                 out = [pt for pt in p if not (xlo - pad <= pt[0] <= xhi + pad and ylo - pad <= pt[1] <= yhi + pad)]
                 if len(out) == len(p):
-                    c_poiout.add(quest=r["questId"], poi=r["id"], title=quests.get(r["questId"]),
+                    c_poiout.add(r["questId"] in startable, quest=r["questId"], poi=r["id"], title=quests.get(r["questId"]),
                                  wma=r["WorldMapAreaId"], wma_name=wa["name"], first_point=p[0])
 
         # area triggers -------------------------------------------------------------
@@ -452,9 +483,14 @@ class DataChecks:
 
         report = {"realm": realm, "world_db": w, "t": int(time.time() * 1000), "by": actor,
                   "seconds": round(time.time() - t0, 1), "client": self.cd.summary()["counts"],
-                  "checks": [c.out() for c in sorted(checks, key=lambda c: (SEVERITY_ORDER[c.severity], -c.count))]}
+                  "checks": [c.out() for c in sorted(checks, key=lambda c: (SEVERITY_ORDER[c.severity],
+                                                                             -(c.live if c.live is not None else c.count),
+                                                                             -c.count))]}
         report["totals"] = {s: sum(c["count"] for c in report["checks"] if c["severity"] == s)
                             for s in ("error", "warn", "info")}
+        # rows that matter in game now: live where the check knows it, else every row
+        report["totals_live"] = {s: sum(c.get("live", c["count"]) for c in report["checks"] if c["severity"] == s)
+                                 for s in ("error", "warn", "info")}
         prev = self.last(realm)
         if prev:
             before = {c["id"]: c["count"] for c in prev["checks"]}
