@@ -13,7 +13,7 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
   `modules/mod-farsight`, on branch `feature/world-viewer`. Fork branches: `main` (upstream mirror,
   never commit), `Development` (DEV realm, default, where fork PRs go), `Stable` (STABLE realm, only
   updated when the owner merges Development into it). Work goes on its own branch and a PR; never
-  merge it yourself. Base/target branch for `feature/world-viewer`: see Q1 in `docs/PHASE1-2.md`.
+  merge it yourself. `feature/world-viewer` is based on `Development` and PR'd into `Development` (owner, 2026-12-12).
 - Ideally clone both side by side so the SkyFire source can be read while working here.
 
 ## Hard rules

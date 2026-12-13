@@ -1,6 +1,7 @@
 # Phases 1 and 2: findings and plan
 
-Status: **draft, waiting for the owner's approval** (2026-12-12). No module code is written yet.
+Status: **draft** (2026-12-12). Decided by the owner on 2026-12-12: Q1 (base `Development`), Q2
+(STABLE restarted, cause fixed), Q3 (boss hook: yes). No module code is written yet.
 
 Source checked: the fork `Willzman/SkyFire_548`, `Development` at `ff3b5d8491` (`Stable` is at
 `039071dc50`, 981 commits behind `Development`). Host facts are in `docs/PLAN.md` → Context.
@@ -109,7 +110,8 @@ Asio. So `mod-farsight` needs **no new dependency**.
 
 ## 2. Phase 1: `mod-farsight` (server module)
 
-Branch `feature/world-viewer` in the fork (base branch: see Q1), folder `modules/mod-farsight`.
+Branch `feature/world-viewer` in the fork, from `Development`, PR into `Development` (Q1), folder
+`modules/mod-farsight`.
 
 **Files**
 ```
@@ -208,17 +210,20 @@ don't notice it).
 
 ## 4. Open questions
 
-1. **Base branch for `feature/world-viewer`.** You asked for it to come from `stable`. In the fork the
+1. **Decided (2026-12-12): `Development`.** Base branch for `feature/world-viewer`. You asked for it to come from `stable`. In the fork the
    branch is `Stable`, and it is **981 commits behind `Development`**. The DEV realm (where Phase 1 is
    tested, since STABLE is view-only) runs `Development`; building a `Stable`-based branch there would
    roll the DEV realm back by 981 commits while testing. The workspace rules also send every fork PR
    into `Development`. Recommendation: branch from `Development`, PR into `Development`; it reaches
    STABLE with your next Development → Stable merge. Since the module is a new folder plus one small
    hook, it would merge cleanly into either branch. Which do you want?
-2. **The STABLE worldserver is down.** It stopped on 2026-12-08 at 06:24 (exit code 2, the
+2. **Done (2026-12-12).** Cause: unattended-upgrades upgraded `mysql-server`, which stopped MySQL
+   and, through `Requires=mysql.service`, every SkyFire unit; nothing started them again. Fixed with a
+   MySQL drop-in that `Wants=` the SkyFire units (see `~/skyfire/SETUP_NOTES.md`). Original question:
+   the STABLE worldserver was down. It stopped on 2026-12-08 at 06:24 (exit code 2, the
    `server restart` code), and systemd did not restart it (0 restarts, unit "failed"). Do you want me to
    start it (`sudo systemctl start skyfire-world-stable`) and look into why it didn't come back?
-3. **One core hook for boss encounters** (`OnEncounterStateChange`, from `InstanceScript::SetBossState`).
+3. **Decided (2026-12-12): yes.** One core hook for boss encounters (`OnEncounterStateChange`, from `InstanceScript::SetBossState`).
    OK to add it in the same PR?
 4. **Bot AI state in the snapshot** needs mod-playerbots to expose a small read-only accessor (active
    strategies, current action, master). That is a mod-playerbots change, so it goes to both repos

@@ -9,7 +9,7 @@
     branch, runs on the DEV realm, every fork PR targets it; `Stable` = runs on the STABLE realm and
     only changes when the owner merges `Development` into it. Work goes on its own branch
     (`port/...` in the fork, `feature/world-viewer` for Farsight), PR'd into `Development`; never
-    merged by the agent. (See open question Q1 in `docs/PHASE1-2.md` on the base branch.)
+    merged by the agent. `feature/world-viewer` is based on `Development` (owner, 2026-12-12).
   - The fork has a `modules/` folder: every `modules/<name>/src` is compiled in and must define
     `Add<name_with_underscores>Scripts()`; `modules/<name>/conf/*.conf.dist` is installed to
     `<prefix>/etc/`. Current modules: mod-playerbots, mod-ahbot, mod-autobal-skyfire, mod-qol,
