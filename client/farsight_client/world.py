@@ -129,6 +129,9 @@ class WorldSession:
         self.max_events = max_events
         self.counts: dict[str, int] = {}
         self.unknown_opcodes: dict[int, int] = {}
+        # ids seen in incoming packets, per kind (spell, item, map) -> {id: [count, first opcode]}, for
+        # checking against the client's own data files (the backend does that: the client has no DBCs)
+        self.seen_ids: dict[str, dict[int, list]] = {"spell": {}, "item": {}, "map": {}}
         self.state = "new"
         self.character: Character | None = None
         self.position: dict | None = None
@@ -138,6 +141,16 @@ class WorldSession:
         self.last_rx = time.time()
 
     # ------------------------------------------------------------------ plumbing
+    def _seen(self, kind: str, opcode: str, *ids: int) -> None:
+        d = self.seen_ids[kind]
+        for i in ids:
+            if not i:
+                continue
+            if i in d:
+                d[i][0] += 1
+            elif len(d) < 20000:
+                d[i] = [1, opcode]
+
     def _event(self, kind: str, **data) -> None:
         ev = Event(time.time(), kind, data)
         self.events.append(ev)
@@ -221,6 +234,14 @@ class WorldSession:
                     if not fut.done():
                         fut.set_exception(WorldError(self.error or "connection closed"))
 
+    def _dispatch_new_world(self, data: bytes) -> None:
+        if not self.character:
+            return
+        x, m, y, z, o = struct.unpack_from("<fIfff", data)
+        self.send("MSG_MOVE_WORLDPORT_ACK", b"")
+        self.position.update(map=m, x=round(x, 2), y=round(y, 2), z=round(z, 2), o=round(o, 3))
+        self._event("teleported", map=m, x=round(x, 2), y=round(y, 2), z=round(z, 2), far=True)
+
     def _dispatch(self, name: str | None, data: bytes) -> None:
         if name == "SMSG_TIME_SYNC_REQUEST":
             counter = struct.unpack_from("<I", data)[0]
@@ -228,6 +249,27 @@ class WorldSession:
             self.send("CMSG_TIME_SYNC_RESPONSE", struct.pack("<II", counter, ticks))
         elif name == "SMSG_MESSAGECHAT":
             self._event("chat", **parse_chat(data))
+        elif name == "SMSG_SEND_KNOWN_SPELLS":
+            # Player::SendInitialSpells: bit, 22-bit count, then u32 spell ids
+            r = Reader(data)
+            r.bit()
+            n = r.bits(22)
+            self._seen("spell", name, *(r.u32() for _ in range(n)))
+        elif name == "SMSG_LEARNED_SPELL":
+            r = Reader(data)
+            n = r.bits(22)
+            r.bit()
+            ids = [r.u32() for _ in range(n)]
+            self._seen("spell", name, *ids)
+            self._event("learned_spell", spells=ids)
+        elif name == "SMSG_ITEM_PUSH_RESULT":
+            from .actions import parse_item_push
+            ip = parse_item_push(data)
+            self._seen("item", name, ip["item"])
+            self._event("item_push", **ip)
+        elif name == "SMSG_NEW_WORLD" and data:
+            self._seen("map", name, struct.unpack_from("<fI", data)[1])
+            self._dispatch_new_world(data)
         elif name == "SMSG_AUCTION_BIDDER_NOTIFICATION":
             # AuctionHouseHandler.cpp SendAuctionBidderNotification: won (bidder = us) or outbid (= new bidder)
             r = Reader(data)
@@ -243,9 +285,11 @@ class WorldSession:
             r.u32()
             aid = r.u32()
             me = self.character.guid if self.character else -1
+            self._seen("item", name, item)
             self._event("ah_won" if Reader.guid(v) == me else "ah_outbid", auction=aid, item=item)
         elif name == "SMSG_AUCTION_OWNER_NOTIFICATION":
             _z, aid, item, _z2, delay, bid = struct.unpack_from("<IIIIfQ", data)
+            self._seen("item", name, item)
             self._event("ah_sold", auction=aid, item=item, price=bid, mail_delay_s=int(delay))
         elif name == "SMSG_MOVE_TELEPORT" and self.character:
             from .actions import read_movement, teleport_ack
@@ -257,14 +301,11 @@ class WorldSession:
         elif name == "SMSG_INVENTORY_CHANGE_FAILURE" and data:
             from .actions import parse_equip_error
             self._event("equip_error", **parse_equip_error(data))
-        elif name == "SMSG_NEW_WORLD" and self.character:
-            x, m, y, z, o = struct.unpack_from("<fIfff", data)
-            self.send("MSG_MOVE_WORLDPORT_ACK", b"")
-            self.position.update(map=m, x=round(x, 2), y=round(y, 2), z=round(z, 2), o=round(o, 3))
-            self._event("teleported", map=m, x=round(x, 2), y=round(y, 2), z=round(z, 2), far=True)
         elif name == "SMSG_CAST_FAILED":
             from .actions import parse_cast_failed
-            self._event("cast_failed", **parse_cast_failed(data))
+            cf = parse_cast_failed(data)
+            self._seen("spell", name, cf["spell"])
+            self._event("cast_failed", **cf)
         elif name == "SMSG_RECEIVED_MAIL":
             self._event("new_mail")
         elif name == "SMSG_LOGOUT_COMPLETE":
@@ -365,6 +406,7 @@ class WorldSession:
             self.state = "char_select"
             raise WorldError(f"character login failed: {LOGIN_FAILED.get(data[0], data[0])}")
         x, o, y, m, z = _verify_world(data)
+        self._seen("map", "SMSG_LOGIN_VERIFY_WORLD", m)
         self.character = char
         self.position = {"map": m, "x": round(x, 2), "y": round(y, 2), "z": round(z, 2), "o": round(o, 3)}
         self.state = "in_world"

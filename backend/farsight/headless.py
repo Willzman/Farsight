@@ -52,6 +52,7 @@ class HeadlessClients:
         self._reaper: asyncio.Task | None = None
         self._login_tries: dict[int, list[float]] = {}
         self._names_cache: dict[tuple[str, int], str | None] = {}
+        self.clientdata = None  # set by main: ClientData, for checking ids in incoming packets
 
     # ------------------------------------------------------------------ guards
     def _realm(self, realm: str):
@@ -366,9 +367,40 @@ class HeadlessClients:
         return self._names_cache[key]
 
     def packets(self, sid: int) -> dict:
-        w = self._get(sid)["world"]
+        s = self._get(sid)
+        w = s["world"]
         return {"id": sid, "counts": dict(sorted(w.counts.items(), key=lambda kv: -kv[1])),
-                "unknown_opcodes": {f"0x{k:04X}": v for k, v in w.unknown_opcodes.items()}}
+                "unknown_opcodes": {f"0x{k:04X}": v for k, v in w.unknown_opcodes.items()},
+                "id_checks": self.id_checks(s["realm"], w)}
+
+    def id_checks(self, realm: str, w) -> dict:
+        """Spell, item and map ids seen in incoming packets, checked against the client's own files:
+        an id the server sends that the client doesn't have is a broken spell/item/map in game. Items the
+        client lacks but item_template has are `server_only` (the client asks the server about those)."""
+        cd = self.clientdata.ensure() if self.clientdata else None
+        if cd is None or cd.error:
+            return {"error": "client data not loaded" + (f": {cd.error}" if cd else "")}
+        known = {"spell": cd.spells, "map": cd.maps}
+        out = {}
+        for kind, seen in w.seen_ids.items():
+            ids = list(seen)
+            if kind == "item":
+                missing = [i for i in ids if i not in cd.items and i not in cd.items_sparse]
+            else:
+                missing = [i for i in ids if i not in known[kind]]
+            res = {"seen": len(ids), "not_in_client": [{"id": i, "count": seen[i][0], "opcode": seen[i][1]}
+                                                      for i in sorted(missing)[:50]]}
+            if kind == "item" and missing and self.names:
+                ph = ",".join(["%s"] * len(missing))
+                on_server = {r["entry"] for r in self.names.query(
+                    self.cfg.realms[realm].world_db, f"SELECT entry FROM item_template WHERE entry IN ({ph})",
+                    tuple(missing))}
+                for x in res["not_in_client"]:
+                    x["server_only"] = x["id"] in on_server
+            out[kind] = res
+        out["note"] = ("creature and quest ids are not checked: the 5.4.8 client has no file for them (it asks "
+                       "the server)")
+        return out
 
     # ------------------------------------------------------------------ Auction House (remote sessions)
     def _remote(self, sid: int) -> dict:

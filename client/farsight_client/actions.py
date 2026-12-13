@@ -368,6 +368,38 @@ async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 2.0) 
     return {"spell": spell, "ok": True, "result": "sent"}
 
 
+def parse_item_push(data: bytes) -> dict:
+    """SMSG_ITEM_PUSH_RESULT as Player::SendNewItem writes it."""
+    r = Reader(data)
+    im, iv, pm, pv = [0] * 8, [0] * 8, [0] * 8, [0] * 8
+    flags = {}
+    for k in ("i2", "p4", "i5", "chat", "p1", "received", "i4", "p6", "p5", "p7", "p0", "i0", "i7", "p2", "i6",
+              "bonus", "p3", "i1", "created", "i3"):
+        b = r.bit()
+        if k[0] in "ip" and k[1:].isdigit():
+            (im if k[0] == "i" else pm)[int(k[1])] = b
+        else:
+            flags[k] = b
+    r.guid_bytes(pm, pv, 1)
+    r.guid_bytes(im, iv, 1)
+    r.u32()
+    r.guid_bytes(im, iv, 0)
+    r.guid_bytes(pm, pv, 5, 2)
+    r.u32()
+    r.guid_bytes(im, iv, 7)
+    r.u32()
+    item = r.u32()
+    r.i32()
+    r.guid_bytes(im, iv, 6)
+    r.u32()
+    total = r.u32()
+    r.guid_bytes(im, iv, 2)
+    r.guid_bytes(pm, pv, 0)
+    count = r.u32()
+    return {"item": item, "count": count, "in_bags": total, "received": bool(flags["received"]),
+            "created": bool(flags["created"])}
+
+
 def parse_cast_failed(data: bytes) -> dict:
     r = Reader(data)
     spell, res, count = r.u32(), r.u32(), r.u8()

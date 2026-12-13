@@ -53,6 +53,7 @@ class Farsight:
         self.clientdata = ClientData(cfg.dbc_dir)
         self.datachecks = DataChecks(cfg, self.names, self.store, self.game, self.clientdata)
         self.headless = HeadlessClients(cfg, self.store, self.names)
+        self.headless.clientdata = self.clientdata
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:
