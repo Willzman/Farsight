@@ -10,8 +10,10 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 
 - This repo: `Willzman/Farsight`, which holds the backend, CLI, web UI, client-data tools, headless client, and test runner.
 - Server fork: `Willzman/SkyFire_548`. The server module `mod-farsight` lives there in
-  `modules/mod-farsight`, on branch `feature/world-viewer`. Never commit to its `main` (upstream mirror);
-  work goes on `feature/...` branches, merged into `stable` via PR.
+  `modules/mod-farsight`, on branch `feature/world-viewer`. Fork branches: `main` (upstream mirror,
+  never commit), `Development` (DEV realm, default, where fork PRs go), `Stable` (STABLE realm, only
+  updated when the owner merges Development into it). Work goes on its own branch and a PR; never
+  merge it yourself. Base/target branch for `feature/world-viewer`: see Q1 in `docs/PHASE1-2.md`.
 - Ideally clone both side by side so the SkyFire source can be read while working here.
 
 ## Hard rules

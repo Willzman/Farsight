@@ -2,24 +2,66 @@
 
 ## Context
 
-- **Server:** WoW Mists of Pandaria 5.4.8 (build 18414; verify) private server based on
-  [Willzman/SkyFire_548](https://github.com/Willzman/SkyFire_548), a fork of ProjectSkyfire/SkyFire_548.
-  - Branches: `main` = mirror of upstream (never commit to it), `stable` = deployed server,
-    `feature/...` = new work merged into `stable` via PR.
-  - The fork has a `modules/` folder for self-contained modules. Keep core edits minimal;
-    add ScriptMgr hooks only when a module needs them.
-- **Host:** Lenovo ThinkCentre M720q, Ubuntu Server 24.04, on the LAN. All Farsight server-side parts
-  (module, backend, web UI, test runner, headless clients) run here, 24/7.
-- **Network access:** the user's devices share a private **ZeroTier** network. **ZeroNSd** runs on the
-  M720q to give members DNS names under `home.arpa`; Farsight is reached at `http://farsight.home.arpa`.
-  Plain HTTP to start (ZeroTier encrypts traffic); HTTPS via a reverse proxy is optional later.
-- **Windows PC:** holds the 5.4.8 client. Used for one-time client-data extraction (copy results to the
-  M720q), the real client + addon/launcher reporting, development, and viewing Farsight in a browser.
-- **Realms:** a **DEV** realm and a **STABLE** realm. At most ~4 real players.
-- **Bots:** the dev realm runs playerbots (ported from ProjectSkyFire-Modules/mod-playerbots and
-  LoA-Pandaria-Playerbots).
+- **Server:** WoW Mists of Pandaria 5.4.8 (build 18414, confirmed in `Opcodes.cpp`) private server
+  based on [Willzman/SkyFire_548](https://github.com/Willzman/SkyFire_548), a fork of
+  ProjectSkyfire/SkyFire_548.
+  - Branches (capitalised): `main` = mirror of upstream (never commit to it); `Development` = default
+    branch, runs on the DEV realm, every fork PR targets it; `Stable` = runs on the STABLE realm and
+    only changes when the owner merges `Development` into it. Work goes on its own branch
+    (`port/...` in the fork, `feature/world-viewer` for Farsight), PR'd into `Development`; never
+    merged by the agent. (See open question Q1 in `docs/PHASE1-2.md` on the base branch.)
+  - The fork has a `modules/` folder: every `modules/<name>/src` is compiled in and must define
+    `Add<name_with_underscores>Scripts()`; `modules/<name>/conf/*.conf.dist` is installed to
+    `<prefix>/etc/`. Current modules: mod-playerbots, mod-ahbot, mod-autobal-skyfire, mod-qol,
+    mod-example. Keep core edits minimal; add ScriptMgr hooks only when a module needs them.
+- **Host:** Lenovo ThinkCentre M720q (hostname `mopserverpc`), Ubuntu Server 24.04.5, 6 cores, 16 GB
+  RAM (both worldservers together use ~7.7 GB), 232 GB disk with ~157 GB free (2026-12-12). LAN IP
+  192.168.1.205. All Farsight server-side parts (module, backend, web UI, test runner, headless
+  clients) run here, 24/7. Server layout and how-tos: `~/skyfire/SETUP_NOTES.md` on the host.
+- **Network access:** the user's devices share a private **ZeroTier** network (`MoPServerLAN`,
+  `272f5eae16ad027e`); the M720q is `10.147.19.198` on interface `ztre47hldi`. **ZeroNSd is not
+  installed yet** (Phase 2 networking task) and nothing listens on :80. UFW is active: a rule
+  allowing 80/tcp from `10.147.19.0/24` will be needed. Farsight will be reached at
+  `http://farsight.home.arpa`. Plain HTTP to start (ZeroTier encrypts traffic); HTTPS via a reverse
+  proxy is optional later.
+- **Windows PC:** holds the 5.4.8 client (played from `C:\WoW-5.4.8-18414-enUS`; a reference copy of
+  the client is in the dev workspace). Used for client-data extraction, the real client +
+  addon/launcher reporting, development, and viewing Farsight in a browser. The M720q already has the
+  server extractor output in `~/skyfire/data` (dbc, db2, maps, vmaps, mmaps, cameras; 5.1 GB), so
+  DBC/DB2 cross-checks can run there; minimap/worldmap tiles and icons are not extracted yet.
+- **Realms** (at most ~4 real players):
+
+  | | STABLE | DEV |
+  |---|---|---|
+  | Realm id / name | 1 `Stable` | 2 `Development` |
+  | World port | 8085 | 8086 |
+  | RA (127.0.0.1) | 3443 | 3444 |
+  | SOAP (disabled on both) | 7878 | 7879 |
+  | Databases | `world_stable`, `characters_stable` | `world_dev`, `characters_dev` |
+  | Source / install | `~/skyfire/src-stable` / `~/skyfire/stable` | `~/skyfire/src-dev` / `~/skyfire/dev` |
+  | systemd unit | `skyfire-world-stable` | `skyfire-world-dev` |
+  | Logs | `~/skyfire/stable/logs` | `~/skyfire/dev/logs` |
+
+  Shared `auth` DB and authserver (`skyfire-auth`, port 3724, classic SRP6 login; the Battle.net
+  "Authnet" listener on 1119 is disabled), run from the Stable install. Both realms use
+  `MapUpdate.Threads = 1` and `PlayerSaveInterval = 900000` (15 min; stats saved on logout only).
+- **Bots:** the fork's `modules/mod-playerbots` (the owner's module, also `Willzman/mod-tester-playerbots`;
+  behaviour references AzerothCore mod-playerbots and LoA-Pandaria-Playerbots). On DEV: enabled, 10
+  random bots. On STABLE: disabled. Bot accounts are recognised **only by username prefix** (no flag
+  column): `RNDBOT…` (random bots) and `RNDBOTTEST…` (tester bots), set by
+  `Playerbots.RandomBots.AccountPrefix`. The AH bot (`mod-ahbot`) uses account `AHBOT`.
+- **Auction House and bots:** mod-playerbots has **no auction house code at all**, so bots can't use
+  the AH. Separately, `mod-ahbot` (seller + buyer) is **on for STABLE** and off on DEV; it is a
+  realm feature, not a tester bot, but its account must be treated as a bot account (no sign-in, no
+  remote features).
 - **Client:** full 5.4.8 client (MPQ archives) on a Windows PC, plus a custom launcher:
   [Willzman/MoP-5.4.8-Launcher](https://github.com/Willzman/MoP-5.4.8-Launcher).
+- **Already on the host:** nightly backup at 04:30 (`~/skyfire/backup.sh`: auth, characters_*,
+  world_*; 7 days local + copy to the NAS, kept 30 days); a feedback upload API on 0.0.0.0:8443
+  (`skyfire-feedback-api`, firewalled to LAN + ZeroTier) with a GitHub-issue worker. There is **no
+  auto-updater** yet: realms are rebuilt by hand. Python 3.12.3 is installed; `python3-venv` is not.
+  MySQL 8 on 127.0.0.1:3306; the `skyfire` user has ALL on the game DBs and there is no SELECT-only
+  user yet.
 - **Primary user is an AI agent** (Claude) doing most in-game testing. Everything must be usable as
   compact, documented JSON (HTTP API + a CLI that prints JSON), not just as a web page. The web UI is
   for the human to watch along.
@@ -42,7 +84,8 @@ Propose changes if you find better options, but explain why.
 
 ### Server side: `mod-farsight`
 
-In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight`.
+In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight`. Phase 1 design
+and source findings: `docs/PHASE1-2.md`.
 
 - Snapshot of all players/bots (and creatures near players) at ~1 Hz, taken safely relative to the
   map update threads. **Check how SkyFire's MapUpdater threading works first.**
@@ -50,8 +93,9 @@ In the SkyFire fork, branch `feature/world-viewer`, folder `modules/mod-farsight
   loot, errors.
 - Served over a small HTTP + WebSocket endpoint. **Localhost-only bind, token auth, read-only.**
   Only the Farsight backend on the same machine talks to it.
-- Config in `modules/mod-farsight.conf`: enable flag, bind address, port, token, snapshot rate,
-  creature radius.
+- Config in `modules/mod-farsight/conf/farsight.conf.dist`, installed as `<prefix>/etc/farsight.conf`
+  (how the fork's module CMake works): enable flag, bind address, port, token, snapshot rate,
+  creature radius, performance budget.
 
 ### Server side: `mod-farsight-remote` (later, with the remote features)
 
@@ -66,7 +110,7 @@ AH mail it produces) **from wherever the character is**, the way Blizzard's Remo
   sessions. All other rules still apply: gold, bids/buyouts, faction house, deposits, mail delivery.
 - Remote sessions are flagged securely (e.g. a session marker only the headless client on localhost
   can set, checked server-side); a normal game client can never get the bypass.
-- Enabled per realm in `modules/mod-farsight-remote.conf`: STABLE for players, DEV for admin testing.
+- Enabled per realm in `<prefix>/etc/farsight_remote.conf`: STABLE for players, DEV for admin testing.
 - Pick the auction house by the character's faction (Alliance/Horde), as the real Remote AH did.
 - Guild chat and calendar RSVP don't need proximity, so they need nothing from this module.
 
@@ -104,8 +148,11 @@ Two realms means two worldservers, so each loads its own copy of `mod-farsight` 
 | `mod-farsight` in the DEV worldserver | 127.0.0.1 | **8095** |
 | `mod-farsight` in the STABLE worldserver | 127.0.0.1 | **8096** |
 
-Usual SkyFire defaults to avoid: authserver 3724, worldserver 8085 (the second realm uses its own),
-SOAP 7878, RA 3443, MySQL 3306.
+Ports already in use on the M720q (checked 2026-12-12): SSH 22, authserver 3724, STABLE world 8085,
+DEV world 8086, RA 3443 (STABLE) / 3444 (DEV) on 127.0.0.1, SOAP 7878 / 7879 (configured but
+disabled), feedback API 8443, MySQL 3306 / 33060, ZeroTier 9993, systemd-resolved 53 on
+127.0.0.53/54. **80, 8095 and 8096 are free.** Binding :80 as a normal user needs
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` in the systemd unit (or a reverse proxy).
 
 Before using these ports, run `sudo ss -tlnp` on the M720q and confirm they're free. If any is taken,
 pick another and update this table. All ports are set in config, never hard-coded. The backend tags all
@@ -136,7 +183,11 @@ against the auth DB; what they see depends on their role.
   Enforce this in the backend (every player-facing query is scoped to STABLE), not just in the UI.
 - Players also never see the live map, bot internals, test reports, or other players' private data
   (gold, mail, chat).
-- Bot accounts cannot sign in.
+- Bot accounts cannot sign in. There is no bot flag in `auth.account`: refuse usernames starting with
+  the configured playerbots prefix (`RNDBOT`, which also covers `RNDBOTTEST`) and the AH bot account
+  (`AHBOT`); keep both in Farsight config. GM level comes from `auth.account_access` (`gmlevel`,
+  `RealmID` -1 = all realms).
+- Passwords are checked against `auth.account.salt` + `verifier` (SRP6), read with the SELECT-only user.
 - The admin token is for the agent/CLI only; keep it in config, out of git.
 - Sessions: secure cookies, idle timeout, login rate limiting. Never store game passwords; verify
   against the auth DB. For remote features, the password is held in memory for that session only.
@@ -176,8 +227,10 @@ the STABLE realm only (see Access & roles).
 **Data sources (check in the SkyFire source / DB schema first)**
 - Read from the characters DB using a dedicated **read-only MySQL user** (SELECT only), for
   characters, items, achievements, reputations, guilds, auctions.
-- For online players, prefer live data from `mod-farsight` where the DB may lag behind saves;
-  find out how often SkyFire saves characters and whether auctions are written immediately.
+- For online players, prefer live data from `mod-farsight` where the DB may lag behind saves:
+  characters are saved every 15 min (`PlayerSaveInterval = 900000`) and on logout, stats only on
+  logout. Auctions are written to the DB in a transaction as soon as they are added, bought or
+  removed (`AuctionHouseMgr`).
 - Item/achievement/spell names and icons from the world DB and extracted client data (DB2/DBC, icon
   BLPs converted to PNG; gitignored). Until client data is extracted (Phase 6), show IDs and fill in
   names/icons once it exists.
@@ -188,8 +241,11 @@ the STABLE realm only (see Access & roles).
 
 **Testing use**: spot wrong quest rewards or gear and achievement criteria that never complete.
 
-**Tester bots never use the Auction House.** Make sure playerbots' AH buying/selling is disabled in
-the dev realm's playerbots config, and Farsight's test runner never places bids, buyouts or listings.
+**Tester bots never use the Auction House.** Checked 2026-12-12: the fork's mod-playerbots has no AH
+code at all, so there is nothing to switch off; if AH behaviour is ever ported, it must stay off on
+DEV. Farsight's test runner never places bids, buyouts or listings. The AH bot (`mod-ahbot`, seller and
+buyer) is on for STABLE and off on DEV; its listings show in the AH browser as normal auctions
+(mark the `AHBOT` seller).
 
 ## Command API & GM console (admin only)
 
@@ -199,8 +255,10 @@ the dev realm's playerbots config, and Farsight's test runner never places bids,
 - Server announcements / notifications to all players (e.g. `.announce`, `.notify`).
 - Server info: uptime, online count, version (e.g. `.server info`).
 - Kick a character (`.kick`).
-- Unstick a character (send to its hearthstone/graveyard). Check what SkyFire offers (e.g. `.unstuck`
-  or `.tele` to the hearth location) and allow only that form.
+- Unstick a character (send to its hearthstone/graveyard). SkyFire has `.unstuck <name> [inn|graveyard|startzone]`
+  (default `inn` = hearth location); allow only `inn` and `graveyard`. This is a GM teleport chosen
+  by an admin, the one deliberate exception to "characters are never teleported" (which is about
+  remote features).
 - Scheduled restart with an in-game warning, plus cancelling it (e.g. `.server restart <seconds>`,
   `.server shutdown cancel`). Minimum delay (e.g. 5 minutes), and always a confirmation step.
 - Match on the command name **and** validate the arguments; reject chained/multiple commands.
@@ -232,10 +290,12 @@ the dev realm's playerbots config, and Farsight's test runner never places bids,
    `stale: true` flag when a realm's feed has stopped (worldserver restarting, module off). The web UI
    shows it clearly (greyed-out map, banner) instead of frozen dots that look live.
 4. **Backups of Farsight's own data** (Phase 2): history DB, audit log (commands, remote purchases),
-   known issues, test results. Included in the server's planned nightly backup.
+   known issues, test results. Added to the server's existing nightly backup (`~/skyfire/backup.sh`,
+   04:30, 7 days local + NAS copy).
 5. **Updating Farsight itself** (Phase 2): `mod-farsight` / `mod-farsight-remote` build and deploy with
-   the server through the planned auto-updater; the Farsight backend updates from this repo the same
-   way (systemd service, health check, rollback on failure).
+   the server (by hand today; there is no auto-updater on the host yet). The Farsight backend gets its
+   own update script (git pull, install, restart the systemd service, health check, roll back to the
+   previous commit on failure), which a future server auto-updater can call.
 6. **Admin alerts** (Phase 2): realm down, worldserver crash, `mod-farsight` disabled for performance,
    disk space low, or a test sweep failing badly raises an alert inside Farsight: an alerts list in
    the API/CLI (`farsight alerts`), a banner on admin pages, and an optional browser notification.
@@ -381,3 +441,6 @@ Before writing code, read the SkyFire_548 source (the fork) to confirm:
 
 Then write a short plan for Phases 1 and 2 with open questions. After approval, implement Phase 1 on
 `feature/world-viewer` in the fork.
+
+**Status (2026-12-12): done.** Findings and the Phase 1–2 plan with open questions are in
+`docs/PHASE1-2.md`, waiting for the owner's approval.
