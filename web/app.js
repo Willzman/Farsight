@@ -129,7 +129,7 @@ function switchMap(mapId, fit) {
   fs.length = 0;
   for (const f of floors) fs.add(new Option(`Floor ${f.floor}${f.area_name ? " · " + f.area_name : ""}`, f.file));
   fs.hidden = floors.length === 0;
-  drawArt(fit && !b);
+  drawArt(fit);
   gCreatures.clearLayers(); gPlayers.clearLayers(); gTargets.clearLayers(); gSpawnPts.clearLayers();
   S.players = {}; S.creatures = {};
   if (S.spawnHeat) { map.removeLayer(S.spawnHeat); S.spawnHeat = null; }

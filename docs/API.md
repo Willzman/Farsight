@@ -156,10 +156,11 @@ Deep links: `/map?realm=dev&char=Keluri` (follow a character) or `/map?realm=dev
 
 | CLI | API | What |
 |---|---|---|
-| `farsight maps` | `GET /api/maps` | maps that have tiles (bounds, zoom levels) with their zones and zone bounds |
+| `farsight maps` | `GET /api/maps` | maps with tiles and/or world-map pictures: `tiles` (bounds, zoom levels), `worldmap` (zone and dungeon-floor pictures with world bounds and `url`), `zones` |
 | `farsight render <realm> --char X [--radius 150] [--size 768] [--trail 10m] [--out file.png]` | `GET /api/{realm}/render?char=&radius=&size=&trail_minutes=` (or `map=&x=&y=`) | PNG of the map around a character or point: tiles, players/bots (class colours, names), creatures near them, the character's trail, a scale bar |
 | `farsight spawns <realm> --map 870` | `GET /api/{realm}/spawns?map=` | creature spawns of a map from the world DB: `fields` `[guid, entry, x, y, z, name]` |
 | | `GET /tiles/{map}/{z}/{x}_{y}.webp` | map tiles (204 where there is none) |
+| | `GET /tiles/worldmap/{zone_<id> or floor_<id>_<floor>}.webp` | world-map pictures (1002 x 668) |
 | | `WS /api/{realm}/stream?map=<id>` | live feed for the page: a `snapshot` message (players with names, creatures as rows of `creature_fields`), then `event` messages, a `ping` every 15 s; send `{"map": id}` to switch map |
 
 Players in `/api/{realm}/players`, `/players/{name}` and the stream now carry `map_name`,
@@ -188,4 +189,5 @@ Stream snapshot message (shortened):
 Made by `data/extract_maps.py` from your own client (never committed), into `~/farsight/var/tiles`:
 `<map id>/<z>/<x>_<y>.webp` plus `manifest.json`. Zoom 6 is the client minimap at full size, one
 256 px tile per ADT (533.33 yd), tile `(x, y)` = client `World\Minimaps\<map dir>\map<x>_<y>.blp`.
+Plus `worldmap/` (zone and dungeon-floor pictures, bounds in `manifest.json`).
 World position → pixel at zoom z: `px = (32 - Y/533.33)·4·2^z`, `py = (32 - X/533.33)·4·2^z`.

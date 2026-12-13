@@ -1,7 +1,19 @@
 # Phase 3 plan: web UI with 2D zone maps
 
-Status: **plan, waiting for the owner's answers** (section 6). Phases 1 and 2 are done
-(`docs/PHASE1-2.md`); this builds on the Phase 2 backend.
+Status: **implemented** (2026-12-13). All six questions answered yes (2026-12-13). Built and running at
+`http://farsight.home.arpa/map`; API in `docs/API.md`.
+
+What came out of it:
+- The server has no client MPQs (only `Wow.exe` in `~/wowre`), so tiles are made on the PC.
+- Minimap tiles: 7,932 tiles over 138 maps, plus 404 world-map pictures (173 zones, 231 dungeon/raid
+  floors): 142 MB on the server, about 5.5 minutes to extract. Client data build 18273 (newest
+  `wow-update-base`).
+- StormLib's `SFileFindFirstFile` over a patched archive is extremely slow, so the extractor checks
+  the known file names (`map<x>_<y>.blp` for 64 x 64, `<Dir>1..12.blp`, `<Dir><floor>_1..12.blp`).
+- Dungeon/raid/scenario maps that have floor art show the floor over the terrain (their terrain tiles
+  show only the outside). `DungeonMap.dbc` fields: id, map, floor, Y min, X min, Y max, X max, parent
+  area, flags. Checked: Mogu'shan Vaults spawns land on the right rooms of floor 1.
+- Positions checked against the terrain (bots on the island they fight on, spawns on buildings).
 
 ## 1. Goal
 
