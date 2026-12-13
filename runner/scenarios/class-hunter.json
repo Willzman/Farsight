@@ -1,0 +1,112 @@
+{
+  "name": "class-hunter",
+  "description": "Level 90 hunter without a spec at the Stormwind training dummies: Serpent Sting, Steady Shot and Arcane Shot on the dummy. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "hunter",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 56641
+    },
+    {
+      "kind": "spell",
+      "id": 3044
+    },
+    {
+      "kind": "spell",
+      "id": 1978
+    }
+  ],
+  "character": "Fshunter",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8725.5 365.5 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        56641,
+        3044,
+        1978
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 1978,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 56641,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 0.5
+    },
+    {
+      "do": "cast",
+      "spell": 3044,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 3044,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 4.0
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          56641,
+          3044
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}

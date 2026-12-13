@@ -1,0 +1,107 @@
+{
+  "name": "class-rogue",
+  "description": "Level 90 rogue without a spec at the Stormwind training dummies: three Sinister Strikes, then Eviscerate with the combo points. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "rogue",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 1752
+    },
+    {
+      "kind": "spell",
+      "id": 2098
+    }
+  ],
+  "character": "Fsrogue",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8729.2 367.6 100.9 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        1752,
+        2098
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 1752,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.2
+    },
+    {
+      "do": "cast",
+      "spell": 1752,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.2
+    },
+    {
+      "do": "cast",
+      "spell": 1752,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.2
+    },
+    {
+      "do": "cast",
+      "spell": 2098,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.5
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          1752,
+          2098
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}

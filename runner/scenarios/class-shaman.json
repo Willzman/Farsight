@@ -1,0 +1,99 @@
+{
+  "name": "class-shaman",
+  "description": "Level 90 shaman without a spec at the Stormwind training dummies: Flame Shock (ticks) and Lightning Bolt on the dummy. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "shaman",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 8050
+    },
+    {
+      "kind": "spell",
+      "id": 403
+    }
+  ],
+  "character": "Fsshaman",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8725.5 365.5 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false",
+        "power_above": 50
+      },
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        8050,
+        403
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 8050,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 403,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 0.5
+    },
+    {
+      "do": "cast",
+      "spell": 403,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 3.0
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          8050,
+          403
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}

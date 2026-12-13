@@ -1,0 +1,105 @@
+{
+  "name": "class-paladin",
+  "description": "Level 90 paladin without a spec at the Stormwind training dummies: Judgment and Crusader Strike on the dummy, Flash of Light on itself. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "paladin",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 20271
+    },
+    {
+      "kind": "spell",
+      "id": 35395
+    },
+    {
+      "kind": "spell",
+      "id": 19750
+    }
+  ],
+  "character": "Farsightpal",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8729.2 367.6 100.9 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false",
+        "power_above": 50
+      },
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        20271,
+        35395,
+        19750
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 20271,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 35395,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 19750,
+      "self": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 2.0
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          20271,
+          35395,
+          19750
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}

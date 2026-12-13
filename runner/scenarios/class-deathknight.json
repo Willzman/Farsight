@@ -1,0 +1,91 @@
+{
+  "name": "class-deathknight",
+  "description": "Level 90 deathknight without a spec at the Stormwind training dummies: Icy Touch and Plague Strike; Frost Fever (55095) and Blood Plague (55078) tick. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "deathknight",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 45477
+    },
+    {
+      "kind": "spell",
+      "id": 45462
+    }
+  ],
+  "character": "Farsightdk",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8729.2 367.6 100.9 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        45477,
+        45462
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 45477,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.7
+    },
+    {
+      "do": "cast",
+      "spell": 45462,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 6.0
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          45477,
+          45462,
+          55095,
+          55078
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}

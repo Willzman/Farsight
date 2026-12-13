@@ -1,0 +1,122 @@
+{
+  "name": "class-monk",
+  "description": "Level 90 monk without a spec at the Stormwind training dummies: Jab for Chi, then Blackout Kick and Tiger Palm. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "tags": [
+    "class",
+    "monk",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "spell",
+      "id": 100780
+    },
+    {
+      "kind": "spell",
+      "id": 100784
+    },
+    {
+      "kind": "spell",
+      "id": 100787
+    }
+  ],
+  "character": "Farsightmonk",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8729.2 367.6 100.9 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "check",
+      "knows": [
+        100780,
+        100784,
+        100787
+      ]
+    },
+    {
+      "do": "combatlog"
+    },
+    {
+      "do": "cast",
+      "spell": 100780,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.1
+    },
+    {
+      "do": "cast",
+      "spell": 100780,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.1
+    },
+    {
+      "do": "cast",
+      "spell": 100784,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.1
+    },
+    {
+      "do": "cast",
+      "spell": 100780,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.1
+    },
+    {
+      "do": "cast",
+      "spell": 100787,
+      "target_spawn": 30882
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.5
+    },
+    {
+      "do": "combatlog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "combat": {
+        "spells": [
+          100780,
+          100784,
+          100787
+        ],
+        "damage_done_at_least": 1,
+        "deaths": 0
+      }
+    }
+  ]
+}
