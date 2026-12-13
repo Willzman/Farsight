@@ -30,6 +30,10 @@ class ClientError(Exception):
 NAME_RX = re.compile(r"[A-Za-z]{2,12}")
 
 
+def eq_items(rows) -> set:
+    return {r["item"] for r in rows}
+
+
 class HeadlessClients:
     MAX_SESSIONS = 3               # admin sessions
     MAX_PLAYER_SESSIONS = 10
@@ -736,7 +740,7 @@ class HeadlessClients:
             for it in items[i:i + 6]:
                 steps.append(await self.gm(realm, actor, f"additem {it}", 0, None, wait=0.6))
             await self.gm(realm, actor, "save", 0, None, wait=1.5)
-            equipped = await self.equip_bags(realm, actor)
+            equipped = await self.equip_bags(realm, actor, items)
         if equipped is None:
             await self.gm(realm, actor, "save", 0, None, wait=1.5)
             equipped = await self.equip_bags(realm, actor)
@@ -745,7 +749,7 @@ class HeadlessClients:
         return {"created": bool(created), "character": w.character.name, "session": sid, "equipped": equipped,
                 "gm_output": [o for st in steps for o in st["output"]][-20:]}
 
-    async def equip_bags(self, realm: str, actor: str) -> dict:
+    async def equip_bags(self, realm: str, actor: str, weapons: list[int] | None = None) -> dict:
         """Equip every wearable item in the GM session character's backpack (as last saved), then save."""
         sid, s = await self._gm_session(realm, actor)
         w = s["world"]
@@ -769,6 +773,30 @@ class HeadlessClients:
             self.cfg.realms[realm].characters_db,
             "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
             "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19 ORDER BY ci.slot", (guid,)))
+        if weapons:
+            # autoequip does not swap a one-hander for a two-handed starter weapon: put weapons in their slots
+            ws = await asyncio.to_thread(lambda: self.names.query(
+                self.cfg.realms[realm].characters_db,
+                "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+                "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot BETWEEN 23 AND 38", (guid,)))
+            itypes = {r["entry"]: r["InventoryType"] for r in await asyncio.to_thread(lambda: self.names.query(
+                self.cfg.realms[realm].world_db, "SELECT entry, InventoryType FROM item_template WHERE entry IN ("
+                + ",".join(["%s"] * len(weapons)) + ")", tuple(weapons)))}
+            used = set()
+            for r in sorted((r for r in ws if r["item"] in weapons and r["item"] not in eq_items(eq)),
+                            key=lambda r: weapons.index(r["item"])):
+                t = itypes.get(r["item"])
+                to = 15 if t in (17, 21, 15, 26) or (t == 13 and 15 not in used) else 16 if t in (13, 22, 14, 23) else None
+                if to is None or to in used:
+                    continue
+                used.add(to)
+                actions.swap_inv(w, r["slot"], to)
+                await asyncio.sleep(0.3)
+            await self.gm(realm, actor, "save", 0, None, wait=1.5)
+            eq = await asyncio.to_thread(lambda: self.names.query(
+                self.cfg.realms[realm].characters_db,
+                "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+                "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19 ORDER BY ci.slot", (guid,)))
         errs = sorted({str(e.data["result"]) for e in w.events[n0:] if e.kind == "equip_error"})
         return {"character": w.character.name, "left_in_bags": len(rows), "errors": errs,
                 "equipped_slots": {r["slot"]: r["item"] for r in eq}}
