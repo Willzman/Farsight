@@ -1,0 +1,167 @@
+"""`farsight` CLI: talks to the backend API with the admin token. Standard library only, so it runs
+anywhere Python 3.11+ is (also without installing the package: `python -m farsight.cli`).
+
+Prints compact JSON; --pretty for humans. Exit code 0 on success, 1 on a wait timeout, 2 on errors.
+
+Settings: FARSIGHT_URL (default http://127.0.0.1), FARSIGHT_TOKEN, or FARSIGHT_TOKEN_FILE
+(default ~/farsight-secrets/admin.token).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+
+def parse_duration(s: str) -> float:
+    """'90' / '90s' / '5m' / '2h' / '1d' -> seconds."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([smhd]?)", s.strip())
+    if not m:
+        raise argparse.ArgumentTypeError(f"bad duration {s!r} (use 30s, 5m, 2h, 1d)")
+    return float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def token() -> str:
+    t = os.environ.get("FARSIGHT_TOKEN")
+    if t:
+        return t.strip()
+    p = Path(os.environ.get("FARSIGHT_TOKEN_FILE", "~/farsight-secrets/admin.token")).expanduser()
+    try:
+        return p.read_text().strip()
+    except OSError:
+        die(f"no token: set FARSIGHT_TOKEN or FARSIGHT_TOKEN_FILE (tried {p})")
+
+
+def die(msg: str):
+    print(json.dumps({"error": msg}), file=sys.stderr)
+    sys.exit(2)
+
+
+def call(path: str, params: dict | None = None, method: str = "GET", timeout: float = 30):
+    base = os.environ.get("FARSIGHT_URL", "http://127.0.0.1").rstrip("/")
+    qs = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
+    url = base + path + ("?" + qs if qs else "")
+    req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {token()}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            body = json.loads(e.read())
+        except ValueError:
+            body = {"error": e.reason}
+        body.setdefault("status", e.code)
+        print(json.dumps(body), file=sys.stderr)
+        sys.exit(2)
+    except (urllib.error.URLError, TimeoutError) as e:
+        die(f"cannot reach {base}: {e}")
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="farsight", description="Farsight CLI (JSON output)")
+    ap.add_argument("--pretty", action="store_true", help="indented output")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("status", help="realms, feeds, module cost, alerts, disk")
+
+    p = sub.add_parser("players", help="who is online")
+    p.add_argument("realm")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--bots", action="store_true", help="bots only")
+    g.add_argument("--no-bots", action="store_true", help="real players only")
+
+    p = sub.add_parser("player", help="one character: live state, quests, recent events (or last saved state)")
+    p.add_argument("realm")
+    p.add_argument("name")
+    p.add_argument("--events", type=int, default=20)
+
+    p = sub.add_parser("trail", help="movement trail")
+    p.add_argument("realm")
+    p.add_argument("name")
+    p.add_argument("--since", type=parse_duration, default=3600, help="how far back (default 1h)")
+
+    p = sub.add_parser("events", help="stored events")
+    p.add_argument("realm")
+    p.add_argument("--type", help="comma-separated event types")
+    p.add_argument("--char")
+    p.add_argument("--since", type=parse_duration, help="how far back, e.g. 10m")
+    p.add_argument("--after", type=int, default=0, help="only events with id > this")
+    p.add_argument("--limit", type=int, default=200)
+
+    p = sub.add_parser("wait", help="block until an event or a state condition (exit 1 on timeout)")
+    p.add_argument("realm")
+    p.add_argument("--event", dest="type", help="event type(s), e.g. quest_status or kill,loot")
+    p.add_argument("--char")
+    p.add_argument("--timeout", type=parse_duration, default=60, help="max 10m")
+    p.add_argument("--after", type=int, help="also match stored events with id > this")
+    p.add_argument("--hp-below", type=float)
+    p.add_argument("--hp-above", type=float)
+    p.add_argument("--dead", action="store_true")
+    p.add_argument("--alive", action="store_true")
+    p.add_argument("--on-map", dest="map", type=int)
+    p.add_argument("--zone", type=int)
+    p.add_argument("--level-at-least", type=int)
+    p.add_argument("--near", help="x,y,r or x,y,z,r")
+    p.add_argument("--online", action="store_true")
+    p.add_argument("--offline", action="store_true")
+    p.add_argument("--where", action="append", default=[], metavar="FIELD=VALUE",
+                   help="extra event filter, e.g. --where quest=29548 --where status=1")
+
+    p = sub.add_parser("logs", help="server logs (both realms + auth)")
+    p.add_argument("--realm", help="dev, stable or auth")
+    p.add_argument("--since", type=parse_duration, help="e.g. 10m")
+    p.add_argument("--after", type=int, default=0)
+    p.add_argument("--level", help="error,warning,info,db_error")
+    p.add_argument("--source", help="Server, DBErrors or Auth")
+    p.add_argument("--grep", dest="q", help="substring")
+    p.add_argument("--limit", type=int, default=200)
+
+    p = sub.add_parser("alerts", help="open alerts (--all for history)")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--ack", type=int, metavar="ID", help="acknowledge an alert")
+
+    a = ap.parse_args(argv)
+    code = 0
+    if a.cmd == "status":
+        out = call("/api/status")
+    elif a.cmd == "players":
+        out = call(f"/api/{a.realm}/players", {"bots": 1 if a.bots else 0 if a.no_bots else None})
+    elif a.cmd == "player":
+        out = call(f"/api/{a.realm}/players/{urllib.parse.quote(a.name)}", {"events": a.events})
+    elif a.cmd == "trail":
+        out = call(f"/api/{a.realm}/trail/{urllib.parse.quote(a.name)}", {"minutes": a.since / 60})
+    elif a.cmd == "events":
+        out = call(f"/api/{a.realm}/events", {"type": a.type, "char": a.char, "since": a.after,
+                                              "minutes": a.since / 60 if a.since else None, "limit": a.limit})
+    elif a.cmd == "wait":
+        params = {"type": a.type, "char": a.char, "timeout": a.timeout, "since": a.after,
+                  "hp_below": a.hp_below, "hp_above": a.hp_above, "map": a.map, "zone": a.zone,
+                  "level_at_least": a.level_at_least, "near": a.near}
+        for flag in ("dead", "alive", "online", "offline"):
+            if getattr(a, flag):
+                params[flag] = 1
+        for w in a.where:
+            k, _, v = w.partition("=")
+            if not k or not _:
+                die(f"bad --where {w!r}, use FIELD=VALUE")
+            params[k] = v
+        out = call(f"/api/{a.realm}/wait", params, timeout=a.timeout + 30)
+        code = 0 if out.get("matched") else 1
+    elif a.cmd == "logs":
+        out = call("/api/logs", {"realm": a.realm, "minutes": a.since / 60 if a.since else None, "since": a.after,
+                                 "level": a.level, "source": a.source, "q": a.q, "limit": a.limit})
+    elif a.cmd == "alerts":
+        out = call(f"/api/alerts/{a.ack}/ack", method="POST") if a.ack else call("/api/alerts", {"all": int(a.all)})
+    print(json.dumps(out, indent=2 if a.pretty else None, separators=None if a.pretty else (",", ":"),
+                     ensure_ascii=False))
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

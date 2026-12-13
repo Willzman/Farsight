@@ -1,0 +1,110 @@
+"""farsight-backend: runs the feed consumers, watchers and the HTTP API in one process."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import socket
+
+import uvicorn
+
+from . import config as config_mod
+from .alerts import Alerts
+from .api import create_app
+from .feed import RealmFeed
+from .logs import LogTailer
+from .names import Names
+from .store import Store
+from .waiter import WaitHub
+from .watch import Watcher
+
+log = logging.getLogger("farsight")
+IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)
+
+
+class Farsight:
+    def __init__(self, cfg: config_mod.Config):
+        self.cfg = cfg
+        self.store = Store(cfg.db_path)
+        self.names = Names(cfg)
+        self.hub = WaitHub()
+        self.alerts = Alerts(self.store)
+        self.feeds = {k: RealmFeed(r, self.store, self.names, self.hub, self.alerts) for k, r in cfg.realms.items()}
+        self.watcher = Watcher(cfg, self.store, self.alerts, self.feeds)
+        files = []
+        for k, r in cfg.realms.items():
+            if r.log_dir:
+                files += [(k, "Server", f"{r.log_dir}/Server.log"), (k, "DBErrors", f"{r.log_dir}/DBErrors.log")]
+        if cfg.auth_log_file:
+            files.append(("auth", "Auth", cfg.auth_log_file))
+        self.tailer = LogTailer(self.store, files)
+
+
+def make_sockets(binds: list[str], port: int) -> list[socket.socket]:
+    socks = []
+    for addr in binds:
+        fam = socket.AF_INET6 if ":" in addr else socket.AF_INET
+        s = socket.socket(fam, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if fam == socket.AF_INET:
+            # lets us bind the ZeroTier IP even if zerotier-one brings the interface up after us
+            s.setsockopt(socket.IPPROTO_IP, IP_FREEBIND, 1)
+        s.bind((addr, port))
+        s.listen(128)
+        s.setblocking(False)
+        socks.append(s)
+    return socks
+
+
+async def amain(cfg: config_mod.Config) -> None:
+    fs = Farsight(cfg)
+    app = create_app(fs)
+    tasks = [asyncio.create_task(f.run(), name=f"feed-{k}") for k, f in fs.feeds.items()]
+    tasks += [asyncio.create_task(c) for c in fs.watcher.tasks()]
+    tasks.append(asyncio.create_task(fs.tailer.run(), name="logs"))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="off",
+                                           proxy_headers=False, server_header=False, timeout_keep_alive=30))
+    log.info("listening on %s port %d", ", ".join(cfg.bind), cfg.port)
+    try:
+        await server.serve(sockets=make_sockets(cfg.bind, cfg.port))
+    finally:
+        for t in tasks:
+            t.cancel()
+
+
+def dump_sql(config_path: str, dest: str) -> None:
+    """Consistent SQL dump (restore: zcat FILE | sqlite3 farsight.db). Reads only; safe while running."""
+    import gzip
+    import os
+    import sqlite3
+    import tomllib
+    with open(config_path, "rb") as f:
+        data_dir = tomllib.load(f).get("server", {}).get("data_dir", "~/farsight/var")
+    src = os.path.join(os.path.expanduser(data_dir), "farsight.db")
+    con = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    tmp = dest + ".part"
+    with gzip.open(tmp, "wt", encoding="utf-8") as out:
+        con.execute("BEGIN")
+        for line in con.iterdump():
+            out.write(line + "\n")
+        con.execute("COMMIT")
+    con.close()
+    os.replace(tmp, dest)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="farsight-backend")
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--dump-sql", metavar="FILE.sql.gz",
+                    help="write a gzipped SQL dump of Farsight's database (for backup.sh) and exit")
+    args = ap.parse_args()
+    if args.dump_sql:
+        dump_sql(config_mod.DEFAULT_CONFIG if args.config is None else args.config, args.dump_sql)
+        return
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    cfg = config_mod.load(args.config)
+    asyncio.run(amain(cfg))
+
+
+if __name__ == "__main__":
+    main()

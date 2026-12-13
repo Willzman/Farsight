@@ -1,0 +1,27 @@
+[Unit]
+Description=Farsight backend (live world feed, history, logs, alerts, API on :80)
+After=network-online.target zerotier-one.service mysql.service
+Wants=network-online.target
+
+[Service]
+User=william
+Group=william
+WorkingDirectory=/home/william/farsight
+Environment=FARSIGHT_CONFIG=/home/william/farsight/config.toml
+ExecStart=/home/william/farsight/venv/bin/farsight-backend
+Restart=always
+RestartSec=5
+# Bind port 80 without root; nothing else.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/home/william/farsight/var
+# Needs to read the journal (adm group) and core dumps (coredumpctl/gdb).
+SupplementaryGroups=adm
+MemoryMax=3G
+Environment=DEBUGINFOD_URLS=
+
+[Install]
+WantedBy=multi-user.target
