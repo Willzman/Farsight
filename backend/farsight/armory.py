@@ -167,7 +167,7 @@ class Armory:
                            "m.member_rank WHERE m.guid = %s", (g,))
         # gear
         inv = self.q(db, "SELECT ci.slot, ii.itemEntry, ii.enchantments, ii.reforgeID, ii.randomPropertyId, "
-                         "ii.durability, t.itemEntry AS transmog FROM character_inventory ci JOIN item_instance ii ON "
+                         "ii.durability, t.transmogrifyId AS transmog FROM character_inventory ci JOIN item_instance ii ON "
                          "ii.guid = ci.item LEFT JOIN item_instance_transmog t ON t.itemGuid = ii.guid "
                          "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot < 19", (g,))
         items = self.items(realm, [r["itemEntry"] for r in inv] + [r["transmog"] or 0 for r in inv])
