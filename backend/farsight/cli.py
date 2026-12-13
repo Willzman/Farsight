@@ -247,6 +247,31 @@ def main(argv=None) -> None:
     p = sub.add_parser("revive", help="revive a DEV character")
     p.add_argument("name")
 
+    p = sub.add_parser("datacheck", help="world DB vs client data cross-checks (last run, or --run)")
+    p.add_argument("--realm", required=True)
+    p.add_argument("--run", action="store_true", help="run the checks now (takes ~30 s)")
+    p.add_argument("--check", help="one check with all its samples, e.g. item_differs")
+    p.add_argument("--samples", type=int, default=5)
+    p.add_argument("--history", action="store_true")
+    p = sub.add_parser("clientdata", help="which client files were loaded")
+    p = sub.add_parser("stacked", help="duplicate and stacked spawns")
+    p.add_argument("--realm", required=True)
+    p.add_argument("--kind", default="creature", choices=["creature", "gameobject"])
+    p.add_argument("--map", type=int)
+    p.add_argument("--radius", type=float, default=1.0, help="duplicate: same entry within this many yards")
+    p.add_argument("--stack-radius", type=float, default=0.3, help="stacked: different entries this close")
+    p.add_argument("--limit", type=int, default=50)
+    p = sub.add_parser("density", help="spawns per grid cell in a zone (name or area id), or --hotspots")
+    p.add_argument("zone", nargs="?")
+    p.add_argument("--realm", required=True)
+    p.add_argument("--map", type=int)
+    p.add_argument("--cell", type=float, default=50.0)
+    p.add_argument("--kind", default="creature", choices=["creature", "gameobject"])
+    p.add_argument("--hotspots", action="store_true", help="most crowded cells on every map")
+    p.add_argument("--min-count", type=int, default=40)
+    p.add_argument("--top", type=int, default=20)
+    p.add_argument("--grid", action="store_true", help="include every cell (for plotting)")
+
     p = sub.add_parser("alerts", help="open alerts (--all for history)")
     p.add_argument("--all", action="store_true")
     p.add_argument("--ack", type=int, metavar="ID", help="acknowledge an alert")
@@ -360,6 +385,30 @@ def main(argv=None) -> None:
         out = call(f"/api/dev/game-events/{a.id}/{a.action}", method="POST")
     elif a.cmd == "revive":
         out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
+    elif a.cmd == "datacheck":
+        base = f"/api/{a.realm}/datacheck"
+        if a.history:
+            out = call(f"{base}/history")
+        elif a.run:
+            out = call(f"{base}/run", {"samples": a.samples}, method="POST", timeout=900)
+        else:
+            out = call(base, {"check": a.check, "samples": a.samples})
+    elif a.cmd == "clientdata":
+        out = call("/api/clientdata", timeout=120)
+    elif a.cmd == "stacked":
+        out = call(f"/api/{a.realm}/spawns/stacked", {"kind": a.kind, "map": a.map, "radius": a.radius,
+                                                      "stack_radius": a.stack_radius, "limit": a.limit}, timeout=300)
+    elif a.cmd == "density":
+        if a.hotspots:
+            out = call(f"/api/{a.realm}/density/hotspots", {"kind": a.kind, "cell": a.cell,
+                                                            "min_count": a.min_count, "limit": a.top}, timeout=300)
+        else:
+            if not a.zone and a.map is None:
+                die("give a zone (name or area id) or --map")
+            out = call(f"/api/{a.realm}/density", {"zone": a.zone, "map": a.map, "cell": a.cell, "kind": a.kind,
+                                                   "top": a.top}, timeout=300)
+            if not a.grid:
+                out.pop("grid", None)
     elif a.cmd == "alerts":
         out = call(f"/api/alerts/{a.ack}/ack", method="POST") if a.ack else call("/api/alerts", {"all": int(a.all)})
     print(json.dumps(out, indent=2 if a.pretty else None, separators=None if a.pretty else (",", ":"),

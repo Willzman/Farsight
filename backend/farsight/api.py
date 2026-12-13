@@ -474,4 +474,6 @@ def create_app(ctx) -> FastAPI:
     register(app, ctx, require_user, require_admin)
     from .api_dev import register as register_dev
     register_dev(app, ctx, require_admin)
+    from .api_data import register as register_data
+    register_data(app, ctx, require_admin)
     return app

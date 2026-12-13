@@ -15,6 +15,7 @@ from .auth import Sessions
 from .dbc import GameData
 from .api import create_app
 from .commands import Commands
+from .clientdata import ClientData, DataChecks
 from .devtools import DevTools
 from .why import Why
 from .armory import Armory
@@ -48,6 +49,8 @@ class Farsight:
         self.commands = Commands(cfg, self.store)
         self.why = Why(cfg, self.names, self.lookups)
         self.devtools = DevTools(cfg, self.store, self.commands, self.armory)
+        self.clientdata = ClientData(cfg.dbc_dir)
+        self.datachecks = DataChecks(cfg, self.names, self.store, self.game, self.clientdata)
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:
