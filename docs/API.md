@@ -380,3 +380,58 @@ Farsight writes to a game database.
 
 The `/console` page (admins only; players are sent to `/armory`) has the command box (allowlist chips
 on STABLE, confirmation for restarts), the why explainer, the dev tools and the command log.
+
+## Client data: cross-checks, duplicate spawns, density (Phase 6, admin only)
+
+Read-only. The world DB (SELECT-only user) is compared with the client's own files, which the server's
+extractor already wrote to `~/skyfire/data/dbc` and `db2`. Players get **403**.
+
+| CLI | API | What |
+|---|---|---|
+| `farsight clientdata` | `GET /api/clientdata` | which client files were loaded, with row counts |
+| `farsight datacheck --realm dev --run` | `POST /api/{realm}/datacheck/run?samples=20` | run every check now (~12 s); the run is kept (last 20 per realm) with the changes since the previous one |
+| `farsight datacheck --realm dev` | `GET /api/{realm}/datacheck?samples=20` | the last run |
+| `farsight datacheck --realm dev --check item_differs` | `GET /api/{realm}/datacheck?check=<id>` | one check with up to 200 sample rows (live rows first) and, where useful, the most common `patterns` |
+| `farsight datacheck --realm dev --history` | `GET /api/{realm}/datacheck/history` | totals of earlier runs |
+| `farsight stacked --realm dev [--kind gameobject] [--map 0]` | `GET /api/{realm}/spawns/stacked?kind=&map=&radius=1&stack_radius=0.3&limit=` | duplicates: same entry within `radius` yd (3D), same phase and phase group, overlapping difficulty mask; stacked: different entries within `stack_radius` |
+| `farsight density "Elwynn Forest" --realm dev [--cell 50]` | `GET /api/{realm}/density?zone=<name or area id>\|map=<id>&cell=50&kind=&grid=all\|flagged\|none` | spawns per grid cell; `normal` leaves out invisible triggers (`flags_extra` 128), holiday (game event) and pool spawns; cells with normal ≥ max(20, 4 × median) are `flagged` |
+| `farsight density --hotspots --realm dev` | `GET /api/{realm}/density/hotspots?kind=&cell=50&min_count=40&limit=` | the most crowded cells on every map, by normal spawns |
+
+Checks (`id`: what): `creature_display`, `creature_no_model`, `creature_faction`, `creature_spell`,
+`creature_vehicle`, `creature_family`, `addon_aura`, `addon_mount`, `addon_emote`, `go_display`,
+`go_faction`, `spawn_no_template`, `spawn_map`, `spawn_off_grid`, `spawn_phase`, `spawn_model`,
+`item_display`, `item_differs`, `item_server_only`, `item_missing`, `equip_not_in_client`,
+`quest_spell`, `quest_reference`, `quest_objective`, `quest_poi`, `quest_poi_no_quest`,
+`quest_poi_wrong_map`, `quest_poi_outside`, `quest_poi_no_points`, `areatrigger`,
+`areatrigger_target`, `spell_table`. Each has a severity (`error`, `warn`, `info`), the table it reads,
+a plain-words `why` (what goes wrong in game) and, where the check knows it, a `live` count: rows that
+matter now (the creature or object is spawned, the quest can be started).
+
+Items: the server builds its items from the client's Item.db2 + Item-sparse.db2 and then `item_template`
+on top, so a reference is valid if either has the id. `item_differs` lists `item_template` rows that
+disagree with the client: the client shows its own copy, so the item looks, sorts or equips differently
+in game from what the server enforces.
+
+```json
+{"realm":"dev","world_db":"world_dev","t":1797180770512,"by":"admin:token","seconds":11.8,
+ "totals":{"error":423,"warn":1534,"info":126},"totals_live":{"error":72,"warn":1394,"info":126},
+ "changes":{"since":1797180658224,"by_check":{"item_missing":-20817}},
+ "checks":[{"id":"quest_poi","title":"Quest POI on a map or world map area the client doesn't have","severity":"error",
+   "table":"quest_poi.mapid/WorldMapAreaId","why":"the quest shows no area on the map","count":204,"live":43,
+   "samples":[{"quest":495,"poi":0,"map":0,"wma":15,"title":"The Crown of Will","live":true}]},
+  {"id":"item_differs","severity":"warn","count":1282,
+   "patterns":[{"what":"InventoryType: server 21, client 13","count":592}],
+   "samples":[{"entry":789,"name":"Stout Battlehammer","differs":{"InventoryType":{"server":21,"client":13}}}]}]}
+```
+
+```json
+{"realm":"dev","kind":"creature","map":null,"radius":1.0,"stack_radius":0.3,"spawns_checked":326694,
+ "duplicates":{"groups":2814,"real_groups":2566,"extra_spawns":5271,"pool_or_event_groups":113,"trigger_groups":135,
+   "list":[{"map":0,"zone":"Twilight Highlands","x":-2742.4,"y":-4703.3,"z":120.5,"phase":0,"count":16,
+     "all_pooled_or_event":false,"all_triggers":false,
+     "spawns":[{"guid":307341,"entry":44233,"name":"Slaughtered Dragonmaw Warrior","spawn_mask":1,"pooled":false,"event":false,"trigger":false}]}]},
+ "stacked":{"groups":2656,"list":[...]}}
+```
+
+The console's **Data checks** tab shows all of this; the live map's **Spawn problems** layer draws
+flagged cells (red) and duplicate spawns (orange) for the map on screen.

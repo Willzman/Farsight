@@ -413,7 +413,7 @@ Do them in order; each must be useful on its own.
    including playerbot commands. Plus dev snapshot/restore, test characters, the "why" explainer and
    time controls. **Done 2026-12-13** (`docs/PHASE5.md`), except: creating characters waits for the headless client, cooldown/lockout/respawn resets need
    a DEV-only module or the headless client.
-6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
+6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports. **Done 2026-12-13** (`docs/PHASE6.md`).
 7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting.
 8. **Test runner + reports**, with build tracking/regression compare, coverage map + known issues,
