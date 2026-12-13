@@ -47,6 +47,9 @@ class Config:
     auth_unit: str
     auth_log_file: str
     retention: dict = field(default_factory=dict)
+    dbc_dir: str = ""
+    tiles_dir: str = ""
+    web_dir: str = ""
 
     @property
     def db_path(self) -> Path:
@@ -104,4 +107,7 @@ def load(path: str | None = None) -> Config:
         auth_unit=auth.get("unit", ""),
         auth_log_file=auth.get("log_file", ""),
         retention=ret,
+        dbc_dir=srv.get("dbc_dir", str(Path.home() / "skyfire" / "data" / "dbc")),
+        tiles_dir=srv.get("tiles_dir", str(Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser() / "tiles")),
+        web_dir=srv.get("web_dir", str(Path.home() / "farsight" / "web")),
     )

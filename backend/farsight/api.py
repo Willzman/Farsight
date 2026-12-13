@@ -2,15 +2,20 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
+import json
+import re
 import time
+import urllib.parse
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from . import __version__
 from .names import QUEST_STATUS
 from .store import now_ms
+from .auth import COOKIE, SESSION_DAYS
 from .waiter import MAX_TIMEOUT_S, STATE_KEYS, Waiter, event_matches, state_matches
 
 WAIT_RESERVED = {"timeout", "since"}
@@ -19,12 +24,19 @@ WAIT_RESERVED = {"timeout", "since"}
 def create_app(ctx) -> FastAPI:
     """ctx: the running Farsight instance (cfg, store, feeds, names, hub, alerts, watcher)."""
     app = FastAPI(title="Farsight", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(GZipMiddleware, minimum_size=2048)
+    web_dir = Path(ctx.cfg.web_dir)
+    tiles_dir = Path(ctx.cfg.tiles_dir)
+
+    def role_of(headers, cookies) -> str | None:
+        auth = headers.get("authorization", "")
+        if auth.lower().startswith("bearer ") and ctx.sessions.check_token(auth[7:].strip()):
+            return "admin"
+        return ctx.sessions.check(cookies.get(COOKIE))
 
     def require_admin(request: Request) -> str:
-        auth = request.headers.get("authorization", "")
-        token = auth[7:] if auth.lower().startswith("bearer ") else ""
-        if not token or not hmac.compare_digest(token.encode(), ctx.cfg.admin_token.encode()):
-            raise HTTPException(401, "missing or wrong token")
+        if role_of(request.headers, request.cookies) != "admin":
+            raise HTTPException(401, "sign-in required (session cookie or bearer token)")
         return "admin"
 
     def feed_for(realm: str):
@@ -38,11 +50,180 @@ def create_app(ctx) -> FastAPI:
         headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
         return JSONResponse({"error": exc.detail, "status": exc.status_code}, exc.status_code, headers=headers)
 
-    @app.get("/", response_class=PlainTextResponse)
-    async def root():
-        # Every page needs a login; the login page and web UI come in Phases 3-4.
-        return PlainTextResponse("Farsight: sign-in required. The web UI comes in a later phase; "
-                                 "the API needs a token.\n", status_code=401)
+    # ---------------- pages ----------------
+    def signed_in(request: Request) -> bool:
+        return role_of(request.headers, request.cookies) == "admin"
+
+    def safe_next(nxt: str | None) -> str:
+        return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else "/map"
+
+    @app.get("/")
+    async def root(request: Request):
+        return RedirectResponse("/map" if signed_in(request) else "/login", 303)
+
+    @app.get("/login", response_class=HTMLResponse)
+    async def login_page(request: Request, next: str | None = None, error: int = 0):
+        html = (web_dir / "login.html").read_text(encoding="utf-8")
+        html = html.replace("{{next}}", urllib.parse.quote(safe_next(next), safe="/?=&"))
+        html = html.replace("{{error}}", "Wrong token, or too many tries." if error else "")
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    @app.post("/login")
+    async def login(request: Request):
+        form = urllib.parse.parse_qs((await request.body()).decode("utf-8", "replace")[:4096])
+        token = (form.get("token") or [""])[0].strip()
+        nxt = safe_next((form.get("next") or [None])[0])
+        ip = request.client.host if request.client else "?"
+        if ctx.sessions.too_many_failures(ip) or not ctx.sessions.check_token(token):
+            ctx.sessions.failed(ip)
+            await asyncio.sleep(1.0)
+            ctx.store.audit(ip, "login_failed", {})
+            return RedirectResponse(f"/login?error=1&next={urllib.parse.quote(nxt)}", 303)
+        ctx.store.audit(ip, "login", {"role": "admin"})
+        resp = RedirectResponse(nxt, 303)
+        resp.set_cookie(COOKIE, ctx.sessions.issue("admin"), max_age=SESSION_DAYS * 86400, httponly=True,
+                        samesite="strict", path="/")
+        return resp
+
+    @app.post("/logout")
+    async def logout():
+        resp = RedirectResponse("/login", 303)
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
+    @app.get("/map", response_class=HTMLResponse)
+    async def map_page(request: Request):
+        if not signed_in(request):
+            return RedirectResponse("/login?next=" + urllib.parse.quote(str(request.url.path) + (
+                "?" + request.url.query if request.url.query else "")), 303)
+        return FileResponse(web_dir / "map.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/static/{path:path}")
+    async def static(path: str, _=Depends(require_admin)):
+        f = (web_dir / path).resolve()
+        if web_dir.resolve() not in f.parents or not f.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(f, headers={"Cache-Control": "private, no-cache"})
+
+    tile_re = re.compile(r"^\d+_\d+\.webp$")
+
+    @app.get("/tiles/{map_id}/{z}/{name}")
+    async def tile(map_id: int, z: int, name: str, _=Depends(require_admin)):
+        if not tile_re.match(name):
+            raise HTTPException(404, "not found")
+        f = tiles_dir / str(map_id) / str(z) / name
+        if not f.is_file():
+            return Response(status_code=204, headers={"Cache-Control": "private, max-age=86400"})
+        return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})
+
+    # ---------------- maps ----------------
+    def manifest() -> dict:
+        f = tiles_dir / "manifest.json"
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"maps": {}}
+
+    @app.get("/api/maps")
+    async def maps(_=Depends(require_admin)):
+        man = manifest()
+        out = []
+        for mid_s, t in man.get("maps", {}).items():
+            mid = int(mid_s)
+            m = ctx.game.maps.get(mid, {})
+            out.append({"id": mid, "name": m.get("name") or t.get("dir"), "type": m.get("type"),
+                        "tiles": t, "zones": [{k: z[k] for k in ("zone", "name", "y_left", "y_right", "x_top",
+                                                                   "x_bottom")} for z in ctx.game.zones(mid)]})
+        out.sort(key=lambda m: (m["type"] != "world", -(m["tiles"].get("count") or 0)))
+        return {"build": man.get("build"), "tile_size": 256, "native_zoom": 6, "count": len(out), "maps": out}
+
+    spawn_cache: dict[tuple, tuple[float, list]] = {}
+
+    @app.get("/api/{realm}/spawns")
+    async def spawns(realm: str, map: int, _=Depends(require_admin)):
+        f = feed_for(realm)
+        key = (realm, map)
+        hit = spawn_cache.get(key)
+        if not hit or time.time() - hit[0] > 600:
+            rows = await asyncio.to_thread(
+                ctx.names.query, f.cfg.world_db,
+                "SELECT c.guid, c.id, c.position_x, c.position_y, c.position_z, t.name "
+                "FROM creature c LEFT JOIN creature_template t ON t.entry = c.id WHERE c.map = %s", (map,))
+            hit = (time.time(), [[r["guid"], r["id"], round(r["position_x"], 1), round(r["position_y"], 1),
+                                  round(r["position_z"], 1), r["name"]] for r in rows])
+            spawn_cache[key] = hit
+        return {**f.envelope(), "map": map, "count": len(hit[1]),
+                "fields": ["guid", "entry", "x", "y", "z", "name"], "spawns": hit[1]}
+
+    @app.get("/api/{realm}/render")
+    async def render_png(realm: str, char: str | None = None, map: int | None = None, x: float | None = None,
+                         y: float | None = None, radius: float = 150, size: int = 768, trail_minutes: float = 10,
+                         _=Depends(require_admin)):
+        from .render import render
+        f = feed_for(realm)
+        snap = f.snapshot or {}
+        p = f.players_by_name.get(char.lower()) if char else None
+        if char and not p:
+            raise HTTPException(404, f"{char!r} is not online on {realm}")
+        if p:
+            map, x, y = p["map"], p["pos"][0], p["pos"][1]
+        if map is None or x is None or y is None:
+            raise HTTPException(400, "give char=<name>, or map, x and y")
+        players = [dict(f.player_summary(q), pos=q["pos"]) for q in snap.get("players", []) if q["map"] == map]
+        view = await f.view_snapshot(map)
+        trail = None
+        if char:
+            pts = ctx.store.trail(realm, char, now_ms() - int(max(0.0, trail_minutes) * 60000))
+            trail = [[q["t"], q["map"], q["zone"], q["x"], q["y"]] for q in pts if q["map"] == map]
+        title = f"{realm} {ctx.game.map_name(map) or map}" + (f" - {p['name']}" if p else f" ({x:.0f}, {y:.0f})")
+        png = await asyncio.to_thread(render, tiles_dir, map, x, y, radius, size, players, view["creatures"],
+                                      trail, char, title)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store",
+                        "X-Farsight-Data-Age": str(f.data_age_s())})
+
+    @app.websocket("/api/{realm}/stream")
+    async def stream(ws: WebSocket, realm: str):
+        if role_of(ws.headers, ws.cookies) != "admin":
+            await ws.close(code=4401)
+            return
+        origin = ws.headers.get("origin")
+        if origin and urllib.parse.urlparse(origin).netloc != ws.headers.get("host"):
+            await ws.close(code=4403)  # cookie-based socket from another site
+            return
+        f = ctx.feeds.get(realm)
+        if not f:
+            await ws.close(code=4404)
+            return
+        try:
+            map_filter = int(ws.query_params["map"]) if "map" in ws.query_params else None
+        except ValueError:
+            map_filter = None
+        await ws.accept()
+        q = f.subscribe(map_filter)
+
+        async def reader():
+            while True:
+                msg = json.loads(await ws.receive_text())
+                if "map" in msg:
+                    f.subscribers.get(q, {})["map"] = None if msg["map"] is None else int(msg["map"])
+                    await ws.send_json(await f.view_snapshot(f.subscribers[q]["map"]))
+
+        rtask = asyncio.create_task(reader())
+        try:
+            await ws.send_json(await f.view_snapshot(map_filter))
+            await ws.send_json({"kind": "events", "realm": realm,
+                                "events": [f.event_view(e) for e in ctx.store.events(realm, limit=50)]})
+            while not rtask.done():
+                try:
+                    msg = await asyncio.wait_for(q.get(), 15)
+                except asyncio.TimeoutError:
+                    msg = {"kind": "ping", **f.envelope()}
+                await ws.send_json(msg)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            f.unsubscribe(q)
+            rtask.cancel()
 
     @app.get("/api/health")
     async def health(_=Depends(require_admin)):
@@ -58,6 +239,7 @@ def create_app(ctx) -> FastAPI:
             players = snap.get("players", [])
             realms[key] = {
                 **f.envelope(),
+                "streams": len(f.subscribers),
                 "id": f.cfg.id, "name": f.cfg.name,
                 "worldserver": {"unit": f.cfg.unit, "state": unit.get("ActiveState"), "sub": unit.get("SubState"),
                                 "since": unit.get("ExecMainStartTimestamp"), "restarts": unit.get("NRestarts")},

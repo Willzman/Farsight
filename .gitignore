@@ -69,3 +69,5 @@ Thumbs.db
 
 # --- Farsight runtime (server) ---
 var/
+data/out/
+.venv/

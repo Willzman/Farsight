@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+  --bg: #14161a; --panel: #1d2026; --line: #2c3038; --text: #e6e6e6; --muted: #9aa1ad;
+  --accent: #d4a72c; --bad: #ff6b5e; --good: #5ccf7a; --warn: #f0b429;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { display: flex; flex-direction: column; }
+header#top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px;
+  background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1000; }
+.brand { color: var(--accent); letter-spacing: .5px; margin-right: 4px; }
+select, input, button { background: #111317; color: var(--text); border: 1px solid #3a3f4a; border-radius: 5px;
+  padding: 4px 6px; font: inherit; max-width: 46vw; }
+button { cursor: pointer; }
+button.link { background: none; border: none; color: var(--muted); }
+.spacer { flex: 1; }
+.pill { padding: 2px 8px; border-radius: 10px; background: #2a2e36; color: var(--muted); text-decoration: none;
+  white-space: nowrap; }
+.pill.live { background: #1f3a28; color: var(--good); }
+.pill.stale, .pill.down { background: #3d2222; color: var(--bad); }
+.pill.crit { background: #5a1d1d; color: #fff; }
+details#layers { position: relative; }
+details#layers summary { cursor: pointer; padding: 3px 8px; border: 1px solid #3a3f4a; border-radius: 5px;
+  list-style: none; }
+details#layers .menu { position: absolute; right: 0; top: 30px; z-index: 1100; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px; box-shadow: 0 8px 20px rgba(0,0,0,.4); }
+details#layers .menu label { display: block; white-space: nowrap; padding: 3px 4px; }
+#banner { padding: 6px 12px; background: #5a1d1d; color: #fff; font-weight: 600; }
+main { flex: 1; display: flex; min-height: 0; }
+#map { flex: 1; background: #181a1f; }
+#map.stale .leaflet-tile-pane, #map.stale .leaflet-overlay-pane { filter: grayscale(.85) brightness(.6); }
+aside#side { width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--line);
+  background: var(--panel); min-height: 0; }
+aside section { display: flex; flex-direction: column; min-height: 0; }
+#details { max-height: 60%; border-bottom: 1px solid var(--line); }
+#eventsSec { flex: 1; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px;
+  border-bottom: 1px solid var(--line); font-weight: 600; }
+.x { border: none; background: none; font-size: 18px; line-height: 1; color: var(--muted); }
+#detBody { overflow: auto; padding: 8px 10px; }
+#detBody table { width: 100%; border-collapse: collapse; }
+#detBody td { padding: 2px 4px; vertical-align: top; }
+#detBody td:first-child { color: var(--muted); width: 38%; }
+#detBody .btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+#detBody h4 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; }
+#detBody ul { margin: 0; padding-left: 16px; }
+#detBody code { font-size: 11px; color: var(--muted); word-break: break-all; }
+ol#events { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+ol#events li { padding: 4px 10px; border-bottom: 1px solid #23262d; cursor: pointer; }
+ol#events li:hover { background: #23262d; }
+ol#events .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+ol#events .ty { color: var(--accent); margin-right: 4px; }
+ol#events li.bad .ty { color: var(--bad); }
+#coords { position: fixed; left: 8px; bottom: 6px; z-index: 900; background: rgba(20,22,26,.8); padding: 2px 6px;
+  border-radius: 4px; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
+.leaflet-container { background: #181a1f; font: inherit; }
+.lbl { background: rgba(10,12,15,.75); border: none; box-shadow: none; color: #fff; padding: 0 4px;
+  font-size: 11px; }
+.lbl::before { display: none; }
+@media (max-width: 760px) {
+  main { flex-direction: column; }
+  aside#side { width: auto; height: 38vh; border-left: none; border-top: 1px solid var(--line); }
+  #details { max-height: 70%; }
+  header#top { gap: 4px; padding: 4px 6px; }
+}

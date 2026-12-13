@@ -7,6 +7,11 @@ bind = ["127.0.0.1", "10.147.19.198"]
 port = 80
 data_dir = "/home/william/farsight/var"
 admin_token_file = "/home/william/farsight-secrets/admin.token"
+# Client data the server already has (names of maps/zones), the map tiles made by
+# data/extract_maps.py (never committed), and the web page files from this repo.
+dbc_dir = "/home/william/skyfire/data/dbc"
+tiles_dir = "/home/william/farsight/var/tiles"
+web_dir = "/home/william/farsight/web"
 
 [mysql]
 # SELECT-only user, used to resolve names and offline characters.

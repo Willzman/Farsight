@@ -45,6 +45,55 @@ class RealmFeed:
         self._trail_last: dict[int, tuple] = {}
         self.events_received = 0
         self.connected_since: float | None = None
+        self.game = None  # GameData (names from DBC), set by main
+        self.subscribers: dict[asyncio.Queue, dict] = {}  # browser streams -> {"map": id or None}
+
+    # ---------- browser streams ----------
+    def subscribe(self, map_filter: int | None = None) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=50)
+        self.subscribers[q] = {"map": map_filter}
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        self.subscribers.pop(q, None)
+
+    def _push(self, q: asyncio.Queue, msg: dict) -> None:
+        try:
+            q.put_nowait(msg)
+        except asyncio.QueueFull:  # a slow client loses old messages, never blocks the feed
+            try:
+                q.get_nowait()
+                q.put_nowait(msg)
+            except (asyncio.QueueEmpty, asyncio.QueueFull):
+                pass
+
+    async def view_snapshot(self, map_filter: int | None) -> dict:
+        """Compact snapshot for the map page (names resolved)."""
+        snap = self.snapshot or {}
+        creatures = [c for c in snap.get("creatures", []) if map_filter is None or c["map"] == map_filter]
+        names = {}
+        entries = {c["entry"] for c in creatures}
+        if entries:
+            try:
+                names = (await self.names.resolve(self.cfg.world_db, {"creature": entries}))["creature"]
+            except Exception:  # noqa: BLE001
+                names = {}
+        players = [self.player_view(p) for p in snap.get("players", [])
+                   if map_filter is None or p["map"] == map_filter]
+        return {"kind": "snapshot", **self.envelope(), "t": snap.get("t"), "seq": snap.get("seq"),
+                "map": map_filter, "players": players,
+                "creature_fields": ["guid", "entry", "name", "x", "y", "z", "hp_pct", "alive", "combat", "target"],
+                "creatures": [[c["guid"], c["entry"], names.get(c["entry"]), round(c["pos"][0], 1),
+                               round(c["pos"][1], 1), round(c["pos"][2], 1), c.get("hp_pct"), c.get("alive"),
+                               c.get("combat"), c.get("target")] for c in creatures]}
+
+    async def _broadcast_snapshot(self) -> None:
+        cache: dict = {}
+        for q, opts in list(self.subscribers.items()):
+            m = opts.get("map")
+            if m not in cache:
+                cache[m] = await self.view_snapshot(m)
+            self._push(q, cache[m])
 
     # ---------- public state ----------
     def data_age_s(self) -> float | None:
@@ -82,6 +131,7 @@ class RealmFeed:
         ev = {"t": now_ms(), "realm": self.cfg.id, "type": etype, "source": "backend", **fields}
         ev = self.store.add_event(self.key, ev)
         self.hub.on_event(self.key, ev)
+        self._fan_out_event(ev)
         return ev
 
     async def _catch_up(self, client: httpx.AsyncClient) -> None:
@@ -161,6 +211,20 @@ class RealmFeed:
         self._save_cursor()
         self.events_received += 1
         self.hub.on_event(self.key, ev)
+        self._fan_out_event(ev)
+
+    def _fan_out_event(self, ev: dict) -> None:
+        for q in list(self.subscribers):
+            self._push(q, {"kind": "event", "realm": self.key, "event": self.event_view(ev)})
+
+    def event_view(self, ev: dict) -> dict:
+        ev = dict(ev)
+        if self.game:
+            if "map" in ev:
+                ev["map_name"] = self.game.map_name(ev["map"])
+            if "zone" in ev:
+                ev["zone_name"] = self.game.area_name(ev["zone"])
+        return ev
 
     def on_snapshot(self, snap: dict) -> None:
         self.snapshot = snap
@@ -184,16 +248,30 @@ class RealmFeed:
                 del self._trail_last[g]
         self.store.add_trail_points(rows)
         self.hub.on_snapshot(self.key, self.players_by_name)
+        if self.subscribers:
+            asyncio.get_running_loop().create_task(self._broadcast_snapshot())
 
     # ---------- views ----------
-    @staticmethod
-    def player_summary(p: dict) -> dict:
+    def player_summary(self, p: dict) -> dict:
+        g = self.game
         return {
             "name": p["name"], "guid": p["guid"], "level": p["level"],
             "race": RACES.get(p["race"], p["race"]), "class": CLASSES.get(p["class"], p["class"]),
             "bot": p.get("bot", False), "tester_bot": p.get("tester_bot", False), "gm": p.get("gm", False),
             "map": p["map"], "zone": p["zone"], "area": p.get("area"),
+            "map_name": g.map_name(p["map"]) if g else None,
+            "zone_name": g.area_name(p["zone"]) if g else None,
+            "area_name": g.area_name(p.get("area")) if g else None,
             "pos": [round(v, 1) for v in p["pos"][:3]],
             "hp_pct": round(100.0 * p["hp"] / p["max_hp"], 1) if p.get("max_hp") else None,
             "life": p.get("life"), "combat": p.get("combat"),
         }
+
+    def player_view(self, p: dict) -> dict:
+        v = self.player_summary(p)
+        v.update({"o": round(p["pos"][3], 2), "target": p.get("target"), "spell": p.get("spell"),
+                  "power_type": p.get("power_type"),
+                  "power_pct": round(100.0 * p["power"] / p["max_power"], 1) if p.get("max_power") else None,
+                  "group": p.get("group"), "vehicle": p.get("vehicle"), "taxi": p.get("taxi"),
+                  "instance": p.get("instance")})
+        return v

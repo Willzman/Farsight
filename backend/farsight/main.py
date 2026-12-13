@@ -10,6 +10,8 @@ import uvicorn
 
 from . import config as config_mod
 from .alerts import Alerts
+from .auth import Sessions
+from .dbc import GameData
 from .api import create_app
 from .feed import RealmFeed
 from .logs import LogTailer
@@ -31,6 +33,10 @@ class Farsight:
         self.alerts = Alerts(self.store)
         self.feeds = {k: RealmFeed(r, self.store, self.names, self.hub, self.alerts) for k, r in cfg.realms.items()}
         self.watcher = Watcher(cfg, self.store, self.alerts, self.feeds)
+        self.sessions = Sessions(cfg.admin_token)
+        self.game = GameData(cfg.dbc_dir)
+        for f in self.feeds.values():
+            f.game = self.game
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:
