@@ -102,6 +102,7 @@ def main() -> None:
         dump_sql(config_mod.DEFAULT_CONFIG if args.config is None else args.config, args.dump_sql)
         return
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     cfg = config_mod.load(args.config)
     asyncio.run(amain(cfg))
 

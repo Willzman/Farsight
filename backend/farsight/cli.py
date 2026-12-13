@@ -64,9 +64,12 @@ def call(path: str, params: dict | None = None, method: str = "GET", timeout: fl
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="farsight", description="Farsight CLI (JSON output)")
-    ap.add_argument("--pretty", action="store_true", help="indented output")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--pretty", action="store_true", default=argparse.SUPPRESS, help="indented output")
+    ap = argparse.ArgumentParser(prog="farsight", description="Farsight CLI (JSON output)", parents=[common])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    _add = sub.add_parser
+    sub.add_parser = lambda *a, **k: _add(*a, parents=[common], **k)
 
     sub.add_parser("status", help="realms, feeds, module cost, alerts, disk")
 
@@ -127,6 +130,7 @@ def main(argv=None) -> None:
     p.add_argument("--ack", type=int, metavar="ID", help="acknowledge an alert")
 
     a = ap.parse_args(argv)
+    a.pretty = getattr(a, "pretty", False)
     code = 0
     if a.cmd == "status":
         out = call("/api/status")
