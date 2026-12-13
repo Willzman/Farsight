@@ -81,6 +81,17 @@ Farsight runs on the server PC and is reached over ZeroTier:
 - **ZeroNSd** (ZeroTier's DNS server) runs on the server PC and gives members names under `home.arpa`, so Farsight is at `http://farsight.home.arpa`.
 - Plain HTTP is fine to start: ZeroTier already encrypts the traffic. HTTPS can be added later with a reverse proxy.
 
+### Setting up the name (done on our server 2026-12-13)
+
+1. Install ZeroNSd on the server from its GitHub release (`zeronsd-ubuntu22_0.5.2_amd64.deb` works on Ubuntu 24.04).
+2. Create a ZeroTier Central API token and save it as root-only `/etc/zeronsd/token` (never in git).
+3. Add the name: `echo "<server ZeroTier IP> farsight" | sudo tee /etc/zeronsd/hosts`.
+4. `sudo zeronsd supervise -t /etc/zeronsd/token -d home.arpa -f /etc/zeronsd/hosts <network id>`, then
+   `sudo systemctl daemon-reload && sudo systemctl enable --now zeronsd-<network id>`.
+5. Firewall: allow port 53 only on the ZeroTier interface, e.g.
+   `sudo ufw allow in on <zt interface> from <zt subnet> to any port 53`.
+6. On every device, turn on **Allow DNS** in the ZeroTier app. Check with `nslookup farsight.home.arpa <server ZeroTier IP>`.
+
 ## Built to stay healthy
 
 - `mod-farsight` has a performance budget and throttles or switches itself off rather than lag the server.

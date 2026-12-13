@@ -19,8 +19,9 @@
   192.168.1.205. All Farsight server-side parts (module, backend, web UI, test runner, headless
   clients) run here, 24/7. Server layout and how-tos: `~/skyfire/SETUP_NOTES.md` on the host.
 - **Network access:** the user's devices share a private **ZeroTier** network (`MoPServerLAN`,
-  `272f5eae16ad027e`); the M720q is `10.147.19.198` on interface `ztre47hldi`. **ZeroNSd is not
-  installed yet** (Phase 2 networking task) and nothing listens on :80. UFW is active: a rule
+  `272f5eae16ad027e`); the M720q is `10.147.19.198` on interface `ztre47hldi`. **ZeroNSd runs**
+  since 2026-12-13 (unit `zeronsd-272f5eae16ad027e`, 10.147.19.198:53, `farsight.home.arpa` from
+  `/etc/zeronsd/hosts`); nothing listens on :80 yet. UFW is active: a rule
   allowing 80/tcp from `10.147.19.0/24` will be needed. Farsight will be reached at
   `http://farsight.home.arpa`. Plain HTTP to start (ZeroTier encrypts traffic); HTTPS via a reverse
   proxy is optional later.
