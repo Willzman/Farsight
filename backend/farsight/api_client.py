@@ -86,7 +86,7 @@ def register(app, ctx, require_admin) -> None:
         """Admin routes reach only admin sessions (service account, DEV test accounts). A player's own
         remote session is theirs alone: admins may list it and close it, nothing else."""
         try:
-            hc.owned(own(sid), 0)
+            hc.owned(sid, 0)
         except LookupError as e:
             raise HTTPException(404, str(e)) from e
         return sid

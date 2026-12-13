@@ -264,7 +264,8 @@ class HeadlessClients:
             password = ""  # noqa: F841  (drop the reference)
         sid = info["id"]
         try:
-            return {**info, "world": await self.enter(sid, f"player:{account_id}", character)}
+            world = await self.enter(sid, f"player:{account_id}", character)
+            return {**self._info(sid, self.sessions[sid]), "world": world}
         except Exception:
             await self._close(sid, "enter world failed")
             raise
