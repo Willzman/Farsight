@@ -14,3 +14,11 @@ table.kv td:first-child { color: var(--muted); padding-right: 12px; white-space:
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 form.inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
 form.inline input[type=number] { width: 90px; }
+
+/* data checks (Phase 6) */
+table.grid { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0 12px; }
+table.grid th, table.grid td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #2a2f3a; vertical-align: top; }
+table.grid th { color: #9aa3b2; font-weight: 600; }
+table.grid tr.muted td { opacity: .55; }
+.scroll { overflow-x: auto; max-height: 480px; overflow-y: auto; }
+.card .row h2 { margin: 0; }

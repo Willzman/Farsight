@@ -38,6 +38,7 @@ const gPlayers = L.layerGroup().addTo(map);
 const gTargets = L.layerGroup().addTo(map);
 const gTrail = L.layerGroup().addTo(map);
 const gSpawnPts = L.layerGroup().addTo(map);
+const gProblems = L.layerGroup().addTo(map);  // Phase 6: crowded cells + duplicate spawns
 const gArt = L.layerGroup().addTo(map);     // world map art: zone pictures or dungeon floors
 
 function setTiles(mapId) {
@@ -78,7 +79,7 @@ async function init() {
   for (const [k, r] of Object.entries(st.realms)) realmSel.add(new Option(`${r.name} (${k})`, k));
   realmSel.value = S.realm in st.realms ? S.realm : Object.keys(st.realms)[0];
   S.realm = realmSel.value;
-  realmSel.onchange = () => { S.realm = realmSel.value; clearSelection(); connect(); refreshStatus(); };
+  realmSel.onchange = () => { S.realm = realmSel.value; clearSelection(); connect(); refreshStatus(); drawProblems(); };
 
   const mp = await api("/api/maps");
   S.maps = mp.maps;
@@ -99,6 +100,7 @@ async function init() {
   for (const id of ["lyPlayers", "lyCreatures", "lyLabels", "lyTargets"]) $(id).onchange = () => redraw();
   $("lySpawnHeat").onchange = () => toggleSpawns();
   $("lySpawnPts").onchange = () => toggleSpawns();
+  $("lyProblems").onchange = () => drawProblems();
   $("lyWorldArt").onchange = () => drawArt();
   $("floorSel").onchange = () => drawArt(true);
   $("lyEvents").onchange = (e) => { $("eventsSec").hidden = !e.target.checked; };
@@ -135,6 +137,7 @@ function switchMap(mapId, fit) {
   if (S.spawnHeat) { map.removeLayer(S.spawnHeat); S.spawnHeat = null; }
   S.spawns = null;
   toggleSpawns();
+  drawProblems();
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ map: mapId }));
   saveUrl();
 }
@@ -402,6 +405,32 @@ async function toggleSpawns() {
       { radius: 12, blur: 14, maxZoom: 6, minOpacity: 0.25 }).addTo(map);
   }
   if (pts) drawSpawnPoints();
+}
+
+// Crowded 50-yard cells (normal spawns only: no triggers, holiday or pool spawns) and duplicate spawns
+// (same entry, same spot, same phase and difficulty), from the Phase 6 reports.
+async function drawProblems() {
+  gProblems.clearLayers();
+  if (!$("lyProblems").checked || S.mapId == null) return;
+  const mapId = S.mapId, realm = S.realm;
+  const [dens, dup] = await Promise.all([
+    api(`/api/${realm}/density?map=${mapId}&cell=50&top=1&grid=flagged`),
+    api(`/api/${realm}/spawns/stacked?map=${mapId}&limit=500`)]);
+  if (S.mapId !== mapId || S.realm !== realm || !$("lyProblems").checked) return;
+  const half = dens.cell / 2;
+  for (const [x, y, count, normal, flagged] of dens.grid) {
+    if (!flagged) continue;
+    gProblems.addLayer(L.rectangle([toLatLng(x - half, y - half), toLatLng(x + half, y + half)],
+      { renderer: canvas, color: "#ff5a5a", weight: 1, fillOpacity: 0.25 })
+      .bindTooltip(`${normal} spawns in this ${dens.cell}-yard square (${count} with triggers/holiday/pool)<br>
+        zone median ${dens.median}, flagged at ${dens.threshold}`));
+  }
+  for (const g of dup.duplicates.list) {
+    if (g.all_pooled_or_event || g.all_triggers) continue;
+    const s = g.spawns[0];
+    gProblems.addLayer(L.circleMarker(toLatLng(g.x, g.y), { renderer: canvas, radius: 5, weight: 2, color: "#ffb02e", fillOpacity: 0.2 })
+      .bindTooltip(`${g.count}× ${esc(s.name || "entry " + s.entry)} on one spot<br>guids ${g.spawns.slice(0, 6).map((m) => m.guid).join(", ")}${g.count > 6 ? "…" : ""}`));
+  }
 }
 
 function drawSpawnPoints() {

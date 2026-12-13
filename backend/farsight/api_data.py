@@ -67,9 +67,11 @@ def register(app, ctx, require_admin) -> None:
     @app.get("/api/{realm}/density")
     async def density(realm: str, zone: str | None = None, map: int | None = None, cell: float = 50.0,
                       kind: str = "creature", factor: float = 4.0, min_flag: int = 20, top: int = 30,
-                      _: str = Depends(require_admin)):
+                      grid: str = "all", _: str = Depends(require_admin)):
+        if grid not in ("all", "flagged", "none"):
+            raise HTTPException(400, "grid: all, flagged or none")
         return {"t": now_ms(), **(await run(dc.density, realm_ok(realm), zone, map, cell, kind_ok(kind), factor,
-                                             min_flag, max(1, min(top, 500))))}
+                                             max(2, min_flag), max(1, min(top, 500)), grid))}
 
     @app.get("/api/{realm}/density/hotspots")
     async def hotspots(realm: str, kind: str = "creature", cell: float = 50.0, min_count: int = 40,

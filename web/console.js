@@ -203,6 +203,108 @@ async function devPage() {
   loadSnaps(); loadEvents();
 }
 
+// ---------------- data checks (Phase 6) ----------------
+const SEV = { error: "bad", warn: "warn", info: "muted" };
+const cellVal = (v) => v && typeof v === "object" ? esc(JSON.stringify(v)) : esc(v);
+const mapLink = (m, x, y) => `<a href="/map?realm=${enc(S.realm)}&map=${m}&x=${Math.round(x)}&y=${Math.round(y)}&zoom=7" target="_blank">map</a>`;
+
+function sampleTable(rows) {
+  if (!rows || !rows.length) return `<p class="muted">No rows.</p>`;
+  const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  return `<div class="scroll"><table class="grid"><tr>${keys.map((k) => `<th>${esc(k)}</th>`).join("")}</tr>
+    ${rows.map((r) => `<tr class="${r.live === false ? "muted" : ""}">${keys.map((k) => `<td>${cellVal(r[k])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+}
+
+async function dataPage() {
+  view.innerHTML = `<h1>Data checks <span class="muted small">${esc(S.realm)}</span></h1>
+    <p class="muted">The world DB checked against the client's own files (display ids, spells, maps, factions, items,
+      quest POIs, area triggers), plus duplicate spawns and spawn density. Read-only. <b>Live</b> = rows that matter in
+      game now (the creature or object is spawned, the quest can be started).</p>
+    <div class="card"><div class="row"><h2>Cross-checks</h2><span class="spacer"></span><button id="dcRun">Run checks now</button></div><div id="dc"><p class="muted">Loading…</p></div></div>
+    <div class="card"><div class="row"><h2>Duplicate &amp; stacked spawns</h2><span class="spacer"></span>
+      <select id="stKind"><option>creature</option><option>gameobject</option></select>
+      <input id="stMap" placeholder="map id (all)" size="10"><button id="stGo">Find</button></div><div id="st"></div></div>
+    <div class="card"><div class="row"><h2>Spawn density</h2><span class="spacer"></span>
+      <input id="dnZone" placeholder="zone name or area id (empty: every map)" size="30">
+      <select id="dnKind"><option>creature</option><option>gameobject</option></select>
+      <input id="dnCell" value="50" size="4" title="cell size in yards"><button id="dnGo">Show</button></div><div id="dn"></div></div>`;
+  const showReport = (rep) => {
+    const ch = (rep.changes || {}).by_check || {};
+    $("dc").innerHTML = `<p>Last run ${when(rep.t)} by ${esc(rep.by || "?")} in ${rep.seconds} s ·
+        <span class="bad">${rep.totals.error} errors</span> (${rep.totals_live ? rep.totals_live.error : "?"} live) ·
+        <span class="warn">${rep.totals.warn} warnings</span> · ${rep.totals.info} info
+        ${rep.changes ? ` · changes since ${when(rep.changes.since)}: ${Object.entries(ch).map(([k, v]) => `${esc(k)} ${v > 0 ? "+" : ""}${v}`).join(", ") || "none"}` : ""}</p>
+      <table class="grid"><tr><th></th><th>Check</th><th>Rows</th><th>Live</th><th>Change</th><th>Where</th></tr>
+      ${rep.checks.map((c) => `<tr class="${c.count ? "" : "muted"}"><td class="${SEV[c.severity]}">${esc(c.severity)}</td>
+        <td>${c.count ? `<a href="#" data-check="${esc(c.id)}">${esc(c.title)}</a>` : esc(c.title)}<div class="muted small">${esc(c.id)} · ${esc(c.why)}</div></td>
+        <td>${c.count}</td><td>${c.live ?? ""}</td><td>${ch[c.id] ? (ch[c.id] > 0 ? "+" : "") + ch[c.id] : ""}</td><td class="small">${esc(c.table)}</td></tr>
+        <tr hidden id="cx-${esc(c.id)}"><td></td><td colspan="5"></td></tr>`).join("")}</table>`;
+    for (const a of $("dc").querySelectorAll("[data-check]")) a.onclick = async (e) => {
+      e.preventDefault();
+      const row = $("cx-" + a.dataset.check);
+      if (!row.hidden) { row.hidden = true; return; }
+      row.hidden = false; row.cells[1].innerHTML = `<p class="muted">Loading…</p>`;
+      try {
+        const c = await api(`/api/${S.realm}/datacheck?check=${enc(a.dataset.check)}`);
+        row.cells[1].innerHTML = (c.patterns ? `<p><b>Most common</b>: ${c.patterns.slice(0, 10).map((p) => `${esc(p.what)} (${p.count})`).join(" · ")}</p>` : "")
+          + `<p class="muted small">First ${c.samples.length} of ${c.count} (live first) · CLI: <code>farsight datacheck --realm ${esc(S.realm)} --check ${esc(c.id)}</code></p>` + sampleTable(c.samples);
+      } catch (err) { row.cells[1].innerHTML = fail(err); }
+    };
+  };
+  const load = async () => {
+    try { showReport(await api(`/api/${S.realm}/datacheck?samples=0`)); }
+    catch (e) { $("dc").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  };
+  $("dcRun").onclick = async () => {
+    $("dcRun").disabled = true; $("dc").innerHTML = `<p class="muted">Running (about 15 s)…</p>`;
+    try { showReport(await api(`/api/${S.realm}/datacheck/run?samples=0`, { method: "POST" })); }
+    catch (e) { $("dc").innerHTML = fail(e); }
+    $("dcRun").disabled = false;
+  };
+  $("stGo").onclick = async () => {
+    $("st").innerHTML = `<p class="muted">Scanning…</p>`;
+    const m = $("stMap").value.trim();
+    try {
+      const d = await api(`/api/${S.realm}/spawns/stacked?kind=${$("stKind").value}${m ? "&map=" + enc(m) : ""}&limit=100`);
+      const du = d.duplicates;
+      const grp = (g) => `<tr class="${g.all_pooled_or_event || g.all_triggers ? "muted" : ""}"><td>${g.count}</td>
+        <td>${esc(g.spawns[0].name)} <span class="muted">${[...new Set(g.spawns.map((s) => s.entry))].slice(0, 4).join(", ")}</span></td>
+        <td>${esc(g.zone || "")} <span class="muted small">map ${g.map} (${g.x}, ${g.y}, ${g.z}) phase ${g.phase}</span> ${mapLink(g.map, g.x, g.y)}</td>
+        <td class="small">${g.all_triggers ? "triggers " : ""}${g.all_pooled_or_event ? "pool/holiday " : ""}</td>
+        <td class="small">${g.spawns.slice(0, 5).map((s) => s.guid).join(", ")}${g.count > 5 ? "…" : ""}</td></tr>`;
+      $("st").innerHTML = `<p>${d.spawns_checked} spawns checked · <b>${du.real_groups}</b> duplicate groups that matter
+          (<b>${du.extra_spawns}</b> extra spawns) · ${du.trigger_groups} of invisible triggers · ${du.pool_or_event_groups} pool/holiday ·
+          ${d.stacked.groups} spots with different creatures stacked within ${d.stack_radius} yd</p>
+        <h3>Duplicates (same entry within ${d.radius} yd)</h3>
+        <table class="grid"><tr><th>×</th><th>What</th><th>Where</th><th></th><th>Spawn guids</th></tr>${du.list.slice(0, 100).map(grp).join("")}</table>
+        <h3>Stacked (different entries)</h3>
+        <table class="grid"><tr><th>×</th><th>What</th><th>Where</th><th></th><th>Spawn guids</th></tr>${d.stacked.list.slice(0, 50).map(grp).join("")}</table>`;
+    } catch (e) { $("st").innerHTML = fail(e); }
+  };
+  $("dnGo").onclick = async () => {
+    $("dn").innerHTML = `<p class="muted">Counting…</p>`;
+    const z = $("dnZone").value.trim(), kind = $("dnKind").value, cell = +$("dnCell").value || 50;
+    try {
+      if (!z) {
+        const d = await api(`/api/${S.realm}/density/hotspots?kind=${kind}&cell=${cell}&limit=50`);
+        $("dn").innerHTML = `<p>${d.hotspots} cells with at least ${d.min_count} normal spawns per ${d.cell} yards (no triggers, holiday or pool spawns).</p>
+          <table class="grid"><tr><th>Normal</th><th>All</th><th>Where</th><th>Mostly</th></tr>${d.list.map((c) => `<tr><td>${c.normal}</td><td>${c.count}</td>
+            <td>${esc(c.zone || "")} <span class="muted small">map ${c.map} ${esc(c.map_type || "")} (${c.x}, ${c.y})</span> ${mapLink(c.map, c.x, c.y)}</td>
+            <td>${c.top.map((t) => `${esc(t.name)} ×${t.count}`).join(", ")}</td></tr>`).join("")}</table>`;
+        return;
+      }
+      const d = await api(`/api/${S.realm}/density?zone=${enc(z)}&kind=${kind}&cell=${cell}&top=40&grid=none`);
+      $("dn").innerHTML = `<p><b>${esc(d.zone ? d.zone.name : d.map_name)}</b> · ${d.spawns} spawns in ${d.cells} cells of ${d.cell} yd ·
+          median ${d.median} normal per cell · flagged at ${d.threshold} · <b>${d.flagged}</b> flagged</p>
+        <table class="grid"><tr><th>Normal</th><th>All</th><th>Triggers</th><th>Holiday</th><th>Pool</th><th>Where</th><th>Mostly</th></tr>
+        ${d.top.map((c) => `<tr class="${c.flagged ? "" : "muted"}"><td>${c.flagged ? `<b class="bad">${c.normal}</b>` : c.normal}</td><td>${c.count}</td>
+          <td>${c.triggers}</td><td>${c.event}</td><td>${c.pooled}</td><td>(${c.x}, ${c.y}) ${mapLink(d.map, c.x, c.y)}</td>
+          <td>${c.top.map((t) => `${esc(t.name)} ×${t.count}`).join(", ")}</td></tr>`).join("")}</table>`;
+    } catch (e) { $("dn").innerHTML = fail(e); }
+  };
+  load();
+}
+
 // ---------------- log ----------------
 async function logPage() {
   const d = await api(`/api/commands/log?realm=${enc(S.realm)}&limit=100`);
@@ -221,6 +323,7 @@ async function route() {
     if (page === "why") await whyPage(qs);
     else if (page === "dev") await devPage();
     else if (page === "log") await logPage();
+    else if (page === "data") await dataPage();
     else await cmdPage();
   } catch (e) { view.innerHTML = fail(e); }
 }

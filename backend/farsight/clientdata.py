@@ -637,7 +637,7 @@ class DataChecks:
 
     def density(self, realm: str, zone: str | int | None = None, map_id: int | None = None,
                 cell: float = 50.0, kind: str = "creature", factor: float = 4.0, min_flag: int = 20,
-                top: int = 30) -> dict:
+                top: int = 30, grid: str = "all") -> dict:
         """Spawns per `cell`-yard square. `normal` leaves out invisible triggers, holiday (game event)
         spawns and pool members (one of a pool is up at a time). Flagged: normal >= max(min_flag, factor x
         the median normal count of the non-empty cells). For a zone, only its world-map rectangle."""
@@ -676,7 +676,8 @@ class DataChecks:
                 "spawns": len(rows), "cells": len(out), "median": med, "threshold": threshold,
                 "flagged": sum(1 for c in out if c["flagged"]), "top": out[:top],
                 "grid_fields": ["x", "y", "count", "normal", "flagged"],
-                "grid": [[c["x"], c["y"], c["count"], c["normal"], int(c["flagged"])] for c in out]}
+                "grid": [] if grid == "none" else [[c["x"], c["y"], c["count"], c["normal"], int(c["flagged"])]
+                                                   for c in out if grid == "all" or c["flagged"]]}
 
     def hotspots(self, realm: str, kind: str = "creature", cell: float = 50.0, min_count: int = 40,
                  limit: int = 100) -> dict:
