@@ -93,3 +93,13 @@ log_file = "/home/william/skyfire/stable/logs/Auth.log"
 auth_host = "127.0.0.1"
 auth_port = 3724
 world_host = "127.0.0.1"
+
+[remote]
+# Phase 7c remote features (Auction House, ...). Admins and the agent may use them on the DEV realm only,
+# with these test player accounts (normal players, no GM level). Their credentials are user=/password=
+# files named test-<ACCOUNT>.cnf in credentials_dir (deploy/create_ra_account.py --player makes them).
+dev_test_accounts = ["FSTEST1", "FSTEST2"]
+credentials_dir = "/home/william/farsight-secrets"
+# The mod-farsight-remote secret of each realm (the same value as FarsightRemote.Secret in that
+# realm's farsight_remote.conf).
+secret_files = { dev = "/home/william/farsight-secrets/remote-dev.secret" }

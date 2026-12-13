@@ -109,12 +109,14 @@ class WorldSession:
     await s.enter_world(guid); await s.say("hi"); await s.logout(); await s.close()."""
 
     def __init__(self, host: str, port: int, account: str, session_key: bytes, realm_id: int,
-                 on_event=None, max_events: int = 500):
+                 on_event=None, max_events: int = 500, remote_secret: bytes | None = None):
         self.host, self.port = host, port
         self.account = account.upper()
         self.K = session_key
         self.realm_id = realm_id
         self.on_event = on_event
+        # mod-farsight-remote: HMAC-SHA1(secret, auth digest || account) in the auth packet's unused bytes
+        self._remote_secret = remote_secret
         self._r: asyncio.StreamReader | None = None
         self._w: asyncio.StreamWriter | None = None
         self._enc: ARC4 | None = None
@@ -254,14 +256,17 @@ class WorldSession:
         server_seed = data[2 + 32 + 1: 2 + 32 + 1 + 4]  # u16 0, 32 bytes seeds, u8 1, u32 seed
         client_seed = os.urandom(4)
         d = hashlib.sha1(self.account.encode() + bytes(4) + client_seed + server_seed + self.K).digest()
+        mac = (hmac.new(self._remote_secret, d + self.account.encode(), hashlib.sha1).digest()
+               if self._remote_secret else bytes(20))
+        self._remote_secret = None
         w = Writer()
-        w.u32(0).u32(0)
+        w.raw(mac[:8])
         w.raw(bytes([d[18], d[14], d[3], d[4], d[0]]))
         w.u32(self.realm_id)
         w.raw(bytes([d[11]])).raw(client_seed).raw(bytes([d[19]]))
         w.u8(0).u8(0)
         w.raw(bytes([d[2], d[9], d[12]]))
-        w.u64(0).u32(0)
+        w.raw(mac[8:20])
         w.raw(bytes([d[16], d[5], d[6], d[8]]))
         w.u16(BUILD)
         w.raw(bytes([d[17], d[7], d[13], d[15], d[1], d[10]]))

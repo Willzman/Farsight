@@ -19,6 +19,30 @@ class EnterBody(BaseModel):
     name: str
 
 
+class OpenBody(BaseModel):
+    account: str | None = None   # a DEV test player account for a remote session; none = service account
+    kick: bool = False           # go ahead although the account is in game (the login kicks it)
+
+
+class SearchBody(BaseModel):
+    search: str = ""
+    page: int = 0
+    item_class: int | None = None
+    subclass: int | None = None
+    inv_type: int | None = None
+    quality: int | None = None
+    level_min: int = 0
+    level_max: int = 0
+    usable: bool = False
+    exact: bool = False
+
+
+class BidBody(BaseModel):
+    auction: int
+    price: int | None = None     # none = buyout
+    confirm: str | None = None
+
+
 class ChatBody(BaseModel):
     channel: str = "say"
     text: str
@@ -47,8 +71,18 @@ def register(app, ctx, require_admin) -> None:
         return {"t": now_ms(), "sessions": hc.list()}
 
     @app.post("/api/{realm}/client/sessions")
-    async def open_session(realm: str, actor: str = Depends(require_admin)):
-        return await run(hc.open(realm, actor))
+    async def open_session(realm: str, body: OpenBody | None = None, actor: str = Depends(require_admin)):
+        body = body or OpenBody()
+        return await run(hc.open(realm, actor, body.account, body.kick))
+
+    @app.post("/api/client/sessions/{sid}/ah/search")
+    async def ah_search(sid: int, body: SearchBody, _: str = Depends(require_admin)):
+        f = {k: v for k, v in body.model_dump().items() if k not in ("search", "page") and v is not None}
+        return await run(hc.ah_search(sid, body.search, max(0, body.page), **f))
+
+    @app.post("/api/client/sessions/{sid}/ah/bid")
+    async def ah_bid(sid: int, body: BidBody, actor: str = Depends(require_admin)):
+        return await run(hc.ah_bid(sid, actor, body.auction, body.price, body.confirm))
 
     @app.get("/api/client/sessions/{sid}/characters")
     async def characters(sid: int, _: str = Depends(require_admin)):

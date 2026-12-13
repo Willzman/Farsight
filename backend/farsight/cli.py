@@ -259,6 +259,8 @@ def main(argv=None) -> None:
     c = csub.add_parser("list", help="open sessions")
     c = csub.add_parser("open", help="log in (authserver + worldserver) to the character list")
     c.add_argument("--realm", default="dev")
+    c.add_argument("--account", help="a DEV test player account: a remote session (Auction House)")
+    c.add_argument("--kick", action="store_true", help="log in although the account is in game (kicks it)")
     c = csub.add_parser("chars", help="character list of a session")
     c.add_argument("session", type=int)
     c = csub.add_parser("create", help="create a character through the game protocol")
@@ -286,6 +288,21 @@ def main(argv=None) -> None:
     c.add_argument("session", type=int)
     c = csub.add_parser("close", help="log out and disconnect")
     c.add_argument("session", type=int)
+    c = csub.add_parser("ah-search", help="Auction House search, one page of 50 (remote sessions)")
+    c.add_argument("session", type=int)
+    c.add_argument("search", nargs="?", default="")
+    c.add_argument("--page", type=int, default=0)
+    c.add_argument("--quality", type=int)
+    c.add_argument("--item-class", type=int)
+    c = csub.add_parser("ah-buyout", help="buy out an auction: first call shows the price and a confirm token")
+    c.add_argument("session", type=int)
+    c.add_argument("--auction", type=int, required=True)
+    c.add_argument("--confirm")
+    c = csub.add_parser("ah-bid", help="bid on an auction: first call shows the price and a confirm token")
+    c.add_argument("session", type=int)
+    c.add_argument("--auction", type=int, required=True)
+    c.add_argument("--price", type=int, required=True, help="copper")
+    c.add_argument("--confirm")
     p = sub.add_parser("stacked", help="duplicate and stacked spawns")
     p.add_argument("--realm", required=True)
     p.add_argument("--kind", default="creature", choices=["creature", "gameobject"])
@@ -430,7 +447,14 @@ def main(argv=None) -> None:
         if a.action == "list":
             out = call("/api/client/sessions")
         elif a.action == "open":
-            out = call(f"/api/{a.realm}/client/sessions", method="POST", timeout=60)
+            out = call(f"/api/{a.realm}/client/sessions", method="POST", timeout=60,
+                       body={"account": a.account, "kick": a.kick})
+        elif a.action == "ah-search":
+            out = call(f"{b}/ah/search", method="POST", body={"search": a.search, "page": a.page,
+                                                              "quality": a.quality, "item_class": a.item_class})
+        elif a.action in ("ah-buyout", "ah-bid"):
+            out = call(f"{b}/ah/bid", method="POST", body={"auction": a.auction, "confirm": a.confirm,
+                                                           "price": getattr(a, "price", None)})
         elif a.action == "chars":
             out = call(f"{b}/characters")
         elif a.action == "create":

@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import os
 import re
+import secrets
 import time
+from pathlib import Path
 
 try:
     from farsight_client import AuthError, WorldError, WorldSession, login
+    from farsight_client import auction
 except ImportError:  # the client package is installed by deploy/update.sh
     WorldSession = None  # type: ignore
 
@@ -31,9 +35,14 @@ class HeadlessClients:
     IDLE_S = 30 * 60
     MAX_AGE_S = 4 * 3600
 
-    def __init__(self, cfg, store):
+    AH_SEARCH_GAP_S = 2.0          # the server's own search delay is about this
+    AH_BIDS_PER_10MIN = 10
+    CONFIRM_TTL_S = 120
+
+    def __init__(self, cfg, store, names=None):
         self.cfg = cfg
         self.store = store
+        self.names = names
         self.sessions: dict[int, dict] = {}
         self._ids = itertools.count(1)
         self._lock = asyncio.Lock()
@@ -46,8 +55,8 @@ class HeadlessClients:
             raise ClientError(f"headless client sessions run on the {dev} realm only; {realm!r} refused")
         return self.cfg.realms[realm]
 
-    def _creds(self) -> tuple[str, str]:
-        f = self.cfg.ra_credentials_file
+    def _creds(self, f: str | None = None) -> tuple[str, str]:
+        f = f or self.cfg.ra_credentials_file
         if not f:
             raise ClientError("no service account configured ([commands] ra_credentials_file)")
         d = {}
@@ -109,17 +118,54 @@ class HeadlessClients:
         return [self._info(sid, s) for sid, s in self.sessions.items()]
 
     def _info(self, sid: int, s: dict) -> dict:
-        return {"id": sid, "realm": s["realm"], "actor": s["actor"], **s["world"].status(),
+        return {"id": sid, "realm": s["realm"], "actor": s["actor"], "remote": s["remote"], **s["world"].status(),
                 "idle_s": round(time.time() - s["used"])}
 
-    async def open(self, realm: str, actor: str) -> dict:
+    def _remote_account(self, realm: str, account: str) -> tuple[str, str, bytes]:
+        """Phase 7c, admin path: DEV only, and only the test player accounts listed in [remote].
+        (The player path, Stable with a player's own account and password, is not open yet.)"""
+        acc = account.upper()
+        if acc not in self.cfg.remote_dev_accounts:
+            raise ClientError(f"{acc} is not a DEV test player account ([remote] dev_test_accounts)")
+        if not re.fullmatch(r"[A-Z0-9]{1,16}", acc):
+            raise ClientError("bad account name")
+        user, pw = self._creds(str(Path(self.cfg.remote_credentials_dir) / f"test-{acc}.cnf"))
+        if user.upper() != acc:
+            raise ClientError(f"credentials file for {acc} names another account")
+        sf = self.cfg.remote_secret_files.get(realm)
+        if not sf or not os.path.isfile(sf):
+            raise ClientError(f"no mod-farsight-remote secret for {realm} ([remote] secret_files)")
+        secret = Path(sf).read_text(encoding="utf-8").strip().encode()
+        if len(secret) < 32:
+            raise ClientError("mod-farsight-remote secret is too short")
+        return user, pw, secret
+
+    def _online_characters(self, realm: str, account: str) -> list[str]:
+        if not self.names:
+            return []
+        r = self.cfg.realms[realm]
+        rows = self.names.query(r.characters_db, "SELECT c.name FROM characters c JOIN " + self.cfg.auth_db +
+                                ".account a ON a.id = c.account WHERE a.username = %s AND c.online = 1", (account,))
+        return [x["name"] for x in rows]
+
+    async def open(self, realm: str, actor: str, account: str | None = None, kick: bool = False) -> dict:
+        """account=None: Farsight's service account (7a). account=NAME: a remote session (7c) for a DEV
+        test player account, flagged for mod-farsight-remote."""
         r = self._realm(realm)
         if WorldSession is None:
             raise ClientError("farsight_client is not installed (deploy/update.sh installs client/)")
+        secret = None
+        if account:
+            user, pw, secret = self._remote_account(realm, account)
+            online = await asyncio.to_thread(self._online_characters, realm, user.upper())
+            if online and not kick:
+                raise ClientError(f"{user.upper()} is in game ({', '.join(online)}); logging in remotely kicks it. "
+                                  "Repeat with kick=true to go ahead.")
         async with self._lock:
             if len(self.sessions) >= self.MAX_SESSIONS:
                 raise ClientError(f"at most {self.MAX_SESSIONS} client sessions; close one first")
-            user, pw = self._creds()
+            if not account:
+                user, pw = self._creds()
             if any(s["world"].account == user.upper() for s in self.sessions.values()):
                 raise ClientError(f"a session for {user.upper()} is already open (a second login would kick it)")
             try:
@@ -132,7 +178,7 @@ class HeadlessClients:
             if not info:
                 raise ClientError(f"realm id {r.id} is not in the realm list")
             port = int(info.address.rsplit(":", 1)[1])
-            w = WorldSession(self.cfg.client_world_host, port, user, K, r.id)
+            w = WorldSession(self.cfg.client_world_host, port, user, K, r.id, remote_secret=secret)
             try:
                 await w.connect()
             except Exception as e:
@@ -140,8 +186,11 @@ class HeadlessClients:
                 raise ClientError(f"world connect failed: {e}") from e
             sid = next(self._ids)
             now = time.time()
-            self.sessions[sid] = {"world": w, "realm": realm, "actor": actor, "started": now, "used": now}
-        self.store.audit(actor, "client_open", {"session": sid, "realm": realm, "account": w.account})
+            self.sessions[sid] = {"world": w, "realm": realm, "actor": actor, "started": now, "used": now,
+                                  "remote": bool(secret), "auctions": {}, "confirm": {}, "bids": [],
+                                  "last_search": 0.0}
+        self.store.audit(actor, "client_open", {"session": sid, "realm": realm, "account": w.account,
+                                                "remote": bool(secret)})
         self.start_reaper()
         return self._info(sid, self.sessions[sid])
 
@@ -207,3 +256,66 @@ class HeadlessClients:
         w = self._get(sid)["world"]
         return {"id": sid, "counts": dict(sorted(w.counts.items(), key=lambda kv: -kv[1])),
                 "unknown_opcodes": {f"0x{k:04X}": v for k, v in w.unknown_opcodes.items()}}
+
+    # ------------------------------------------------------------------ Auction House (remote sessions)
+    def _remote(self, sid: int) -> dict:
+        s = self._get(sid)
+        if not s["remote"]:
+            raise ClientError("not a remote session (Auction House needs a test player account session)")
+        if s["world"].state != "in_world":
+            raise ClientError("enter the world first")
+        return s
+
+    async def ah_search(self, sid: int, search: str = "", page: int = 0, **filters) -> dict:
+        s = self._remote(sid)
+        wait = s["last_search"] + self.AH_SEARCH_GAP_S - time.time()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        s["last_search"] = time.time()
+        try:
+            res = await auction.list_items(s["world"], search, page, **filters)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        for a in res["auctions"]:
+            s["auctions"][a["id"]] = a
+        if len(s["auctions"]) > 5000:
+            for k in list(s["auctions"])[:1000]:
+                del s["auctions"][k]
+        return res
+
+    async def ah_bid(self, sid: int, actor: str, auction_id: int, price: int | None = None,
+                     confirm: str | None = None) -> dict:
+        """Spending gold is two steps: without confirm, returns what would be spent and a confirm token
+        (valid 2 minutes, for this auction and price only); with it, places the bid. price=None means buyout."""
+        s = self._remote(sid)
+        a = s["auctions"].get(auction_id)
+        if not a:
+            raise LookupError(f"auction {auction_id} not seen in this session; search for it first")
+        if price is None:
+            if not a["buyout"]:
+                raise ClientError("this auction has no buyout; give a bid price")
+            price = a["buyout"]
+        kind = "buyout" if a["buyout"] and price >= a["buyout"] else "bid"
+        if not confirm:
+            tok = secrets.token_urlsafe(12)
+            s["confirm"] = {tok: (auction_id, price, time.time() + self.CONFIRM_TTL_S)}
+            return {"confirm_needed": True, "confirm": tok, "auction": auction_id, "item": a["item"],
+                    "count": a["count"], "price": price, "kind": kind,
+                    "note": "repeat with confirm=<token> within 2 minutes to spend this gold"}
+        want = s["confirm"].pop(confirm, None)
+        if not want or want[0] != auction_id or want[1] != price or want[2] < time.time():
+            raise ClientError("confirm token missing, expired or for another auction/price")
+        now = time.time()
+        s["bids"] = [t for t in s["bids"] if t > now - 600]
+        if len(s["bids"]) >= self.AH_BIDS_PER_10MIN:
+            raise ClientError(f"rate limit: at most {self.AH_BIDS_PER_10MIN} bids per 10 minutes")
+        s["bids"].append(now)
+        try:
+            res = await auction.place_bid(s["world"], auction_id, price)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "remote_ah_" + kind, {"session": sid, "account": s["world"].account,
+                                                     "character": s["world"].character.name,
+                                                     "auction": auction_id, "item": a["item"], "count": a["count"],
+                                                     "price": price, "result": res["result"]})
+        return {"auction": auction_id, "item": a["item"], "price": price, "kind": kind, **res}
