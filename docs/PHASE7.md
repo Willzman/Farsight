@@ -4,9 +4,10 @@ Status (2026-12-13):
 - **7a** in progress: log in, characters, enter world, chat, mail and logout are done and tested on DEV;
   movement, interaction and casting are next.
 - **7b** done: `mod-farsight-remote` is fork PR #626, running on DEV.
-- **7c** in progress: remote Auction House search, buyout/bid and selling, and auction mail collection
-  work for the DEV test accounts (admin/agent). Next: notifications, guild chat, calendar RSVP, then the
-  player path on Stable.
+- **7c** done on DEV: remote Auction House (search, bid, buyout, sell), auction mail collection, live
+  AH notifications, guild chat and calendar RSVP, for the DEV test accounts (admin/agent) and through
+  the player path (website sign-in, Remote page). Stable needs the owner to merge #626 into `Stable` and
+  turn the module on there (see "Turning it on for Stable").
 
 API and CLI: `docs/API.md`.
 
@@ -147,11 +148,53 @@ remote feature.
   AH. Only a test player account with the right secret does.
 - Fixed while testing: the auction entry has 8 enchantment slots (`PROP_ENCHANTMENT_SLOT_0`), not 10.
 
-**Still to do in 7c:**
-- the seller's gold mail after the delivery delay (check);
-- notifications (outbid / sold / won events from the session);
-- guild chat (the session already sends and receives guild chat);
-- calendar RSVP;
-- the **player path**: Stable, a player's own account, the password typed per session and held in
-  memory, the kick warning, and web UI pages. The module also has to be turned on on Stable when
-  #626 reaches `Stable`.
+Later the same day (player path, notifications, guild chat, calendar):
+- Signed in to the website as FSTEST2 (player role, sees only Stable in the Armory):
+  - `GET /api/dev/remote` said enabled; `GET /api/stable/remote` said not enabled (module not on Stable).
+  - Logging in with another account's character was refused (404).
+  - Login entered the world as Fstesttwo. AH search, bags, mail, calendar and notifications all
+    answered. An RSVP for an invite that isn't the character's was refused (404).
+- FSTEST1 signed in could not reach FSTEST2's session (404). Neither could the admin token, through
+  the admin or the player routes (404). The admin list shows it.
+- Guild chat: DEV guild "Farsight Testers" (Fstesttwo leader, Fstestthree member, made with GM
+  `guild create`/`guild invite`). The website session and Fstestthree in game each received the other's
+  messages.
+- Calendar: Fstestthree made an event inviting Fstesttwo. Fstesttwo accepted from the website;
+  `calendar_invites.status` became 1.
+- Live notifications: Fstesttwo sold Linen Cloth and Fstestthree bought it out, both online. The seller
+  got `ah_sold` and `new_mail`, the buyer `ah_won` and `new_mail`. The buyer took the item from auction
+  mail remotely.
+- Bug found: the core's `HandleCalendarAddEvent` reads a 3.3.5-style invite list that the 5.4.8 client
+  doesn't send (fork issue #627, B86). The test event was sent in the layout the server reads.
+
+## Player path (as built)
+
+- The Armory's **Remote** page (`#/remote`) shows:
+  - your auction house mail as notifications (no game login needed);
+  - a login form: character, game password, and a "log me out of the game if I'm playing" box, with the
+    kick warning.
+- Once logged in:
+  - Auction House search with Bid / Buy (a confirm dialog shows the price);
+  - Sell from your bags (bid, buyout, duration; confirm);
+  - Mail, with Take on auction mail;
+  - guild chat (sends, and shows incoming guild messages and AH events every 5 s);
+  - calendar invites with Accept / Tentative / Decline;
+  - Log out.
+- The password goes to the backend in one request, is used for the auth login and dropped.
+- Sessions:
+  - one per account, at most 10 player sessions in all, kept apart from the 3 admin sessions;
+  - closed after 15 minutes unused (polling the page doesn't count) and after 4 hours.
+- Players reach only their own session. Admins (token or GM accounts) cannot act on a player's session,
+  only list and close it. Every action is audited as `player:<account id>`.
+- Realms: Stable for everyone. DEV only for the accounts in `[remote] dev_test_accounts`, so the
+  whole path can be tested on DEV first.
+
+## Turning it on for Stable (owner)
+
+1. Merge #623 and #626 into `Development`, then `Development` into `Stable`, and build the Stable realm.
+2. On the server, generate a Stable secret into `~/farsight-secrets/remote-stable.secret` (600). Put it
+   in `~/skyfire/stable/etc/farsight_remote.conf` with `FarsightRemote.Enable = 1`, and restart
+   `skyfire-world-stable`.
+3. Add `stable = "/home/william/farsight-secrets/remote-stable.secret"` to `[remote] secret_files` in
+   `~/farsight/config.toml` and restart `farsight-backend`. The Remote page then works for players on
+   Stable.

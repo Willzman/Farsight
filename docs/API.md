@@ -529,3 +529,81 @@ If one of the account's characters is in game, the call is refused (409, the log
 ```json
 {"ok":true,"mail":17,"result":"ok","action":"money_taken"}
 ```
+
+Also for admin remote sessions:
+
+| Endpoint | CLI | What |
+|---|---|---|
+| `POST /api/remote/{id}/guild`, `GET /api/remote/{id}/calendar`, `POST /api/remote/{id}/calendar/rsvp` (the player endpoints below; with the admin token they reach admin sessions only) | `farsight client guild ID "text" [--officer]`, `farsight client calendar ID`, `farsight client rsvp ID --invite N --status accepted` | guild chat, calendar invites and RSVP for a DEV test account session |
+
+The admin `/api/client/sessions/{id}/...` routes reach only admin sessions (service account, DEV test
+accounts). A **player's** session is theirs alone: admins see it in `GET /api/client/sessions` and may
+close it (`DELETE`), nothing else (404).
+
+Session events (`GET .../events`) also report, for any session:
+
+| kind | when | fields |
+|---|---|---|
+| `ah_won` | you won an auction (bought out, or the auction ended on your bid) | `auction`, `item` |
+| `ah_outbid` | someone outbid you | `auction`, `item` |
+| `ah_sold` | your auction sold | `auction`, `item`, `price`, `mail_delay_s` |
+| `new_mail` | new mail reached the mailbox | – |
+| `chat` | a chat message | `type` (`guild`, `officer`, `say`, `whisper`, `system`, …), `text`, `sender` (name, looked up if the packet has none), `sender_guid` |
+
+```json
+{"t":1797184694565,"kind":"ah_sold","auction":2,"item":2589,"price":50,"mail_delay_s":3600}
+{"t":1797184694565,"kind":"ah_won","auction":2,"item":2589}
+```
+
+## Remote features for players (Phase 7c)
+
+A signed-in player uses the Auction House, auction mail, guild chat and calendar RSVP on **their own
+account**, from the Armory's **Remote** page or these endpoints. The character is not moved.
+- **Who:** player accounts only. GM, bot and service accounts get 409.
+- **Where:** players use the Stable realm, once `mod-farsight-remote` is on there. The DEV test accounts may
+  also use DEV, for testing. Any other realm is 404.
+- **Password:** the game password is sent once in the login call, used for that login and dropped. It is
+  never stored or logged.
+- **Kicking:** logging in kicks the account out of the game. The call refuses while a character is online,
+  unless `kick` is true.
+- **Limits:** one session per account; logged out after 15 minutes unused and after 4 hours; 5 logins per
+  15 minutes; 10 bids or buyouts per 10 minutes; 10 guild messages a minute.
+- **Gold:** spending it (bid, buyout, posting deposit) takes two calls: the first returns a confirm
+  token, the second spends.
+- **Audit:** every action is audited as `player:<account id>`.
+
+| Endpoint | What |
+|---|---|
+| `GET /api/{realm}/remote` | is it on for this realm, your open session (if any), the kick warning |
+| `POST /api/{realm}/remote/login` `{password, character, kick}` | log in and enter the world with that character (yours only) |
+| `GET /api/{realm}/me/notifications?days=14` | auction house mail of all your characters (works without a session) + live AH events of your session |
+| `GET /api/remote/{id}?since=MS` | session status and events (reading does not count as use) |
+| `POST /api/remote/{id}/logout` | log out and close |
+| `POST /api/remote/{id}/ah/search` `{search, page, item_class, quality, usable}` | Auction House search, 50 a page |
+| `POST /api/remote/{id}/ah/bid` `{auction, price?, confirm?}` | bid, or buyout when `price` is left out |
+| `GET /api/remote/{id}/bags` | backpack and bag items (as last saved), to pick one to sell |
+| `POST /api/remote/{id}/ah/sell` `{item_guid, count, bid, buyout, hours, confirm?}` | post an auction |
+| `GET /api/remote/{id}/mail` | your mail |
+| `POST /api/remote/{id}/mail/take` `{mail, money \| item_guid}` | take gold or an item from **auction house** mail |
+| `POST /api/remote/{id}/guild` `{text, officer}` | guild (or officer) chat; incoming chat arrives as `chat` events |
+| `GET /api/remote/{id}/calendar` | your character's calendar invites |
+| `POST /api/remote/{id}/calendar/rsvp` `{invite, status}` | `accepted`, `declined`, `tentative`, `signed_up` or `not_signed_up`. The invite must be your character's |
+
+`GET /api/dev/remote` (signed in as FSTEST2):
+```json
+{"realm":"dev","t":1797184460635,"enabled":true,"session":null,"warning":"Logging in here logs your account out of the game if you are playing."}
+```
+`POST /api/dev/remote/login` `{"password":"…","character":"Fstesttwo"}`:
+```json
+{"id":1,"realm":2,"actor":"player:65","remote":true,"player":true,"state":"in_world","account":"FSTEST2","character":"Fstesttwo","position":{"map":1,"x":326.81,"y":-4706.65,"z":15.37,"o":4.164},"error":null,"uptime_s":0,"last_packet_s":0.0,"packets":89,"unknown_opcodes":0,"world":{"name":"Fstesttwo","map":1,"x":326.81,"y":-4706.65,"z":15.37,"o":4.164}}
+```
+`GET /api/remote/1/calendar`, then `POST /api/remote/1/calendar/rsvp` `{"invite":1,"status":"accepted"}`:
+```json
+{"character":"Fstesttwo","invites":[{"invite":1,"event":1,"status":"invited","title":"Farsight RSVP test","description":"test event","type":4,"eventtime":1797300000,"creator":"Fstestthree","locked":false}]}
+{"title":"Farsight RSVP test","ok":true,"event":1,"invite":1,"status":"accepted"}
+```
+`GET /api/dev/me/notifications`:
+```json
+{"realm":"dev","t":1797184487000,"auction_mail":[{"mail":22,"character":"Fstesttwo","kind":"won","item":2589,"count":5,"auction":1,"money":0,"has_item":false,"t":1797183434000,"arrived":true,"read":false}],"live":[{"t":1797184487192,"kind":"new_mail"}]}
+```
+`kind` in `auction_mail`: `outbid`, `won`, `sold`, `expired`, `cancelled`, `cancelled_to_bidder`, `sale_pending`.
