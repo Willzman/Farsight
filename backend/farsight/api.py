@@ -107,7 +107,8 @@ def create_app(ctx) -> FastAPI:
             elif user:
                 try:
                     who, reason = await asyncio.to_thread(account_login, ctx.names, ctx.cfg.auth_db,
-                                                          ctx.cfg.bot_prefixes, user, password)
+                                                          ctx.cfg.bot_prefixes, user, password,
+                                                          ctx.cfg.service_accounts)
                 except Exception as e:  # noqa: BLE001  (MySQL down)
                     who, reason = None, f"error: {e}"
             else:

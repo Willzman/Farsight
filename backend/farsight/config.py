@@ -57,6 +57,7 @@ class Config:
     bot_prefixes: list[str] = field(default_factory=lambda: ["RNDBOT", "AHBOT"])
     ah_stats_minutes: int = 60
     # Phase 5: commands (RA) and dev tools
+    service_accounts: list[str] = field(default_factory=list)  # e.g. the RA account: never a website login
     ra_credentials_file: str = ""   # user=/password= lines of a GM account allowed on RA (Ra.MinLevel)
     stable_allowlist: list[str] = field(default_factory=list)
     command_timeout: float = 30
@@ -76,6 +77,17 @@ def _check_bind(addr: str) -> None:
         raise ValueError(f"refusing to bind {addr}: list localhost and the ZeroTier IP explicitly")
     if not (ip.is_loopback or ip.is_private):
         raise ValueError(f"refusing to bind public address {addr}")
+
+
+def _service_accounts(raw: dict, cmd: dict) -> list[str]:
+    """[accounts] service_accounts, plus the RA account's own name (from its credentials file)."""
+    out = [s.upper() for s in raw.get("accounts", {}).get("service_accounts", [])]
+    f = cmd.get("ra_credentials_file")
+    if f and Path(f).expanduser().is_file():
+        for line in Path(f).expanduser().read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("user="):
+                out.append(line.split("=", 1)[1].strip().upper())
+    return sorted(set(out))
 
 
 def load(path: str | None = None) -> Config:
@@ -131,6 +143,7 @@ def load(path: str | None = None) -> Config:
         ah_stats_minutes=int(raw.get("armory", {}).get("ah_stats_minutes", 60)),
         ra_credentials_file=str(Path(cmd.get("ra_credentials_file", "")).expanduser()) if cmd.get("ra_credentials_file") else "",
         stable_allowlist=list(cmd.get("stable_allowlist", DEFAULT_STABLE_ALLOWLIST)),
+        service_accounts=_service_accounts(raw, cmd),
         command_timeout=float(cmd.get("timeout_seconds", 30)),
         devtools_realm=dev.get("realm", "dev"),
         mysql_admin_defaults=str(Path(dev.get("mysql_defaults_file", "")).expanduser()) if dev.get("mysql_defaults_file") else "",

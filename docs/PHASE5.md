@@ -62,6 +62,14 @@ decompressed dump.
   and `.respawn` need a player or creature selected in game, so the console can't run them. Options:
   a small DEV-only module with console versions of the three commands, or running them through the
   headless client in Phase 7.
-- **RA account**: commands run as the existing GM account in `~/skyfire/ra-claude.cnf`, and the audit
-  log records the real actor. A dedicated `FARSIGHT` GM account would make the in-game GM logs
-  clearer; creating one is the owner's call.
+## RA account
+
+Commands run as Farsight's own GM account `FARSIGHT` (GM level 3 on all realms, which RA requires),
+created 2026-12-13 with `deploy/create_ra_account.py`:
+- The script generates the password on the server and writes it only to
+  `~/farsight-secrets/ra.cnf` (chmod 600). It never appears on screen, on a command line or in a log:
+  RA's "Received command" lines are info level, below the realms' `Logger.root` level.
+- It uses a placeholder email, `farsight@farsight.home.arpa`.
+- The account can't sign in to the website (audit reason `service_account`).
+- The server's logs now tell Farsight's commands apart from manual console work, and changing the
+  `CLAUDE` account's password no longer affects Farsight.

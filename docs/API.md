@@ -304,8 +304,8 @@ so the CLI, the `/console` page and any other caller get the same answers.
 
 ### Commands
 
-Commands go to the worldserver's remote console (RA, 127.0.0.1 only) as the GM account in
-`[commands] ra_credentials_file`. **DEV:** any GM or playerbot command. **STABLE:** only the allowlist,
+Commands go to the worldserver's remote console (RA, 127.0.0.1 only) as Farsight's own GM account
+`FARSIGHT` (`[commands] ra_credentials_file`, made by `deploy/create_ra_account.py`). **DEV:** any GM or playerbot command. **STABLE:** only the allowlist,
 each entry with its own argument check (below). Line breaks (chained commands) are refused everywhere.
 Every command, including refused ones, is written to the audit log with who ran it and the output.
 

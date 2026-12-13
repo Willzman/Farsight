@@ -93,7 +93,8 @@ class Sessions:
         self._fails.setdefault(key, deque()).append(time.time())
 
 
-def account_login(names, auth_db: str, bot_prefixes: list[str], username: str, password: str) -> tuple[Who | None, str]:
+def account_login(names, auth_db: str, bot_prefixes: list[str], username: str, password: str,
+                  service_accounts: list[str] = ()) -> tuple[Who | None, str]:
     """Blocking (run in a thread). Returns (who, reason). Reasons are for the audit log only; the page
     says the same thing for every failure."""
     user = srp6.normalize(username.strip())
@@ -101,6 +102,8 @@ def account_login(names, auth_db: str, bot_prefixes: list[str], username: str, p
         return None, "empty"
     if any(user.startswith(p.upper()) for p in bot_prefixes):
         return None, "bot_account"
+    if user in {s.upper() for s in service_accounts}:  # Farsight's own RA account never signs in to the site
+        return None, "service_account"
     rows = names.query(auth_db, "SELECT id, username, salt, verifier, locked FROM account WHERE username = %s",
                        (user,))
     if not rows:

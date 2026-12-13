@@ -67,6 +67,8 @@ ah_stats_minutes = 60
 [commands]
 # GM account for the remote console: a file with user= and password= lines (chmod 600, outside git).
 # Its GM level must reach Ra.MinLevel in worldserver.conf.
+# Made by deploy/create_ra_account.py (account FARSIGHT, GM 3 on all realms, password only in this file).
+# That account can never sign in to the website.
 ra_credentials_file = "/home/william/farsight-secrets/ra.cnf"
 timeout_seconds = 30
 # STABLE runs only these (each has its own argument check in commands.py; unknown names are ignored).
