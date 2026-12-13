@@ -745,10 +745,16 @@ class HeadlessClients:
             self.cfg.realms[realm].characters_db,
             "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
             "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot BETWEEN 23 AND 38 ORDER BY ci.slot", (guid,)))
-        for r in rows:
-            actions.autoequip(w, 255, r["slot"])
-            await asyncio.sleep(0.15)
-        await self.gm(realm, actor, "save", 0, None, wait=1.5)
+        # two passes: a one-hander can only go to the off hand once a two-hander in the main hand is swapped out
+        for _ in range(2):
+            for r in rows:
+                actions.autoequip(w, 255, r["slot"])
+                await asyncio.sleep(0.15)
+            await self.gm(realm, actor, "save", 0, None, wait=1.5)
+            rows = await asyncio.to_thread(lambda: self.names.query(
+                self.cfg.realms[realm].characters_db,
+                "SELECT ci.slot FROM character_inventory ci WHERE ci.guid = %s AND ci.bag = 0 "
+                "AND ci.slot BETWEEN 23 AND 38 ORDER BY ci.slot", (guid,)))
         eq = await asyncio.to_thread(lambda: self.names.query(
             self.cfg.realms[realm].characters_db,
             "SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
