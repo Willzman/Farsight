@@ -107,6 +107,18 @@ def weights_for(spec_id: int | None, class_id: int | None = None) -> tuple[int |
     return sid, dict(WEIGHTS.get(sid, {}))
 
 
+def primary_ok(item: dict, w: dict) -> bool:
+    """False when the item has primary stats and none of them is one the weights use."""
+    prim = [st["type"] for st in item.get("stats") or [] if st.get("type") in (3, 4, 5) or st.get("type") in HYBRID]
+    if not prim:
+        return True
+    for t in prim:
+        keys = HYBRID.get(t) or (STAT_KEY[t],)
+        if any(w.get(k, 0) > 0 for k in keys):
+            return True
+    return False
+
+
 def socket_value(w: dict) -> float:
     prim = max((w.get(k, 0) for k in PRIMARY), default=0) * GEM_PRIMARY
     sec = max((w.get(k, 0) for k in KEYS if k not in PRIMARY), default=0) * GEM_SECONDARY

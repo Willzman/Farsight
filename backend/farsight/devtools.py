@@ -190,6 +190,8 @@ class DevTools:
                 v = self.armory._item_view(row, lk)
                 if any(s["type"] in (35, 57) for s in v["stats"]):  # PvP gear
                     continue
+                if not pawn.primary_ok(v, w):  # e.g. an Intellect dagger for a rogue
+                    continue
                 views.append((pawn.score(v, w), v["item_level"], v))
             views.sort(key=lambda x: (x[0], x[1]), reverse=True)
             picked, seen = [], set()
