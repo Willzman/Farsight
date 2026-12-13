@@ -173,7 +173,7 @@ function zoomToZone(zoneId) {
 }
 
 function saveUrl() {
-  const c = map.getCenter ? toWorld(map.getCenter()) : null;
+  const c = map._loaded ? toWorld(map.getCenter()) : null;  // no view yet while the page starts
   const p = new URLSearchParams({ realm: S.realm });
   if (S.mapId != null) p.set("map", S.mapId);
   if (S.follow) p.set("char", S.follow);
