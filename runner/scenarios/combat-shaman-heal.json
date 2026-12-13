@@ -1,0 +1,18 @@
+{
+  "name": "combat-shaman-heal",
+  "description": "Level 90 shaman casts Healing Surge on itself twice: the heals show in the combat log capture (at full health they are all overheal).",
+  "tags": ["combat", "class", "shaman", "heal"],
+  "covers": [{"kind": "spell", "id": 8004}],
+  "character": "Fsshaman",
+  "steps": [
+    {"do": "gm", "command": "go xyz -8725.5 365.5 101.0 0", "wait": 3},
+    {"do": "gm", "command": "cooldown"},
+    {"do": "combatlog"},
+    {"do": "cast", "spell": 8004, "self": true},
+    {"do": "sleep", "seconds": 3},
+    {"do": "cast", "spell": 8004, "self": true},
+    {"do": "sleep", "seconds": 3},
+    {"do": "combatlog", "on": false},
+    {"do": "check", "combat": {"spells": [8004], "deaths": 0}}
+  ]
+}
