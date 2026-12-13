@@ -29,6 +29,7 @@
 One tool that lets an agent **see** the world live, **do** things in it, and **check** results:
 
 1. Live world viewer (positions, HP, targets, quest state, bot AI state, events).
+   Plus an Armory (character profiles, gear, achievements, guilds) and an Auction House browser.
 2. Command API (GM commands + playerbot commands), **DEV realm only**.
 3. Client-data cross-check (server DB vs client DBC/DB2).
 4. Headless test client that speaks the real 5.4.8 protocol and validates what the server sends
@@ -101,6 +102,38 @@ data by realm (`dev` / `stable`) and treats the stable feed as view-only.
 - Verify from the Windows PC: `http://farsight.home.arpa` loads, and the port is NOT reachable from
   the LAN IP or anything outside ZeroTier.
 
+## Armory + Auction House
+
+View-only pages (and matching API/CLI) for both realms, like the official Armory.
+
+**Armory / character profiles**
+- Character search; profile with race/class/level, spec + talents + glyphs, equipped gear with item
+  level, professions, reputations, guild, played time, last seen / online status.
+- Achievements: earned (with dates), points, and in-progress criteria.
+- Guild pages: roster, ranks, guild achievements.
+- Bots included and marked as bots.
+
+**Auction House**
+- Browse/search current auctions per faction house (Alliance / Horde / neutral): item, stack, bid,
+  buyout, time left, seller. Filters by item class, level, quality, name.
+- Simple stats per item over time (count listed, min/median buyout), if history is cheap to keep.
+
+**Data sources (check in the SkyFire source / DB schema first)**
+- Read from the characters DB using a dedicated **read-only MySQL user** (SELECT only), for
+  characters, items, achievements, reputations, guilds, auctions.
+- For online players, prefer live data from `mod-farsight` where the DB may lag behind saves;
+  find out how often SkyFire saves characters and whether auctions are written immediately.
+- Item/achievement/spell names and icons from the world DB and extracted client data (DB2/DBC, icon
+  BLPs converted to PNG; gitignored). Until client data is extracted (Phase 6), show IDs and fill in
+  names/icons once it exists.
+- Cache heavy queries; never put load on the worldserver's DB connections.
+
+**CLI examples**: `farsight char <name>`, `farsight achievements <name> [--incomplete]`,
+`farsight guild <name>`, `farsight ah search "<item>" [--faction horde]`.
+
+**Testing use**: spot wrong quest rewards or gear, achievement criteria that never complete, and check
+AH behaviour (including any future AH bot).
+
 ## Phases
 
 Do them in order; each must be useful on its own.
@@ -108,15 +141,17 @@ Do them in order; each must be useful on its own.
 1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
 2. **Backend + CLI** reading it; trails and event history.
 3. **Web UI:** 2D zone map with extracted map tiles.
-4. **Command API** (DEV realm only), including playerbot commands.
-5. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
-6. **Headless client.**
-7. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
+4. **Armory + Auction House** (both realms, view-only): see the section below.
+5. **Command API** (DEV realm only), including playerbot commands.
+6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
+7. **Headless client.**
+8. **Test runner + reports.** Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.
 
 ## Rules
 
-- Never touch the STABLE realm except read-only viewing. Never write to game DBs from the viewer.
+- Never touch the STABLE realm except read-only viewing. Never write to game DBs from the viewer; DB reads use a
+  SELECT-only MySQL user.
 - Don't commit client game files or extracted data (see `.gitignore`).
 - Keep docs current: `README.md` (setup), `docs/ARCHITECTURE.md`, `docs/API.md` (every endpoint and
   CLI command with example JSON output), and `CLAUDE.md`.

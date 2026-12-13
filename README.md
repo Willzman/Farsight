@@ -13,6 +13,7 @@ Farsight lets you — and, more importantly, an AI agent — **see** the game wo
 | Part | What it gives you |
 |---|---|
 | **Live world viewer** | Every player and bot on a 2D zone map, updating about once a second: position, HP, target, quest state, bot AI state. Click for details, see movement trails, spawn-density heatmaps, and a live event log. |
+| **Armory + Auction House** | Character profiles like the official Armory (gear, talents, professions, reputations, guild) with achievements and progress, guild pages, and a searchable Auction House for each faction. Both realms, view-only. |
 | **Command API** | Run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API or CLI. **Dev realm only.** |
 | **Client-data checks** | Compares the server's world database against the real 5.4.8 client data to find broken references: missing display IDs, spells, items, area triggers, quest POIs, plus stacked or duplicate spawns and overcrowded areas. |
 | **Headless client** | A graphics-free client that logs in over the real 5.4.8 protocol, plays a character, and checks every packet the server sends against client data, catching bugs a real client would trip on. |
@@ -50,13 +51,15 @@ farsight players                         # everyone online with position, level,
 farsight trail <name> --minutes 30       # where a character has been
 farsight events --since 5m               # deaths, kills, quests, dungeons, errors
 farsight density "Valley of the Four Winds"   # spawn density + stacked spawns
+farsight char Thrall                     # armory profile: gear, talents, achievements
+farsight ah search "Ghost Iron Ore"      # current auctions
 farsight cmd ".tele Halfhill"            # GM command (dev realm only)
 ```
 
 ## Safety rules
 
 - The **stable realm is view-only.** All commands and tests run on the **dev realm** only.
-- The viewer and server module are **read-only**; they never write to the game databases.
+- The viewer and server module are **read-only**; they never write to the game databases (DB reads use a SELECT-only MySQL user).
 - `mod-farsight` binds to **localhost only**. The Farsight web UI/API is reachable only over a **private ZeroTier network**, at `http://farsight.home.arpa`, and requires a **token**. Nothing is exposed to the public internet.
 - **No client game files or extracted data are committed** to this repo. You extract them yourself from your own client.
 
@@ -83,10 +86,11 @@ _Coming once Phase 1 and 2 are in._
 1. `mod-farsight` server module: snapshot + event feed
 2. Backend + CLI: trails and event history
 3. Web UI: 2D zone maps
-4. Command API (dev realm only), including playerbot commands
-5. Client-data extraction + cross-checks + spawn reports
-6. Headless client
-7. Test runner + reports; in-game addon and launcher reporting
+4. Armory + Auction House browser
+5. Command API (dev realm only), including playerbot commands
+6. Client-data extraction + cross-checks + spawn reports
+7. Headless client
+8. Test runner + reports; in-game addon and launcher reporting
 
 Details in [`docs/PLAN.md`](docs/PLAN.md).
 

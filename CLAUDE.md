@@ -18,7 +18,8 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 
 - **STABLE realm = view-only.** Commands, bots and tests run on the DEV realm only. The command layer
   must enforce this itself, not rely on the caller.
-- The server module and viewer are **read-only**: no writes to game databases.
+- The server module and viewer are **read-only**: no writes to game databases. Read the
+  characters/world DBs with a dedicated SELECT-only MySQL user.
 - Network: `mod-farsight` binds to **localhost only**. The Farsight backend/web UI binds to localhost
   and/or the **ZeroTier interface only**, never all interfaces or the public internet. Access is over
   the private ZeroTier network at `http://farsight.home.arpa` (names via ZeroNSd). Token auth always.
