@@ -4,7 +4,7 @@ Status: **draft** (2026-12-12). Decided by the owner on 2026-12-12: Q1 (base `De
 (STABLE restarted, cause fixed), Q3 (boss hook: yes), Q4 (bot AI state: later), Q5 (defaults kept).
 **Phase 1 implemented** (2026-12-12): fork PR [#623](https://github.com/Willzman/SkyFire_548/pull/623),
 branch `feature/world-viewer`, running on the DEV realm. Measured cost about 0.01 ms per world tick
-with 10 bots. Phase 2 not started.
+with 10 bots. Phase 2: all open questions answered (2026-12-13), not started.
 
 Source checked: the fork `Willzman/SkyFire_548`, `Development` at `ff3b5d8491` (`Stable` is at
 `039071dc50`, 981 commits behind `Development`). Host facts are in `docs/PLAN.md` → Context.
@@ -233,19 +233,19 @@ don't notice it).
    (fork PR + mod-tester-playerbots). Do it in Phase 1, or leave it for later (Phase 5 with the bot
    commands)?
 5. **Decided (2026-12-12): kept.** Defaults: creature radius 60 yd, max 300 creatures, 1 Hz, budget 1 ms/tick average. Fine?
-6. **SQLite for Farsight's own data** (instead of a `farsight` MySQL database). It keeps Farsight
+6. **Decided (2026-12-13): SQLite.** SQLite for Farsight's own data (instead of a `farsight` MySQL database). It keeps Farsight
    entirely apart from the game DB server and is easy to back up. OK?
-7. **ZeroNSd** needs a ZeroTier Central API token, which only you can create (I never handle
+7. **Decided (2026-12-13): ZeroTier Central; the owner puts the API token in `/etc/zeronsd/token` (root-only) themselves.** ZeroNSd needs a ZeroTier Central API token, which only you can create (I never handle
    credentials). Is `MoPServerLAN` managed on ZeroTier Central (my.zerotier.com) rather than a
    self-hosted controller? If it is, please create a token and put it in a file on the host (e.g.
    `/etc/zeronsd/token`, root-only), and turn on "Allow DNS" in the ZeroTier client on the PC and phone.
-8. **Port 80**: bind uvicorn directly with `CAP_NET_BIND_SERVICE` (simplest, recommended) or put a
+8. **Decided (2026-12-13): bind directly with `CAP_NET_BIND_SERVICE`.** Port 80: bind uvicorn directly with `CAP_NET_BIND_SERVICE` (simplest, recommended) or put a
    reverse proxy (Caddy/nginx) in front now?
-9. **SELECT-only MySQL user**: creating `farsight_ro` needs MySQL root (`sudo mysql`), since the
+9. **Decided (2026-12-13): yes, create `farsight_ro`.** SELECT-only MySQL user: creating `farsight_ro` needs MySQL root (`sudo mysql`), since the
    `skyfire` user can't create users. OK to create it in Phase 2?
-10. **Where Farsight lives on the host**: `~/farsight` (clone + venv + config + data), next to
+10. **Decided (2026-12-13): `~/farsight`.** Where Farsight lives on the host: `~/farsight` (clone + venv + config + data), next to
     `~/skyfire`. OK?
-11. **Crash backtraces**: OK to install `gdb` on the host and keep core dumps for the worldservers
+11. **Decided (2026-12-13): yes (gdb + size-capped core dumps).** Crash backtraces: OK to install `gdb` on the host and keep core dumps for the worldservers
     (in a size-capped folder) so Farsight can attach backtraces to crash alerts?
-12. The existing **feedback upload API** (`:8443`, bug reports from the launcher/addon) overlaps with
+12. **Decided (2026-12-13): keep it separate; revisit in Phase 8.** The existing **feedback upload API** (`:8443`, bug reports from the launcher/addon) overlaps with
     Phase 8's launcher reporting. Keep it separate, or fold it into Farsight later?
