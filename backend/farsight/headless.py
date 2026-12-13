@@ -382,6 +382,16 @@ class HeadlessClients:
                 "unknown_opcodes": {f"0x{k:04X}": v for k, v in w.unknown_opcodes.items()},
                 "id_checks": self.id_checks(s["realm"], w)}
 
+    def spells(self, sid: int, names=None) -> dict:
+        """Spells the logged-in character knows (the server's SMSG_SEND_KNOWN_SPELLS plus spells learned since)."""
+        s = self._get(sid)
+        w = s["world"]
+        if w.state != "in_world" or not w.character:
+            raise ClientError("not in the world")
+        ids = sorted(getattr(w, "known_spells", set()))
+        out = [{"id": i, "name": names(i)["name"]} if names else {"id": i} for i in ids]
+        return {"id": sid, "character": w.character.name, "count": len(ids), "spells": out}
+
     def id_checks(self, realm: str, w) -> dict:
         """Spell, item and map ids seen in incoming packets, checked against the client's own files:
         an id the server sends that the client doesn't have is a broken spell/item/map in game. Items the
@@ -842,6 +852,7 @@ class HeadlessClients:
             if created.get("result") != "success":
                 raise ClientError(f"character create failed: {created['result']}")
         sid, s = await self._gm_session(realm, actor, name)
+        w = s["world"]                      # the character just entered (not the one the session had before)
         steps = []
         if level and level > w.character.level:
             steps.append(await self.gm(realm, actor, f"levelup {level - w.character.level}", 0, None, wait=1.0))

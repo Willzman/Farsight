@@ -254,12 +254,14 @@ class WorldSession:
             r = Reader(data)
             r.bit()
             n = r.bits(22)
-            self._seen("spell", name, *(r.u32() for _ in range(n)))
+            self.known_spells = {r.u32() for _ in range(n)}
+            self._seen("spell", name, *self.known_spells)
         elif name == "SMSG_LEARNED_SPELL":
             r = Reader(data)
             n = r.bits(22)
             r.bit()
             ids = [r.u32() for _ in range(n)]
+            self.known_spells = getattr(self, "known_spells", set()) | set(ids)
             self._seen("spell", name, *ids)
             self._event("learned_spell", spells=ids)
         elif name == "SMSG_ITEM_PUSH_RESULT":

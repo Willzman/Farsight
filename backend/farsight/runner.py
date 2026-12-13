@@ -425,6 +425,13 @@ class Runner:
                 raise StepFail(f"{char} does not match {cond} (feed: level {p and p.get('level')}, "
                                f"life {p and p.get('life')}, map {p and p.get('map')})")
             out["player"] = "ok"
+        if "knows" in st:
+            w = self._world(ctx)
+            known = getattr(w, "known_spells", set())
+            missing = [int(i) for i in st["knows"] if int(i) not in known]
+            if missing:
+                raise StepFail(f"{ctx['char']} doesn't know spell(s) {missing} ({len(known)} known)")
+            out["knows"] = "ok"
         if "quest" in st:
             q = st["quest"]
             qid, want = int(q["id"]), str(q.get("status", "incomplete"))

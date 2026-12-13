@@ -339,6 +339,8 @@ def main(argv=None) -> None:
     c.add_argument("--since", type=int, default=0, help="ms timestamp")
     c.add_argument("--kind")
     c.add_argument("--limit", type=int, default=100)
+    c = csub.add_parser("spells", help="spells the character knows (ids and names)")
+    c.add_argument("session", type=int)
     c = csub.add_parser("packets", help="server packet counts, unknown opcodes")
     c.add_argument("session", type=int)
     c = csub.add_parser("logout", help="log out to the character list")
@@ -693,6 +695,8 @@ def main(argv=None) -> None:
             out = call(f"{b}/chat", method="POST", body={"channel": a.channel, "text": a.text, "to": a.to})
         elif a.action == "events":
             out = call(f"{b}/events", {"since": a.since, "kind": a.kind, "limit": a.limit})
+        elif a.action == "spells":
+            out = call(f"{b}/spells")
         elif a.action == "packets":
             out = call(f"{b}/packets")
         elif a.action == "logout":
