@@ -43,6 +43,10 @@ def die(msg: str):
     sys.exit(2)
 
 
+def q(s: str) -> str:
+    return urllib.parse.quote(s, safe="")
+
+
 def call(path: str, params: dict | None = None, method: str = "GET", timeout: float = 30, raw: bool = False):
     base = os.environ.get("FARSIGHT_URL", "http://127.0.0.1").rstrip("/")
     qs = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
@@ -143,6 +147,47 @@ def main(argv=None) -> None:
     p.add_argument("--trail", type=parse_duration, default=600, help="trail length (default 10m)")
     p.add_argument("--out", default="farsight-map.png")
 
+    # --- Armory (Phase 4) ---
+    p = sub.add_parser("char", help="Armory profile: gear, spec, talents, glyphs, professions, reputations")
+    p.add_argument("realm")
+    p.add_argument("name")
+    p.add_argument("--part", choices=["profile", "achievements", "collections", "progression", "activity"],
+                   default="profile")
+    p.add_argument("--incomplete", action="store_true", help="with --part achievements: in-progress criteria too")
+    p = sub.add_parser("achievements", help="earned achievements (and in-progress ones with --incomplete)")
+    p.add_argument("realm")
+    p.add_argument("name")
+    p.add_argument("--incomplete", action="store_true")
+    p = sub.add_parser("chars", help="search characters by name prefix")
+    p.add_argument("realm")
+    p.add_argument("query")
+    p = sub.add_parser("guild", help="guild roster, ranks, news, perks, achievements")
+    p.add_argument("realm")
+    p.add_argument("name")
+    p = sub.add_parser("ah", help="search the Auction House")
+    p.add_argument("realm")
+    p.add_argument("query", nargs="?", default="")
+    p.add_argument("--faction", "--house", dest="house", choices=["alliance", "horde", "neutral"])
+    p.add_argument("--quality", type=int, help="minimum quality, 0 poor .. 5 legendary")
+    p.add_argument("--class", dest="item_class", type=int, help="item class id (2 weapon, 4 armor, 7 trade goods...)")
+    p.add_argument("--min-level", type=int)
+    p.add_argument("--max-level", type=int)
+    p.add_argument("--item", type=int)
+    p.add_argument("--sort", choices=["buyout", "name", "level", "time"], default="buyout")
+    p.add_argument("--limit", type=int, default=50)
+    p = sub.add_parser("ah-history", help="price history of one item (sampled every 30 min)")
+    p.add_argument("realm")
+    p.add_argument("item", type=int)
+    p.add_argument("--days", type=float, default=14)
+    p = sub.add_parser("items", help="item details (tooltip data) by id")
+    p.add_argument("realm")
+    p.add_argument("ids", help="comma-separated item ids")
+    p = sub.add_parser("calendar", help="calendar events with invites")
+    p.add_argument("realm")
+    sub.add_parser("realms", help="realm status: online, uptime, players (and bots)")
+    p = sub.add_parser("talents", help="talent calculator data: classes, or one class's specs/talents/glyphs")
+    p.add_argument("class_id", nargs="?", type=int)
+
     p = sub.add_parser("alerts", help="open alerts (--all for history)")
     p.add_argument("--all", action="store_true")
     p.add_argument("--ack", type=int, metavar="ID", help="acknowledge an alert")
@@ -187,6 +232,33 @@ def main(argv=None) -> None:
                                               "size": a.size, "trail_minutes": a.trail / 60}, raw=True, timeout=60)
         Path(a.out).write_bytes(png)
         out = {"file": str(Path(a.out).resolve()), "bytes": len(png)}
+    elif a.cmd == "char":
+        if a.part == "profile":
+            out = call(f"/api/{a.realm}/character/{q(a.name)}")
+        else:
+            out = call(f"/api/{a.realm}/character/{q(a.name)}/{a.part}",
+                       {"incomplete": 1} if a.incomplete else None)
+    elif a.cmd == "achievements":
+        out = call(f"/api/{a.realm}/character/{q(a.name)}/achievements", {"incomplete": 1 if a.incomplete else 0})
+    elif a.cmd == "chars":
+        out = call(f"/api/{a.realm}/characters", {"q": a.query})
+    elif a.cmd == "guild":
+        out = call(f"/api/{a.realm}/guild/{q(a.name)}")
+    elif a.cmd == "ah":
+        out = call(f"/api/{a.realm}/ah", {"q": a.query, "house": a.house, "quality": a.quality,
+                                          "item_class": a.item_class, "min_level": a.min_level,
+                                          "max_level": a.max_level, "item": a.item, "sort": a.sort,
+                                          "limit": a.limit})
+    elif a.cmd == "ah-history":
+        out = call(f"/api/{a.realm}/ah/history/{a.item}", {"days": a.days})
+    elif a.cmd == "items":
+        out = call(f"/api/{a.realm}/items", {"ids": a.ids})
+    elif a.cmd == "calendar":
+        out = call(f"/api/{a.realm}/calendar")
+    elif a.cmd == "realms":
+        out = call("/api/realms")
+    elif a.cmd == "talents":
+        out = call(f"/api/talents/{a.class_id}" if a.class_id else "/api/talents")
     elif a.cmd == "alerts":
         out = call(f"/api/alerts/{a.ack}/ack", method="POST") if a.ack else call("/api/alerts", {"all": int(a.all)})
     print(json.dumps(out, indent=2 if a.pretty else None, separators=None if a.pretty else (",", ":"),
