@@ -323,6 +323,10 @@ class HeadlessClients:
             raise ClientError(f"session is {w.state}; log out first")
         chars = await w.enum_characters()
         c = next((c for c in chars if c.name.lower() == name.lower()), None)
+        if not c:   # a list queued before a character create or a logout can answer first: ask once more
+            await asyncio.sleep(1.0)
+            chars = await w.enum_characters()
+            c = next((c for c in chars if c.name.lower() == name.lower()), None)
         if not c:
             raise LookupError(f"no character {name!r} on this account")
         try:

@@ -135,16 +135,16 @@ def register(app, ctx, require_admin) -> None:
                                        "SELECT c.race, c.class, c.level, a.username FROM characters c LEFT JOIN "
                                        + ctx.cfg.auth_db + ".account a ON a.id = c.account WHERE c.name = %s "
                                        "AND c.deleteDate IS NULL", (name,))
-        svc = ctx.headless._creds()[0].upper()
+        own = set(ctx.headless._gm_files())
         if race or cls:
             if not (race and cls):
                 raise HTTPException(400, "creating a character needs both race and class")
             if rows:
                 raise HTTPException(409, f"{name} already exists; leave out race/class to prepare it")
-        in_game = bool(race and cls) or (rows and (rows[0]["username"] or "").upper() == svc and b.get("in_game", True))
+        in_game = bool(race and cls) or (rows and (rows[0]["username"] or "").upper() in own and b.get("in_game", True))
         if not in_game:
             return {**env(realm), **await run(dev.testchar, actor, realm, name, level, ilvl, spec, gold)}
-        # in-game path: Farsight's own account, through the headless client (create, level, add, equip, save)
+        # in-game path: Farsight's own GM accounts, through the headless client (create, level, add, equip, save)
         r_, c_, lvl0 = (race, cls, 1) if race else (rows[0]["race"], rows[0]["class"], rows[0]["level"])
         gear = await run(dev.gear_set, realm, c_, r_, spec, level or lvl0, ilvl) if ilvl else None
         items = [v["id"] for v in gear["items"].values() if v] if gear else []
