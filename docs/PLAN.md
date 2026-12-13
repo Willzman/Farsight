@@ -417,8 +417,8 @@ Do them in order; each must be useful on its own.
 7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting. **Done on DEV 2026-12-13** (`docs/PHASE7.md`): headless client
    (login, characters, world, chat, mail, move, interact, cast); `mod-farsight-remote` is fork PR #626; remote AH buy/sell,
-   AH mail, notifications, guild chat and calendar RSVP for players (Remote page) and the DEV test accounts. Stable waits for
-   #626 to reach `Stable` (switch-on steps in PHASE7.md).
+   AH mail, notifications, guild chat and calendar RSVP for players (Remote page) and the DEV test accounts. On Stable since
+   2026-12-13 (fork #629): feed on 127.0.0.1:8096 and remote features on for players.
 8. **Test runner + reports**, with build tracking/regression compare, coverage map + known issues,
    and combat log capture. Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.

@@ -6,8 +6,9 @@ Status (2026-12-13):
 - **7b** done: `mod-farsight-remote` is fork PR #626, running on DEV.
 - **7c** done on DEV: remote Auction House (search, bid, buyout, sell), auction mail collection, live
   AH notifications, guild chat and calendar RSVP, for the DEV test accounts (admin/agent) and through
-  the player path (website sign-in, Remote page). Stable needs the owner to merge #626 into `Stable` and
-  turn the module on there (see "Turning it on for Stable").
+  the player path (website sign-in, Remote page). **On Stable since 2026-12-13:** the owner had #623
+  and #626 merged and Development merged into Stable (#629). Both modules run on Stable, with their own
+  token and secret, and players can use the Remote page there.
 
 API and CLI: `docs/API.md`.
 
@@ -205,7 +206,12 @@ Later the same day (player path, notifications, guild chat, calendar):
 - Realms: Stable for everyone. DEV only for the accounts in `[remote] dev_test_accounts`, so the
   whole path can be tested on DEV first.
 
-## Turning it on for Stable (owner)
+## Turning it on for Stable (done 2026-12-13)
+
+As done on 2026-12-13. Also added `Logger.modules=2,Server` to Stable's `worldserver.conf`; it was
+missing, and without it the module's "Remote session for account …" lines aren't logged.
+
+### Steps
 
 1. Merge #623 and #626 into `Development`, then `Development` into `Stable`, and build the Stable realm.
 2. On the server, generate a Stable secret into `~/farsight-secrets/remote-stable.secret` (600). Put it
