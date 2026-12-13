@@ -100,7 +100,7 @@ function whyQuest(d) {
     ${d.data_problems?.length ? `<h3>Data problems</h3><ul>${d.data_problems.map((x) => `<li class="bad">${esc(x)}</li>`).join("")}</ul>` : ""}
     <h3>Quest</h3><table class="kv">
       <tr><td>Level</td><td>${esc(q.min_level)}${q.max_level ? "–" + esc(q.max_level) : "+"} (quest level ${esc(q.level)})</td></tr>
-      <tr><td>Races / classes</td><td>${esc(q.required_races)} / ${esc(q.required_classes)}</td></tr>
+      <tr><td>Races / classes</td><td>${esc([].concat(q.required_races).join(", "))} / ${esc([].concat(q.required_classes).join(", "))}</td></tr>
       <tr><td>Previous quests</td><td>${q.prev_quests.map((x) => `<a href="#/why?quest=${x.id}">${x.id}</a> ${esc(x.title)} (${esc(x.needs)})`).join("<br>") || "none"}</td></tr>
       <tr><td>Exclusive group / next / chain</td><td>${esc(q.exclusive_group)} / ${esc(q.next_quest)} / ${esc(q.next_in_chain)}</td></tr>
       <tr><td>Type</td><td>${[q.daily && "daily", q.weekly && "weekly", q.repeatable && "repeatable"].filter(Boolean).join(", ") || "once"}</td></tr></table>
@@ -191,7 +191,7 @@ async function devPage() {
   const loadEvents = async () => {
     try {
       const d = await api("/api/dev/game-events");
-      const list = d.events.filter((x) => x.name);
+      const list = d.events.filter((x) => x.name).sort((a, b) => (b.active - a.active) || (a.id - b.id));
       $("evs").innerHTML = `<input id="evq" placeholder="filter…"><table class="kv" id="evt">${list.map((x) => `<tr data-n="${esc(x.name.toLowerCase())}"><td>${x.id} ${esc(x.name)}</td><td>${x.active ? `<span class="good">active</span> <button data-ev="${x.id}" data-act="stop">Stop</button>` : `<button data-ev="${x.id}" data-act="start">Start</button>`}</td></tr>`).join("")}</table>`;
       $("evq").oninput = () => { const f = $("evq").value.toLowerCase(); for (const tr of $("evt").rows) tr.hidden = f && !tr.dataset.n.includes(f); };
       for (const b of $("evs").querySelectorAll("[data-ev]")) b.onclick = async () => {

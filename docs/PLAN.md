@@ -411,7 +411,9 @@ Do them in order; each must be useful on its own.
    tooltips, talent calculator, calendar view and realm status: see the section above. **Done 2026-12-13** (`docs/PHASE4.md`).
 5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
    including playerbot commands. Plus dev snapshot/restore, test characters, the "why" explainer and
-   time controls.
+   time controls. **Done 2026-12-13** (`docs/PHASE5.md`), except: restore waits for
+   a polkit rule, creating characters waits for the headless client, cooldown/lockout/respawn resets need
+   a DEV-only module or the headless client.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
 7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
    notifications, guild chat, calendar RSVP, then AH selling/collecting.

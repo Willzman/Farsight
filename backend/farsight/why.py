@@ -35,6 +35,10 @@ SMART_ACTIONS = {1: "talk", 2: "set faction", 5: "emote", 11: "cast", 12: "summo
                  87: "random timed action list", 99: "go set loot state", 116: "set corpse delay"}
 
 
+def _names(v) -> str:
+    return ", ".join(v) if isinstance(v, list) else str(v)
+
+
 def _mask_names(mask: int, names: dict) -> list[str]:
     return [names.get(i + 1, str(i + 1)) for i in range(32) if mask & (1 << i)]
 
@@ -167,9 +171,9 @@ class Why:
         lvl_ok = c["level"] >= qt["MinLevel"] and (not qt["MaxLevel"] or c["level"] <= qt["MaxLevel"])
         check("level", lvl_ok, f"character {c['level']}, quest needs {qt['MinLevel']}" + (f"-{qt['MaxLevel']}" if qt["MaxLevel"] else "+"))
         check("class", not qt["RequiredClasses"] or bool(qt["RequiredClasses"] & (1 << (c["class"] - 1))),
-              f"{lk.classes.get(c['class'])}; allowed {info['required_classes']}")
+              f"{lk.classes.get(c['class'])}; allowed: {_names(info['required_classes'])}")
         check("race", not qt["RequiredRaces"] or bool(qt["RequiredRaces"] & (1 << (c["race"] - 1))),
-              f"{lk.races.get(c['race'], {}).get('name')}; allowed {info['required_races']}")
+              f"{lk.races.get(c['race'], {}).get('name')}; allowed: {_names(info['required_races'])}")
         if qt["RequiredSkillId"]:
             have = c["skills"].get(qt["RequiredSkillId"], 0)
             check("skill", have >= qt["RequiredSkillPoints"],

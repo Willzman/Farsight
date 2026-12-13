@@ -151,7 +151,26 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
    tar -C data/out -cf - icons | ssh william@192.168.1.205 "tar -C ~/farsight/var -xf -"
    ```
 
-9. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
+9. **Commands and dev tools** (Phase 5): in `config.toml`, set `ra_port` per realm, `[commands]
+   ra_credentials_file` (a file with `user=` and `password=` lines of a GM account whose level reaches
+   `Ra.MinLevel`, chmod 600) and `[devtools] mysql_defaults_file` (a mysql option file that can dump and
+   restore the DEV characters DB). For snapshot **restore**, the service must be allowed to stop and
+   start the DEV worldserver unit. Install this polkit rule as
+   `/etc/polkit-1/rules.d/50-farsight-dev-world.rules` (it allows only that unit, only start/stop/restart,
+   only for `william`):
+
+   ```js
+   polkit.addRule(function (action, subject) {
+       if (action.id == "org.freedesktop.systemd1.manage-units" &&
+           action.lookup("unit") == "skyfire-world-dev.service" &&
+           ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0 &&
+           subject.user == "william") {
+           return polkit.Result.YES;
+       }
+   });
+   ```
+
+10. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
    nightly backup script (restore: `zcat FILE | sqlite3 farsight.db`).
 
 Updating: `~/farsight/deploy/update.sh` (pull, install, restart, health check, rolls back to the

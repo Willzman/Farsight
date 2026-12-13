@@ -296,3 +296,87 @@ not for hunters.
 The page is `/armory` (hash routes: `#/char/<realm>/<name>/<tab>`, `#/guild/<realm>/<name>`,
 `#/ah?...`, `#/calendar`, `#/talents/<class>?s=<spec>&t=<6 digits, 0 = none, 1-3 = column>&g=<glyph ids>`,
 `#/realms`). Item tooltips compare with a chosen character's equipped item in that slot.
+
+## Commands, "why" explainer and dev tools (Phase 5, admin only)
+
+Players get **403** on all of these. The checks live in the backend (`commands.py`, `devtools.py`),
+so the CLI, the `/console` page and any other caller get the same answers.
+
+### Commands
+
+Commands go to the worldserver's remote console (RA, 127.0.0.1 only) as the GM account in
+`[commands] ra_credentials_file`. **DEV:** any GM or playerbot command. **STABLE:** only the allowlist,
+each entry with its own argument check (below). Line breaks (chained commands) are refused everywhere.
+Every command, including refused ones, is written to the audit log with who ran it and the output.
+
+| STABLE allowlist | Arguments allowed |
+|---|---|
+| `announce <message>`, `notify <message>` | 1-200 characters |
+| `server info` | none |
+| `kick <character> [reason]` | a character name; reason up to 100 characters |
+| `unstuck <character> [inn\|graveyard]` | `inn` (hearthstone location, default) or `graveyard`; never `startzone` |
+| `server restart <seconds>` | 300-86400, and `confirm: true` |
+| `server restart cancel`, `server shutdown cancel` | none |
+
+| CLI | API | What |
+|---|---|---|
+| `farsight cmd --realm dev ".server info"` | `POST /api/{realm}/command` `{"command": "...", "confirm": false}` | run one command; `--realm` is required |
+| `farsight cmd-allowed stable` | `GET /api/{realm}/commands/allowed` | what may run there |
+| `farsight cmd-log [--realm dev] [--limit 50]` | `GET /api/commands/log?realm=&limit=&since=` | the command audit log |
+| | `GET /api/audit?action=login,command,snapshot_restore&limit=` | the whole audit log |
+
+```json
+{"realm":"stable","t":1797179584420,"command":"additem 6948","ok":false,"refused":true,
+ "error":"not on the STABLE allowlist; allowed: announce, notify, server info, kick, unstuck, server restart, server restart cancel, server shutdown cancel","ms":0}
+{"realm":"stable","t":1797179584614,"command":"server restart 600","ok":false,"needs_confirm":true,"message":"'server restart' needs confirm=true"}
+{"realm":"dev","t":1797179583111,"command":"server info","ok":true,"output":"...revision: a6ded2a292fb ...\nOnline players: 10 (max: 10)\n...","ms":1098}
+```
+
+### "Why" explainer (read-only, both realms)
+
+| CLI | API | What |
+|---|---|---|
+| `farsight why quest 30039 --realm dev --char Keluri` | `GET /api/{realm}/why/quest/{id}?char=` | runs the core's `CanTakeQuest` checks in its order (disabled, status, exclusive group, level, class, race, skill, reputation, previous quests incl. other quests' `NextQuestId`, chain, daily/weekly, quest-accept conditions) and checks the quest data (givers and enders exist, are spawned and have the questgiver flag) |
+| `farsight why npc 53566 --realm dev` | `GET /api/{realm}/why/npc/{entry}` | AI (SmartAI rows / C++ script), flags, spawns, SmartAI events and actions, loot, vendor, gossip, quests, conditions, and data problems (e.g. SmartAI rows that never run) |
+| `farsight why spawn 80054 --realm dev` | `GET /api/{realm}/why/spawn/{guid}` | the same for one spawn, plus its waypoint path |
+
+```json
+{"realm":"dev","quest":{"id":30039,"title":"Much to Learn","min_level":0,"required_races":["Pandaren"],"required_classes":["Monk"],
+  "prev_quests":[],"exclusive_group":29404,"next_in_chain":30027},
+ "givers":[{"kind":"creature","id":53566,"name":"Master Shang Xi","questgiver_flag":true,
+   "spawns":[{"guid":80054,"map":860,"phase":594,"x":1462.0,"y":3465.6,"z":181.6}]}],
+ "enders":[...],"conditions":[],"data_problems":[],
+ "character":{"name":"Keluri","level":90,"race":"Gnome","class":"Rogue","quest_status":"none"},
+ "checks":[{"check":"status","ok":true,"detail":"not in log, not rewarded"},
+           {"check":"class","ok":false,"detail":"Rogue; allowed: Monk"},{"check":"race","ok":false,"detail":"Gnome; allowed: Pandaren"}],
+ "verdict":"can't take it: class (Rogue; allowed: Monk); race (Gnome; allowed: Pandaren)"}
+```
+
+Condition types that need the running game (auras, world states, nearby creatures) come back as
+`ok: null` ("unknown") rather than a guess.
+
+### Dev tools (DEV realm only)
+
+| CLI | API | What |
+|---|---|---|
+| `farsight dev snapshot list` | `GET /api/dev/snapshots` | saved snapshots of the DEV characters DB |
+| `farsight dev snapshot save before-quest-test --note "..."` | `POST /api/dev/snapshots` `{"name", "note"}` | `mysqldump` of the DEV characters DB to `var/snapshots/<name>.sql.gz` |
+| `farsight dev snapshot restore <name> --confirm` | `POST /api/dev/snapshots/{name}/restore` `{"confirm": true}` | saves the current state (`auto-<time>`, last 3 kept), stops the DEV worldserver, restores, starts it |
+| `farsight dev snapshot delete <name>` | `DELETE /api/dev/snapshots/{name}` | |
+| `farsight testchar <name> [--level 90] [--gear 463] [--spec 259] [--gold 1000]` | `POST /api/dev/testchar` | prepares an existing DEV character with GM commands: level, a gear set by mail, gold |
+| `farsight gearset --class 4 --race 7 --spec 259 --ilvl 463` | `GET /api/{realm}/gearset?class_id=&race=&spec=&level=&ilvl=` | the gear set `testchar` would send: best Pawn score per slot for the spec, at or below the item level (no PvP gear, nothing with requirements, faction-correct, right armor type and weapons for the spec) |
+| `farsight game-events dev` | `GET /api/{realm}/game-events` | game events (holidays) and which are active |
+| `farsight game-event start 1` | `POST /api/dev/game-events/{id}/start\|stop` | `.event start/stop` |
+| `farsight revive <name>` | `POST /api/dev/revive/{name}` | `.revive` |
+
+Restore refuses any database but the dev realm's own characters DB (not another realm's, not a world
+DB, not `auth`), and refuses a dump whose header names another database. It's the only place
+Farsight writes to a game database.
+
+```json
+{"realm":"dev","name":"phase5-test","database":"characters_dev","created":1797179594,"by":"admin:token",
+ "note":"first test","auto":false,"characters":24,"seconds":0.6,"size":450856}
+```
+
+The `/console` page (admins only; players are sent to `/armory`) has the command box (allowlist chips
+on STABLE, confirmation for restarts), the why explainer, the dev tools and the command log.
