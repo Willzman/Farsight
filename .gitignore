@@ -66,3 +66,6 @@ web/dist/
 *.swp
 .DS_Store
 Thumbs.db
+
+# --- Farsight runtime (server) ---
+var/

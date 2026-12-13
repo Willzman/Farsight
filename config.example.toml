@@ -1,0 +1,51 @@
+# Farsight backend config. Copy to config.toml (gitignored) and adjust.
+# Secrets are never written here: every token/password is read from a file (mode 600).
+
+[server]
+# Addresses to listen on: localhost and the ZeroTier IP only, never 0.0.0.0.
+bind = ["127.0.0.1", "10.147.19.198"]
+port = 80
+data_dir = "/home/william/farsight/var"
+admin_token_file = "/home/william/farsight-secrets/admin.token"
+
+[mysql]
+# SELECT-only user, used to resolve names and offline characters.
+user = "farsight_ro"
+password_file = "/home/william/farsight-secrets/mysql_ro.password"
+unix_socket = "/var/run/mysqld/mysqld.sock"
+auth_db = "auth"
+
+[retention]
+trails_days = 7
+events_days = 30
+logs_days = 14
+alerts_days = 365
+audit_days = 365
+disk_warn_percent = 85
+
+[realms.dev]
+id = 2
+name = "Development"
+feed_url = "http://127.0.0.1:8095"
+feed_token_file = "/home/william/farsight-secrets/dev.token"
+unit = "skyfire-world-dev"
+log_dir = "/home/william/skyfire/dev/logs"
+binary = "/home/william/skyfire/dev/bin/worldserver"
+characters_db = "characters_dev"
+world_db = "world_dev"
+
+[realms.stable]
+id = 1
+name = "Stable"
+feed_url = "http://127.0.0.1:8096"
+# Empty until the Stable realm runs mod-farsight; the realm then shows feed "off".
+feed_token_file = ""
+unit = "skyfire-world-stable"
+log_dir = "/home/william/skyfire/stable/logs"
+binary = "/home/william/skyfire/stable/bin/worldserver"
+characters_db = "characters_stable"
+world_db = "world_stable"
+
+[auth]
+unit = "skyfire-auth"
+log_file = "/home/william/skyfire/stable/logs/Auth.log"

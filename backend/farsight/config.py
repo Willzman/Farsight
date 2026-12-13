@@ -1,0 +1,107 @@
+"""Loads config.toml. Secrets are read from the files it names, never stored in it."""
+from __future__ import annotations
+
+import ipaddress
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_CONFIG = os.environ.get("FARSIGHT_CONFIG", str(Path.home() / "farsight" / "config.toml"))
+
+
+def read_secret(path: str) -> str:
+    if not path:
+        return ""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        return ""
+    return p.read_text(encoding="utf-8").strip()
+
+
+@dataclass
+class RealmConfig:
+    key: str
+    id: int
+    name: str
+    feed_url: str
+    feed_token: str
+    unit: str
+    log_dir: str
+    binary: str
+    characters_db: str
+    world_db: str
+
+
+@dataclass
+class Config:
+    bind: list[str]
+    port: int
+    data_dir: Path
+    admin_token: str
+    mysql_user: str
+    mysql_password: str
+    mysql_socket: str
+    auth_db: str
+    realms: dict[str, RealmConfig]
+    auth_unit: str
+    auth_log_file: str
+    retention: dict = field(default_factory=dict)
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "farsight.db"
+
+
+def _check_bind(addr: str) -> None:
+    ip = ipaddress.ip_address(addr)
+    if ip.is_unspecified:
+        raise ValueError(f"refusing to bind {addr}: list localhost and the ZeroTier IP explicitly")
+    if not (ip.is_loopback or ip.is_private):
+        raise ValueError(f"refusing to bind public address {addr}")
+
+
+def load(path: str | None = None) -> Config:
+    path = path or DEFAULT_CONFIG
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    srv = raw.get("server", {})
+    bind = list(srv.get("bind", ["127.0.0.1"]))
+    for b in bind:
+        _check_bind(b)
+    my = raw.get("mysql", {})
+    realms = {}
+    for key, r in raw.get("realms", {}).items():
+        realms[key] = RealmConfig(
+            key=key,
+            id=int(r["id"]),
+            name=r.get("name", key),
+            feed_url=r.get("feed_url", "").rstrip("/"),
+            feed_token=read_secret(r.get("feed_token_file", "")),
+            unit=r.get("unit", ""),
+            log_dir=r.get("log_dir", ""),
+            binary=r.get("binary", ""),
+            characters_db=r.get("characters_db", ""),
+            world_db=r.get("world_db", ""),
+        )
+    ret = {"trails_days": 7, "events_days": 30, "logs_days": 14, "alerts_days": 365,
+           "audit_days": 365, "disk_warn_percent": 85}
+    ret.update(raw.get("retention", {}))
+    auth = raw.get("auth", {})
+    token = read_secret(srv.get("admin_token_file", ""))
+    if len(token) < 32:
+        raise ValueError("admin token missing or shorter than 32 characters")
+    return Config(
+        bind=bind,
+        port=int(srv.get("port", 80)),
+        data_dir=Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser(),
+        admin_token=token,
+        mysql_user=my.get("user", "farsight_ro"),
+        mysql_password=read_secret(my.get("password_file", "")),
+        mysql_socket=my.get("unix_socket", "/var/run/mysqld/mysqld.sock"),
+        auth_db=my.get("auth_db", "auth"),
+        realms=realms,
+        auth_unit=auth.get("unit", ""),
+        auth_log_file=auth.get("log_file", ""),
+        retention=ret,
+    )
