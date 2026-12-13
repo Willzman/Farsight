@@ -75,6 +75,9 @@ def main():
     ap.add_argument("--out", default="~/farsight-secrets/ra.cnf")
     ap.add_argument("--port", type=int, default=3444)
     ap.add_argument("--email", default="farsight@farsight.home.arpa", help="this fork's account create needs one")
+    ap.add_argument("--player", action="store_true",
+                    help="a normal player test account (gmlevel 0, for testing remote features on DEV); "
+                         "the login is checked with the headless client instead of RA")
     a = ap.parse_args()
     name = a.name.upper()
     if not name.isalnum() or len(name) > 16:
@@ -88,12 +91,21 @@ def main():
     print(f"account create {name}: {res[0].replace(password, '***')}")
     if "created" not in res[0].lower():
         raise SystemExit("account not created; nothing written")
-    res = ra(a.port, admin["user"], admin["password"], [f"account set gmlevel {name} 3 -1"])
-    print(f"account set gmlevel {name} 3 -1: {res[0]}")
+    if not a.player:
+        res = ra(a.port, admin["user"], admin["password"], [f"account set gmlevel {name} 3 -1"])
+        print(f"account set gmlevel {name} 3 -1: {res[0]}")
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    what = "DEV test player account" if a.player else "Farsight's GM account for RA"
     with os.fdopen(fd, "w") as f:
-        f.write(f"# Farsight's GM account for RA (created by deploy/create_ra_account.py)\nuser={name}\npassword={password}\n")
+        f.write(f"# {what} (created by deploy/create_ra_account.py)\nuser={name}\npassword={password}\n")
+    if a.player:
+        import asyncio
+        from farsight_client import login
+        _k, realms = asyncio.run(login("127.0.0.1", 3724, name, password))
+        print(f"login as {name} works: {len(realms)} realms listed")
+        print(f"credentials written to {out} (mode 600)")
+        return
     res = ra(a.port, name, password, ["server info"])
     first = res[0].splitlines()[2] if len(res[0].splitlines()) > 2 else res[0][:80]
     print(f"login as {name} works: {first}")
