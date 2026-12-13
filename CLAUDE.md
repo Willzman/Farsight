@@ -20,6 +20,9 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
   the remote features (Auction House, guild chat, calendar RSVP) used by real players on their own
   accounts, never GM or bot accounts, via the headless client (see `docs/PLAN.md`). Tester bots never use the Auction House. The command layer
   must enforce this itself, not rely on the caller.
+- **Every page needs a login** (game account). Roles: **admin** (GM account or agent token) sees both
+  realms and everything; **player** (real, non-GM, non-bot account) sees the **STABLE realm only** and
+  never the live map, bots, tests or DEV data. Enforce in the backend. See Access & roles in PLAN.md.
 - The server module and viewer are **read-only**: no writes to game databases. Read the
   characters/world DBs with a dedicated SELECT-only MySQL user.
 - Network: `mod-farsight` binds to **localhost only**. The Farsight backend/web UI binds to localhost

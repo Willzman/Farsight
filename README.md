@@ -13,7 +13,7 @@ Farsight lets you — and, more importantly, an AI agent — **see** the game wo
 | Part | What it gives you |
 |---|---|
 | **Live world viewer** | Every player and bot on a 2D zone map, updating about once a second: position, HP, target, quest state, bot AI state. Click for details, see movement trails, spawn-density heatmaps, and a live event log. |
-| **Armory + Auction House** | Character profiles like the official Armory (gear, talents, professions, reputations, guild), achievements, activity feeds, raid progression, collections (mounts, pets, battle pets, titles), in-game-style tooltips, a talent calculator, guild pages and news, the in-game calendar, realm status, and a searchable Auction House for each faction. Both realms, view-only. A 3D character viewer comes last. |
+| **Armory + Auction House** | Character profiles like the official Armory (gear, talents, professions, reputations, guild), achievements, activity feeds, raid progression, collections (mounts, pets, battle pets, titles), in-game-style tooltips, a talent calculator, guild pages and news, the in-game calendar, realm status, and a searchable Auction House for each faction. View-only; players see the stable realm, admins see both. A 3D character viewer comes last. |
 | **Remote features** | Like the old Armory app: real players sign in with their game account to use the Auction House (buy, and later sell and collect), chat with their guild, RSVP to calendar events, and get outbid/sold notifications. Stable realm only; not available to GM or bot accounts. |
 | **Command API** | Run GM commands and playerbot commands (teleport, add items, start/complete quests, send bots into dungeons) from the API or CLI. **Dev realm only.** |
 | **Client-data checks** | Compares the server's world database against the real 5.4.8 client data to find broken references: missing display IDs, spells, items, area triggers, quest POIs, plus stacked or duplicate spawns and overcrowded areas. |
@@ -78,6 +78,14 @@ Farsight runs on the server PC and is reached over ZeroTier:
 - The server PC, your PC and phone are members of a private ZeroTier network (only your own devices).
 - **ZeroNSd** (ZeroTier's DNS server) runs on the server PC and gives members names under `home.arpa`, so Farsight is at `http://farsight.home.arpa`.
 - Plain HTTP is fine to start: ZeroTier already encrypts the traffic. HTTPS can be added later with a reverse proxy.
+
+## Who sees what
+
+Every page needs a login with your game account.
+
+- **Admins** (GM accounts): everything, on both realms: live map, bots, tests, commands on dev.
+- **Players** (normal accounts): the Armory, Auction House, guild, calendar and remote features, for the **stable realm only**.
+- **Bot accounts** can't sign in.
 
 ## Setup
 

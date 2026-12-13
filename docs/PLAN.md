@@ -102,9 +102,31 @@ data by realm (`dev` / `stable`) and treats the stable feed as view-only.
 - Verify from the Windows PC: `http://farsight.home.arpa` loads, and the port is NOT reachable from
   the LAN IP or anything outside ZeroTier.
 
+## Access & roles
+
+Two layers: the site is only reachable over the private ZeroTier network, and **every page needs a
+login** (except the login page itself). Users sign in with their normal **game account**, verified
+against the auth DB; what they see depends on their role.
+
+| Role | Signs in with | Realms | Can see / do |
+|---|---|---|---|
+| **Admin** | a GM account (GM level > 0), or the admin token for the agent/CLI | DEV + STABLE | Everything: live map, bot details, test runner and reports, client-data reports, Armory/AH for both realms, GM/playerbot commands on DEV. Cannot use the remote features (GM accounts are refused there). |
+| **Player** | their own real (non-GM, non-bot) game account | **STABLE only** | Armory, Auction House, guild pages and news, calendar, realm status, all for the STABLE realm only. Remote features for their own characters. |
+| **Not signed in** | none | none | Login page only. |
+
+- **Players never see DEV realm data**: no DEV characters, auctions, guilds, map, bots or status.
+  Enforce this in the backend (every player-facing query is scoped to STABLE), not just in the UI.
+- Players also never see the live map, bot internals, test reports, or other players' private data
+  (gold, mail, chat).
+- Bot accounts cannot sign in.
+- The admin token is for the agent/CLI only; keep it in config, out of git.
+- Sessions: secure cookies, idle timeout, login rate limiting. Never store game passwords; verify
+  against the auth DB. For remote features, the password is held in memory for that session only.
+
 ## Armory + Auction House
 
-View-only pages (and matching API/CLI) for both realms, like the official Armory.
+View-only pages (and matching API/CLI), like the official Armory. Admins see both realms; players see
+the STABLE realm only (see Access & roles).
 
 **Armory / character profiles**
 - Character search; profile with race/class/level, spec + talents + glyphs, equipped gear with item
@@ -125,7 +147,8 @@ View-only pages (and matching API/CLI) for both realms, like the official Armory
 
 **Calendar & realm (view)**
 - **In-game calendar:** events, invites and RSVP status (view here; RSVP is a remote feature below).
-- **Realm status:** online/offline, uptime, players online (real players vs bots) for both realms.
+- **Realm status:** online/offline, uptime, players online. Admins: both realms, real players vs bots.
+  Players: STABLE only.
 
 **Auction House**
 - Browse/search current auctions per faction house (Alliance / Horde / neutral): item, stack, bid,
@@ -198,7 +221,7 @@ Do them in order; each must be useful on its own.
 1. **Server module:** snapshot + event feed + JSON/WebSocket endpoint. Compiles in the fork.
 2. **Backend + CLI** reading it; trails and event history.
 3. **Web UI:** 2D zone map with extracted map tiles.
-4. **Armory + Auction House** (both realms, view-only), incl. guild news, progression, collections,
+4. **Login + roles**, then **Armory + Auction House** (view-only; players see STABLE only), incl. guild news, progression, collections,
    tooltips, talent calculator, calendar view and realm status: see the section above.
 5. **Command API** (DEV realm only), including playerbot commands.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports.
