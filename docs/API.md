@@ -231,6 +231,7 @@ client DBC/DB2 files on the server (`lookups.py`), items from the world DB.
 | `farsight realms` | `GET /api/realms` | realm status: up/down, uptime, players online (admins: also bots and feed state) |
 | `farsight chars <realm> <prefix>` | `GET /api/{realm}/characters?q=` | character search (2+ letters) |
 | `farsight char <realm> <name>` | `GET /api/{realm}/character/{name}` | profile: title, guild, zone, item level, spec, gear (enchant, gems, reforge, transmog), talents and glyphs per spec group, professions, reputations, saved stats; `money` only for admins and the owner |
+| `farsight char <realm> <name> --part statistics` | `GET /api/{realm}/character/{name}/statistics` | statistics (counter achievements) grouped by category, from the criteria counters the server keeps. Per-day averages are shown as totals (`shown_as:"total"`): there is no creation date. Example: `{"name":"Humin","count":28,"categories":[{"category":"Character / Wealth","statistics":[{"id":326,"name":"Gold from quest rewards","value":400,"date":1795996772}]}]}` |
 | `farsight achievements <realm> <name> [--incomplete]` | `GET /api/{realm}/character/{name}/achievements?incomplete=1` | earned (with dates and points) and, with `incomplete`, achievements with progress: each criteria `counter` / `needed` |
 | `farsight char <realm> <name> --part collections` | `GET .../collections` | mounts (spells with the mounted aura), battle pets (account-wide), titles |
 | `farsight char <realm> <name> --part progression` | `GET .../progression` | current lockouts: bosses killed / left per instance and difficulty |
@@ -363,11 +364,30 @@ Condition types that need the running game (auras, world states, nearby creature
 | `farsight dev snapshot save before-quest-test --note "..."` | `POST /api/dev/snapshots` `{"name", "note"}` | `mysqldump` of the DEV characters DB to `var/snapshots/<name>.sql.gz` |
 | `farsight dev snapshot restore <name> --confirm` | `POST /api/dev/snapshots/{name}/restore` `{"confirm": true}` | saves the current state (`auto-<time>`, last 3 kept), stops the DEV worldserver, restores, starts it |
 | `farsight dev snapshot delete <name>` | `DELETE /api/dev/snapshots/{name}` | |
-| `farsight testchar <name> [--level 90] [--gear 463] [--spec 259] [--gold 1000]` | `POST /api/dev/testchar` | prepares an existing DEV character with GM commands: level, a gear set by mail, gold |
+| `farsight testchar <name> [--race 1 --class 4 [--gender 0]] [--level 90] [--gear 463] [--spec 259] [--gold 1000] [--mail]` | `POST /api/dev/testchar` `{name, race, class, gender, level, ilvl, spec, gold, in_game}` | with `race` and `class`: creates the character on Farsight's own account through the headless client, then in game levels it (`.levelup`), adds the gear set (`.additem`, 6 at a time for bag space), puts each piece in its slot (CMSG_SWAP_INV_ITEM), adds gold and saves. A character already on Farsight's account gets the same in-game path; other accounts' characters get level, gear by mail and gold from the console (or with `--mail`) |
 | `farsight gearset --class 4 --race 7 --spec 259 --ilvl 463` | `GET /api/{realm}/gearset?class_id=&race=&spec=&level=&ilvl=` | the gear set `testchar` would send: best Pawn score per slot for the spec, at or below the item level (no PvP gear, nothing with requirements, faction-correct, right armor type and weapons for the spec) |
 | `farsight game-events dev` | `GET /api/{realm}/game-events` | game events (holidays) and which are active |
 | `farsight game-event start 1` | `POST /api/dev/game-events/{id}/start\|stop` | `.event start/stop` |
 | `farsight revive <name>` | `POST /api/dev/revive/{name}` | `.revive` |
+| `farsight reset cooldowns <name>` | `POST /api/dev/reset/cooldowns/{name}` | `.cooldown` on the character, run by Farsight's GM character in game (the headless client selects the target). The target must be online, except Farsight's own characters, which are logged in for it |
+| `farsight reset lockouts <name> [--map 33] [--difficulty 1]` | `POST /api/dev/reset/lockouts/{name}?map=&difficulty=` | `.instance unbind all` (or one map, optionally one difficulty) on the character, same rules |
+| `farsight reset respawn --map 0 --x X --y Y --z Z` | `POST /api/dev/reset/respawn?map=&x=&y=&z=` | Farsight's GM character goes to the point (`.go xyz`) and runs `.respawn` (dead creatures in its grid activation range) |
+
+`farsight testchar Fsrogue --race 1 --class 4 --level 90 --gear 463` (trimmed):
+```json
+{"realm":"dev","path":"in_game","created":true,"character":"Fsrogue","session":1,
+ "equipped":{"character":"Fsrogue","errors":[],"equipped_slots":{"0":81241,"1":81180,"…":0},
+             "gear_items":16,"missing":[]},
+ "gear":{"…":"the gear set, as /gearset gives it"},"gm_output":["You give 1000000 copper to [Fsrogue]."]}
+```
+`farsight reset cooldowns Farsighteye`:
+```json
+{"realm":"dev","t":1797189036024,"character":"Farsighteye","session":1,"as":"Farsighteye","command":"cooldown","output":["All spell cooldowns removed for [Farsighteye]."]}
+```
+`farsight reset respawn --map 0 --x -9460 --y 62 --z 56.5`:
+```json
+{"realm":"dev","at":{"map":0,"x":-9460.0,"y":62.0,"z":56.5},"as":"Farsighteye","note":"creatures within the GM character's grid activation range respawned","session":1,"command":"respawn","output":[]}
+```
 
 Restore refuses any database but the dev realm's own characters DB (not another realm's, not a world
 DB, not `auth`), and refuses a dump whose header names another database. It's the only place
@@ -491,6 +511,7 @@ and players' sessions, get 409: characters are never moved for remote features.
 | `POST /api/client/sessions/{id}/move` `{x, y, z}` | `farsight client move ID X Y Z` | run in a straight line at run speed. There is no path finding or ground following: give points with a clear straight path. At most 300 yards a call. The server takes the positions as sent |
 | `POST /api/client/sessions/{id}/interact` `{spawn \| entry, approach}` | `farsight client interact ID --spawn S \| --entry E [--approach]` | target an NPC (spawn id, or the nearest spawn of an entry on the character's map, from the world DB) and talk to it. `approach` runs to 3 yards first. The answer is the gossip menu (options and quests) or what opened instead (`questgiver_quest_details`, `list_inventory`, `trainer_list`, …) |
 | `POST /api/client/sessions/{id}/gossip` `{index, menu, code}` | `farsight client gossip ID INDEX [--menu M] [--code TEXT]` | pick an option of the NPC talked to last |
+| `POST /api/client/sessions/{id}/equip` `{slot, bag, to}` | `farsight client equip ID SLOT [--bag 255] [--to 15]` | equip an item from the bags: autoequip (the server picks the slot), or with `to` swap a backpack item (slots 23-38) into that equipment slot (0-18). `ok:false, error` with the server's reason (`not_equippable`, `cant_equip_level_i`, …; names from Item.h) |
 | `POST /api/client/sessions/{id}/cast` `{spell, target_spawn \| target_self}` | `farsight client cast ID SPELL [--target-spawn S \| --self]` | cast a spell. `ok:false` with the server's reason (`bad_targets`, `not_ready`, `out_of_range`, …; names from SharedDefines.h) or `ok:true, result:"sent"` when no error came back within 2 s |
 
 `farsight client interact 1 --entry 197 --approach` (Marshal McBride, Northshire):

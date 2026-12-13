@@ -25,12 +25,17 @@ CLI are in `docs/API.md`; the page is `http://farsight.home.arpa/console`. Admin
   - Restore saves the current state first, stops the DEV worldserver, restores and starts it.
   - Guards: only the dev realm's own characters DB, never another realm's, a world DB or `auth`.
     A dump whose header names another database is refused.
-- **Test characters**: `testchar` prepares an existing DEV character with GM commands only: level
-  (`.character level`), a gear set by mail (`.send items`) and gold (`.send money`).
+- **Test characters**: `testchar` creates a character on Farsight's own account through the headless
+  client (since 2026-12-13), then levels, gears (each piece in its slot) and funds it in game with GM
+  commands. Characters on other accounts get level (`.character level`), the gear set by mail
+  (`.send items`) and gold (`.send money`) from the console.
   - The gear set is the best Pawn score per slot for the spec at or below the item level.
   - It uses the right armor type and weapons for the spec, and skips PvP gear, items with
     requirements, wrong-faction items and items whose main stat the spec doesn't use.
-- **Time controls**: game events (list, start, stop) and revive.
+- **Time controls**: game events (list, start, stop), revive, and (since 2026-12-13) resetting
+  cooldowns, instance lockouts and respawns: Farsight's GM character runs `.cooldown`,
+  `.instance unbind` and `.respawn` in game through the headless client, which gives the commands
+  the selection they need.
 - **Console page**: a command box (allowlist chips on STABLE), the why explainer, the dev tools and
   the command log.
 
@@ -55,13 +60,11 @@ decompressed dump.
 
 ## Not done, and why
 
-- **Creating test characters** needs the headless client (Phase 7): a character can only be created
-  through the game protocol, and Farsight never writes to game DBs. `testchar` prepares existing
-  characters until then.
-- **Resetting cooldowns, instance lockouts and respawns**: the core's `.cooldown`, `.instance unbind`
-  and `.respawn` need a player or creature selected in game, so the console can't run them. Options:
-  a small DEV-only module with console versions of the three commands, or running them through the
-  headless client in Phase 7.
+Nothing left: character creation and the three resets were done through the headless client on
+2026-12-13. Tested on DEV: `.cooldown` reset Every Man for Himself (cast, `not_ready`, reset, cast
+again); `.instance unbind all`; `.respawn` at three points, including a far teleport to Kalimdor;
+new characters for monk, paladin, death knight, rogue and shaman (the last two with all 16 pieces
+in place, after fixing the equip step).
 ## RA account
 
 Commands run as Farsight's own GM account `FARSIGHT` (GM level 3 on all realms, which RA requires),
