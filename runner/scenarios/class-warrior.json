@@ -1,6 +1,6 @@
 {
   "name": "class-warrior",
-  "description": "Level 90 warrior without a spec at the Stormwind training dummies (level 85 dummy): Charge from 14 yd for rage, then Heroic Strike and Thunder Clap. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
+  "description": "Level 90 warrior without a spec at the Stormwind training dummies (level 85 dummy): Charge from 14 yd (no damage; its rage is less than Heroic Strike's cost, so .modify rage 100), then Heroic Strike and Thunder Clap. Each cast must be answered by the server (SMSG_SPELL_GO) and show in the combat log.",
   "tags": [
     "class",
     "warrior",
@@ -67,6 +67,10 @@
       "seconds": 1.0
     },
     {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
       "do": "cast",
       "spell": 78,
       "target_spawn": 30886
@@ -92,7 +96,6 @@
       "do": "check",
       "combat": {
         "spells": [
-          100,
           78,
           6343
         ],
