@@ -46,8 +46,11 @@ Since 2026-12-13 the client also answers teleports (SMSG_MOVE_TELEPORT → CMSG_
 SMSG_NEW_WORLD → MSG_MOVE_WORLDPORT_ACK), runs GM commands as chat for Farsight's own GM character
 (`reset`, `testchar`), and equips items (`client equip`).
 
-Movement is a straight line at run speed. There is no path finding and no ground following, and the
-server takes the client's positions as they are. So move, interact and cast are testing tools for
+Movement follows the server's own navmesh path since 2026-12-13: mod-farsight's read-only
+`/v1/path` (fork PR #633) runs `PathGenerator` for the character on the world thread, and the client
+runs along the points (facing each leg, heartbeats at run speed). So it goes around buildings and stays
+on the ground. `--straight` keeps the old straight line. The server still takes the client's positions
+as they are. So move, interact and cast are testing tools for
 Farsight's own DEV character, refused on remote sessions.
 
 Tested on DEV (Farsighteye, level 1 human warrior in Northshire):

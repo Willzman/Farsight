@@ -530,7 +530,7 @@ and players' sessions, get 409: characters are never moved for remote features.
 
 | Endpoint | CLI | What |
 |---|---|---|
-| `POST /api/client/sessions/{id}/move` `{x, y, z}` | `farsight client move ID X Y Z` | run in a straight line at run speed. There is no path finding or ground following: give points with a clear straight path. At most 300 yards a call. The server takes the positions as sent |
+| `POST /api/client/sessions/{id}/move` `{x, y, z, path}` | `farsight client move ID -- X Y Z [--straight]` | run to the point along the server's navmesh path (mod-farsight `/v1/path`, the server's own `PathGenerator`): around buildings, along the ground. Answer: end position, `yards`, `seconds`, `points`, `path` (`normal`, `incomplete`, …) and `reached`. No path on the navmesh: 409 (`path:false` / `--straight` runs a straight line, the old behaviour). At most about 300 yards a call. Put `--` before negative coordinates |
 | `POST /api/client/sessions/{id}/interact` `{spawn \| entry, approach}` | `farsight client interact ID --spawn S \| --entry E [--approach]` | target an NPC (spawn id, or the nearest spawn of an entry on the character's map, from the world DB) and talk to it. `approach` runs to 3 yards first. The answer is the gossip menu (options and quests) or what opened instead (`questgiver_quest_details`, `list_inventory`, `trainer_list`, …) |
 | `POST /api/client/sessions/{id}/gossip` `{index, menu, code}` | `farsight client gossip ID INDEX [--menu M] [--code TEXT]` | pick an option of the NPC talked to last |
 | `POST /api/client/sessions/{id}/equip` `{slot, bag, to}` | `farsight client equip ID SLOT [--bag 255] [--to 15]` | equip an item from the bags: autoequip (the server picks the slot), or with `to` swap a backpack item (slots 23-38) into that equipment slot (0-18). `ok:false, error` with the server's reason (`not_equippable`, `cant_equip_level_i`, …; names from Item.h) |
@@ -540,7 +540,11 @@ and players' sessions, get 409: characters are never moved for remote features.
 ```json
 {"spawn":168289,"entry":197,"spawn_pos":{"x":-8913.07,"y":-137.406,"z":80.9012},"distance":3.8,"opened":"questgiver_quest_details"}
 ```
-`farsight client move 1 -8900 -120 81.8`:
+`farsight client move -- 1 -8865 -170 82` (around the Northshire Abbey corner):
+```json
+{"x":-8865.21,"y":-169.89,"z":80.35,"o":0.015,"yards":78.4,"seconds":11.2,"points":20,"path":["normal"],"reached":true}
+```
+`farsight client move 1 -8900 -120 81.8 --straight` (before the path query):
 ```json
 {"x":-8900.0,"y":-120.0,"z":81.8,"o":0.764,"yards":20.1,"seconds":2.9}
 ```
