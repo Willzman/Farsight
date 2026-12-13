@@ -111,7 +111,8 @@ class Watcher:
                     if e.get("_PID") != "1":  # only systemd's own messages about the units
                         continue
                     msg = e.get("MESSAGE")
-                    unit = e.get("UNIT") or e.get("_SYSTEMD_UNIT")
+                    unit = e.get("UNIT") or e.get("_SYSTEMD_UNIT") or ""
+                    unit = unit.removesuffix(".service")
                     if not isinstance(msg, str) or unit not in self.unit_realm:
                         continue
                     m = EXIT_RE.search(msg)
