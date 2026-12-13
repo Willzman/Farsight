@@ -35,6 +35,13 @@ def _chunks(seq, n=1000):
         yield seq[i:i + n]
 
 
+def _upgrade_rank(p: dict | None) -> float:
+    """Biggest % upgrade first; an empty slot filled counts as the biggest."""
+    if not p:
+        return float("-inf")
+    return p["upgrade_pct"] if p["upgrade_pct"] is not None else (1e9 if p["diff"] > 0 else -1e9)
+
+
 class Armory:
     def __init__(self, cfg, names, lookups: Lookups, game=None):
         self.cfg = cfg
@@ -530,7 +537,7 @@ class Armory:
             "unit": lambda a: (unit(a), a["name"] or ""),
             "count": lambda a: (a["count"], a["name"] or "", unit(a)),
             # biggest upgrade first by default; items that aren't gear go last
-            "upgrade": lambda a: (-(a["pawn"]["diff"] if a.get("pawn") else -BIG), unit(a)),
+            "upgrade": lambda a: (not a.get("pawn"), -_upgrade_rank(a.get("pawn")), unit(a)),
         }
         key = keys.get(sort, keys["unit"])
         if desc and sort in ("buyout", "unit"):  # auctions without a buyout stay last either way

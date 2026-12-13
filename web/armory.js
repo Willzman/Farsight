@@ -364,7 +364,7 @@ async function ah(qs) {
   const head = cols.map(([k, n, c]) => {
     const on = sort === k;
     const next = on ? (dir === "asc" ? "desc" : "asc") : (DESC_FIRST.has(k) ? "desc" : "asc");
-    return `<th class="${c} sortable${on ? " on" : ""}"><a href="${link({ sort: k, dir: next, offset: 0 })}">${n}${on ? (dir === "asc" ? " ▲" : " ▼") : ""}</a></th>`;
+    return `<th class="${c} sortable${on ? " on" : ""}"><a href="${link({ sort: k, dir: next, offset: 0 })}">${n}${on ? ((dir === "asc") !== (k === "upgrade") ? " ▲" : " ▼") : ""}</a></th>`;
   }).join("");
   const cmpVal = S.compare ? S.compare.realm + "/" + S.compare.name : "";
   view.innerHTML = `<h1>Auction House</h1><p class="muted small">${esc(S.realm)} realm · ${r.houses.alliance} Alliance, ${r.houses.horde} Horde, ${r.houses.neutral} neutral auctions · updates every minute</p>
