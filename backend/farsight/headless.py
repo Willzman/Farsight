@@ -814,7 +814,10 @@ class HeadlessClients:
         in the world as `character` (default the configured GM character). Reused while it stays open.
         new=True: a session at character select on an account with a free character slot."""
         self._realm(realm)
-        user = await self._gm_account_for(realm, character, new)
+        cur = None if (character or new) else next(
+            (x["world"].account for x in self.sessions.values() if not x["owner"] and not x["remote"]
+             and x["realm"] == realm and x["world"].state in ("in_world", "char_select")), None)
+        user = cur or await self._gm_account_for(realm, character, new)   # no character: stay on the open session
         sid = next((i for i, x in self.sessions.items() if not x["owner"] and not x["remote"] and x["realm"] == realm
                     and x["world"].account == user and x["world"].state in ("in_world", "char_select")), None)
         if sid is None:
