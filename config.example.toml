@@ -26,6 +26,7 @@ events_days = 30
 logs_days = 14
 alerts_days = 365
 audit_days = 365
+ah_stats_days = 90
 disk_warn_percent = 85
 
 [realms.dev]
@@ -50,6 +51,14 @@ log_dir = "/home/william/skyfire/stable/logs"
 binary = "/home/william/skyfire/stable/bin/worldserver"
 characters_db = "characters_stable"
 world_db = "world_stable"
+
+[accounts]
+# Game accounts whose username starts with one of these can't sign in (playerbots, AH bot).
+bot_prefixes = ["RNDBOT", "AHBOT"]
+
+[armory]
+# How often the Auction House price history takes a sample, per realm.
+ah_stats_minutes = 30
 
 [auth]
 unit = "skyfire-auth"

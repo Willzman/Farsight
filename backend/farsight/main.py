@@ -13,6 +13,8 @@ from .alerts import Alerts
 from .auth import Sessions
 from .dbc import GameData
 from .api import create_app
+from .armory import Armory
+from .lookups import Lookups
 from .feed import RealmFeed
 from .logs import LogTailer
 from .names import Names
@@ -37,6 +39,8 @@ class Farsight:
         self.game = GameData(cfg.dbc_dir)
         for f in self.feeds.values():
             f.game = self.game
+        self.lookups = Lookups(cfg.dbc_dir)
+        self.armory = Armory(cfg, self.names, self.lookups, self.game)
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:
@@ -44,6 +48,20 @@ class Farsight:
         if cfg.auth_log_file:
             files.append(("auth", "Auth", cfg.auth_log_file))
         self.tailer = LogTailer(self.store, files)
+
+
+async def ah_sampler(fs: "Farsight") -> None:
+    """Loads the Armory lookups in the background, then samples Auction House prices per realm."""
+    await asyncio.to_thread(fs.lookups.ensure)
+    while True:
+        for key in fs.cfg.realms:
+            try:
+                rows = await asyncio.to_thread(fs.armory.ah_stats_now, key)
+                if rows:
+                    fs.store.add_ah_stats(key, rows)
+            except Exception as e:  # noqa: BLE001
+                log.warning("AH stats for %s failed: %s", key, e)
+        await asyncio.sleep(max(5, fs.cfg.ah_stats_minutes) * 60)
 
 
 def make_sockets(binds: list[str], port: int) -> list[socket.socket]:
@@ -68,6 +86,7 @@ async def amain(cfg: config_mod.Config) -> None:
     tasks = [asyncio.create_task(f.run(), name=f"feed-{k}") for k, f in fs.feeds.items()]
     tasks += [asyncio.create_task(c) for c in fs.watcher.tasks()]
     tasks.append(asyncio.create_task(fs.tailer.run(), name="logs"))
+    tasks.append(asyncio.create_task(ah_sampler(fs), name="ah-stats"))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="off",
                                            proxy_headers=False, server_header=False, timeout_keep_alive=30))
     log.info("listening on %s port %d", ", ".join(cfg.bind), cfg.port)

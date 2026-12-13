@@ -14,7 +14,11 @@
   h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .5px; }
   p { margin: 0 0 18px; color: #9aa1ad; font-size: 13px; }
   label { display: block; font-size: 13px; color: #b9bec8; margin-bottom: 6px; }
-  input[type=password] { box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 6px;
+  label + input { margin-bottom: 12px; }
+  details { margin: 4px 0 0; font-size: 13px; color: #9aa1ad; }
+  details summary { cursor: pointer; margin-bottom: 6px; }
+  .note { margin: 14px 0 0; font-size: 12px; }
+  input[type=password], input[type=text] { box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 6px;
          border: 1px solid #3a3f4a; background: #111317; color: #fff; font-size: 15px; }
   button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 6px; background: #d4a72c;
          color: #14161a; font-weight: 600; font-size: 15px; cursor: pointer; }
@@ -22,14 +26,21 @@
 </style>
 </head>
 <body>
-<form method="post" action="/login" autocomplete="off">
+<form method="post" action="/login">
   <h1>Farsight</h1>
-  <p>Sign in. Game-account sign-in comes in a later phase; for now admins use the admin token.</p>
-  <label for="token">Admin token</label>
-  <input id="token" name="token" type="password" autofocus required>
+  <p>Sign in with your game account (the one you log in to the game with).</p>
+  <label for="username">Account name</label>
+  <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password">
+  <details><summary>Admin token (agent)</summary>
+    <input id="token" name="token" type="password" autocomplete="off" aria-label="Admin token">
+  </details>
   <input type="hidden" name="next" value="{{next}}">
   <button type="submit">Sign in</button>
   <div class="err">{{error}}</div>
+  <p class="note">Your password is checked against the realm's account database and never stored.
+  Playerbot and Auction House bot accounts can't sign in.</p>
 </form>
 </body>
 </html>

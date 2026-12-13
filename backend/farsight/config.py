@@ -50,6 +50,8 @@ class Config:
     dbc_dir: str = ""
     tiles_dir: str = ""
     web_dir: str = ""
+    bot_prefixes: list[str] = field(default_factory=lambda: ["RNDBOT", "AHBOT"])
+    ah_stats_minutes: int = 30
 
     @property
     def db_path(self) -> Path:
@@ -88,7 +90,7 @@ def load(path: str | None = None) -> Config:
             world_db=r.get("world_db", ""),
         )
     ret = {"trails_days": 7, "events_days": 30, "logs_days": 14, "alerts_days": 365,
-           "audit_days": 365, "disk_warn_percent": 85}
+           "audit_days": 365, "ah_stats_days": 90, "disk_warn_percent": 85}
     ret.update(raw.get("retention", {}))
     auth = raw.get("auth", {})
     token = read_secret(srv.get("admin_token_file", ""))
@@ -110,4 +112,6 @@ def load(path: str | None = None) -> Config:
         dbc_dir=srv.get("dbc_dir", str(Path.home() / "skyfire" / "data" / "dbc")),
         tiles_dir=srv.get("tiles_dir", str(Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser() / "tiles")),
         web_dir=srv.get("web_dir", str(Path.home() / "farsight" / "web")),
+        bot_prefixes=list(raw.get("accounts", {}).get("bot_prefixes", ["RNDBOT", "AHBOT"])),
+        ah_stats_minutes=int(raw.get("armory", {}).get("ah_stats_minutes", 30)),
     )

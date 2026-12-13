@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS alerts (
   message TEXT NOT NULL, details TEXT, last_t INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 1,
   resolved_t INTEGER, acked_t INTEGER);
 CREATE INDEX IF NOT EXISTS alerts_open ON alerts(kind, realm, resolved_t);
+CREATE TABLE IF NOT EXISTS ah_stats (
+  realm TEXT NOT NULL, t INTEGER NOT NULL, item INTEGER NOT NULL, house TEXT NOT NULL,
+  listed INTEGER NOT NULL, min_buyout INTEGER, median_buyout INTEGER);
+CREATE INDEX IF NOT EXISTS ah_stats_item ON ah_stats(realm, item, t);
+CREATE INDEX IF NOT EXISTS ah_stats_t ON ah_stats(t);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   t INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, details TEXT);
@@ -197,13 +202,27 @@ class Store:
         self.db.execute("INSERT INTO audit(t,actor,action,details) VALUES(?,?,?,?)",
                         (now_ms(), actor, action, json.dumps(details or {})))
 
+    # --- Auction House history ---
+    def add_ah_stats(self, realm: str, rows: list[tuple]) -> None:
+        t = now_ms()
+        self.db.execute("BEGIN")
+        self.db.executemany("INSERT INTO ah_stats(realm,t,item,house,listed,min_buyout,median_buyout) "
+                            "VALUES(?,?,?,?,?,?,?)", [(realm, t, *r) for r in rows])
+        self.db.execute("COMMIT")
+
+    def ah_history(self, realm: str, item: int, since_t: int) -> list[dict]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT t, house, listed, min_buyout, median_buyout FROM ah_stats WHERE realm=? AND item=? AND t>=? "
+            "ORDER BY t", (realm, item, since_t))]
+
     # --- maintenance ---
     def prune(self, retention: dict) -> dict:
         day = 86400 * 1000
         t = now_ms()
         out = {}
         for table, key, col in (("trails", "trails_days", "t"), ("events", "events_days", "t"),
-                                ("logs", "logs_days", "t"), ("audit", "audit_days", "t")):
+                                ("logs", "logs_days", "t"), ("audit", "audit_days", "t"),
+                                ("ah_stats", "ah_stats_days", "t")):
             cur = self.db.execute(f"DELETE FROM {table} WHERE {col} < ?", (t - int(retention[key]) * day,))
             out[table] = cur.rowcount
         cur = self.db.execute("DELETE FROM alerts WHERE resolved_t IS NOT NULL AND t < ?",
@@ -221,4 +240,4 @@ class Store:
 
     def counts(self) -> dict:
         return {t: self.db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                for t in ("events", "trails", "logs", "alerts", "audit")}
+                for t in ("events", "trails", "logs", "alerts", "audit", "ah_stats")}

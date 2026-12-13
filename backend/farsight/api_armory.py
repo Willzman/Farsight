@@ -1,0 +1,205 @@
+"""Armory, guild, Auction House, calendar, talents and realm status endpoints (Phase 4).
+
+Players (non-GM game accounts) may only ask for the STABLE realm: any other realm answers 404, the
+same as a realm that doesn't exist, so they can't even learn what's there. Admins see every realm.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from pathlib import Path
+
+from fastapi import Depends, HTTPException
+from fastapi.responses import FileResponse
+
+from .armory import NotFound
+from .auth import Who
+from .store import now_ms
+
+ICON_RE = re.compile(r"^[a-z0-9_\-]{1,80}$")
+
+
+def register(app, ctx, require_user, require_admin) -> None:
+    armory = ctx.armory
+    icons_dir = Path(ctx.cfg.tiles_dir).parent / "icons"
+
+    def realm_for(who: Who, realm: str) -> str:
+        if realm not in ctx.cfg.realms or realm not in who.realms(ctx.cfg.realms):
+            raise HTTPException(404, f"unknown realm {realm!r}")
+        return realm
+
+    async def run(fn, *a, **kw):
+        try:
+            return await asyncio.to_thread(fn, *a, **kw)
+        except NotFound as e:
+            raise HTTPException(404, str(e)) from e
+
+    def envelope(realm: str) -> dict:
+        return {"realm": realm, "source": "db", "t": now_ms()}
+
+    @app.get("/icons/{name}.webp")
+    async def icon(name: str, _=Depends(require_user)):
+        f = icons_dir / f"{name.lower()}.webp"
+        if not ICON_RE.match(name.lower()) or not f.is_file():
+            f = icons_dir / "inv_misc_questionmark.webp"
+            if not f.is_file():
+                raise HTTPException(404, "no icon")
+        return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=2592000"})
+
+    @app.get("/api/me")
+    async def me(who: Who = Depends(require_user)):
+        realms = who.realms(ctx.cfg.realms)
+        chars = {}
+        if who.account:
+            for r in realms:
+                chars[r] = await run(armory.own_characters, r, who.account)
+        return {"role": who.role, "account": who.account, "realms": realms,
+                "can_see_map": who.admin, "characters": chars,
+                "session_expires": who.expires or None}
+
+    @app.get("/api/realms")
+    async def realms(who: Who = Depends(require_user)):
+        out = []
+        for key in who.realms(ctx.cfg.realms):
+            r = ctx.cfg.realms[key]
+            f = ctx.feeds.get(key)
+            unit = ctx.watcher.units.get(r.unit, {})
+            counts = await run(armory.realm_counts, key)
+            item = {"key": key, "id": r.id, "name": r.name,
+                    "online": unit.get("ActiveState") == "active" if unit else None,
+                    "state": unit.get("ActiveState"), **counts}
+            if not who.admin:  # players: no bot numbers, no internals
+                item.pop("online_bots", None)
+            else:
+                item["feed"] = f.status if f else None
+            out.append(item)
+        return {"t": now_ms(), "realms": out}
+
+    # ---------------- characters ----------------
+    @app.get("/api/{realm}/characters")
+    async def characters(realm: str, q: str = "", limit: int = 50, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        if len(q.strip()) < 2:
+            raise HTTPException(400, "give at least 2 letters: q=<name>")
+        rows = await run(armory.search, realm, q.strip(), limit)
+        return {**envelope(realm), "count": len(rows), "characters": rows}
+
+    @app.get("/api/{realm}/character/{name}")
+    async def character(realm: str, name: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        c = await run(armory.character, realm, name, who.account, who.admin)
+        if who.admin and realm in ctx.feeds:
+            p = ctx.feeds[realm].players_by_name.get(name.lower())
+            if p:
+                c["live"] = {"hp_pct": p.get("hp_pct"), "map": p.get("map"), "zone": p.get("zone"),
+                             "level": p.get("level")}
+        c.pop("account", None) if not who.admin else None
+        return {**envelope(realm), "character": c}
+
+    @app.get("/api/{realm}/character/{name}/achievements")
+    async def achievements(realm: str, name: str, incomplete: int = 0, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        return {**envelope(realm), **await run(armory.achievements, realm, name, bool(incomplete))}
+
+    @app.get("/api/{realm}/character/{name}/collections")
+    async def collections(realm: str, name: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        return {**envelope(realm), **await run(armory.collections, realm, name)}
+
+    @app.get("/api/{realm}/character/{name}/progression")
+    async def progression(realm: str, name: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        return {**envelope(realm), **await run(armory.progression, realm, name)}
+
+    @app.get("/api/{realm}/character/{name}/activity")
+    async def activity(realm: str, name: str, limit: int = 50, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        evs = ctx.store.events(realm, name=name, types=["loot", "level", "levelup", "boss_kill"], limit=500) \
+            if who.admin else []
+        return {**envelope(realm), **await run(armory.activity, realm, name, evs, max(1, min(limit, 200)))}
+
+    # ---------------- guilds ----------------
+    @app.get("/api/{realm}/guilds")
+    async def guilds(realm: str, q: str = "", who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        rows = await run(armory.guild_search, realm, q.strip())
+        return {**envelope(realm), "count": len(rows), "guilds": rows}
+
+    @app.get("/api/{realm}/guild/{name}")
+    async def guild(realm: str, name: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        g = await run(armory.guild, realm, name)
+        if not who.admin:
+            for m in g["roster"]:
+                m.pop("account", None)
+        return {**envelope(realm), "guild": g}
+
+    # ---------------- items ----------------
+    @app.get("/api/{realm}/items")
+    async def items(realm: str, ids: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        try:
+            id_list = [int(x) for x in ids.split(",") if x.strip()][:200]
+        except ValueError as e:
+            raise HTTPException(400, "ids=<id>,<id>,...") from e
+        res = await run(armory.items, realm, id_list)
+        return {**envelope(realm), "items": {str(k): v for k, v in res.items()}}
+
+    # ---------------- Auction House ----------------
+    @app.get("/api/{realm}/ah")
+    async def ah(realm: str, q: str = "", house: str | None = None, quality: int | None = None,
+                 item_class: int | None = None, subclass: int | None = None, min_level: int | None = None,
+                 max_level: int | None = None, item: int | None = None, sort: str = "buyout", limit: int = 50,
+                 offset: int = 0, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        if house and house not in ("alliance", "horde", "neutral"):
+            raise HTTPException(400, "house is alliance, horde or neutral")
+        res = await run(armory.ah_search, realm, q, house, quality, item_class, subclass, min_level, max_level,
+                        item, sort, limit, max(0, offset))
+        return {**envelope(realm), "cache_s": 60, **res}
+
+    @app.get("/api/{realm}/ah/history/{item}")
+    async def ah_history(realm: str, item: int, days: float = 14, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        rows = ctx.store.ah_history(realm, item, now_ms() - int(max(0.1, min(days, 90)) * 86400000))
+        info = (await run(armory.items, realm, [item])).get(item)
+        return {**envelope(realm), "item": info, "fields": ["t", "house", "listed", "min_buyout", "median_buyout"],
+                "count": len(rows), "history": [[r["t"], r["house"], r["listed"], r["min_buyout"], r["median_buyout"]]
+                                                for r in rows]}
+
+    # ---------------- calendar ----------------
+    @app.get("/api/{realm}/calendar")
+    async def calendar(realm: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        return {**envelope(realm), **await run(armory.calendar, realm, who.account, who.admin)}
+
+    # ---------------- talent calculator data ----------------
+    @app.get("/api/talents")
+    async def talents(who: Who = Depends(require_user)):
+        lk = await asyncio.to_thread(ctx.lookups.ensure)
+        return {"classes": [{"id": cid, "name": name} for cid, name in sorted(lk.classes.items())]}
+
+    glyph_cache: dict = {}
+
+    @app.get("/api/talents/{class_id}")
+    async def class_talents(class_id: int, who: Who = Depends(require_user)):
+        lk = await asyncio.to_thread(ctx.lookups.ensure)
+        if class_id not in lk.classes:
+            raise HTTPException(404, "unknown class")
+        if "by_class" not in glyph_cache:
+            realm = who.realms(ctx.cfg.realms)[0]
+            rows = await asyncio.to_thread(armory.q, ctx.cfg.realms[realm].world_db,
+                                           "SELECT subclass, spellid_1 FROM item_template WHERE class = 16")
+            spell_to_glyph = {s: g for g, s in lk.glyph_spell.items()}
+            by_class: dict[int, set] = {}
+            for r in rows:
+                g = spell_to_glyph.get(r["spellid_1"])
+                if g:
+                    by_class.setdefault(r["subclass"], set()).add(g)
+            glyph_cache["by_class"] = by_class
+            glyph_cache["t"] = time.time()
+        glyphs = [lk.glyph(g) for g in sorted(glyph_cache["by_class"].get(class_id, ()))]
+        glyphs = sorted((g for g in glyphs if g and g["name"]), key=lambda g: (g["type"], g["name"]))
+        return {"class": {"id": class_id, "name": lk.classes[class_id]},
+                "specs": lk.class_specs(class_id), "talents": lk.class_talents(class_id), "glyphs": glyphs}

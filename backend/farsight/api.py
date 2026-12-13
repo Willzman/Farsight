@@ -1,4 +1,4 @@
-"""HTTP API (admin token only in Phase 2; logins and roles come in Phase 4)."""
+"""HTTP API. Roles (auth.py): admin sees everything; player sees the Armory pages for STABLE only."""
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from . import __version__
 from .names import QUEST_STATUS
 from .store import now_ms
-from .auth import COOKIE, SESSION_DAYS
+from .auth import COOKIE, SESSION_DAYS, Who, account_login
 from .waiter import MAX_TIMEOUT_S, STATE_KEYS, Waiter, event_matches, state_matches
 
 WAIT_RESERVED = {"timeout", "since"}
@@ -28,16 +28,39 @@ def create_app(ctx) -> FastAPI:
     web_dir = Path(ctx.cfg.web_dir)
     tiles_dir = Path(ctx.cfg.tiles_dir)
 
-    def role_of(headers, cookies) -> str | None:
+    def who_of(headers, cookies) -> Who | None:
         auth = headers.get("authorization", "")
         if auth.lower().startswith("bearer ") and ctx.sessions.check_token(auth[7:].strip()):
-            return "admin"
+            return Who("admin")
         return ctx.sessions.check(cookies.get(COOKIE))
 
+    def role_of(headers, cookies) -> str | None:
+        w = who_of(headers, cookies)
+        return w.role if w else None
+
     def require_admin(request: Request) -> str:
-        if role_of(request.headers, request.cookies) != "admin":
+        w = who_of(request.headers, request.cookies)
+        if not w:
             raise HTTPException(401, "sign-in required (session cookie or bearer token)")
-        return "admin"
+        if not w.admin:
+            raise HTTPException(403, "admins only")
+        return w.actor
+
+    def require_user(request: Request) -> Who:
+        w = who_of(request.headers, request.cookies)
+        if not w:
+            raise HTTPException(401, "sign-in required (session cookie or bearer token)")
+        return w
+
+    @app.middleware("http")
+    async def slide_session(request: Request, call_next):
+        resp = await call_next(request)
+        w = ctx.sessions.check(request.cookies.get(COOKIE))
+        if w:
+            new = ctx.sessions.refresh(w)
+            if new:
+                resp.set_cookie(COOKIE, new, max_age=SESSION_DAYS * 86400, httponly=True, samesite="strict", path="/")
+        return resp
 
     def feed_for(realm: str):
         f = ctx.feeds.get(realm)
@@ -55,34 +78,56 @@ def create_app(ctx) -> FastAPI:
         return role_of(request.headers, request.cookies) == "admin"
 
     def safe_next(nxt: str | None) -> str:
-        return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else "/map"
+        return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt else "/"
 
     @app.get("/")
     async def root(request: Request):
-        return RedirectResponse("/map" if signed_in(request) else "/login", 303)
+        r = role_of(request.headers, request.cookies)
+        return RedirectResponse({"admin": "/map", "player": "/armory"}.get(r, "/login"), 303)
 
     @app.get("/login", response_class=HTMLResponse)
     async def login_page(request: Request, next: str | None = None, error: int = 0):
         html = (web_dir / "login.html").read_text(encoding="utf-8")
         html = html.replace("{{next}}", urllib.parse.quote(safe_next(next), safe="/?=&"))
-        html = html.replace("{{error}}", "Wrong token, or too many tries." if error else "")
+        html = html.replace("{{error}}", "Wrong account name or password, or too many tries." if error else "")
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @app.post("/login")
     async def login(request: Request):
         form = urllib.parse.parse_qs((await request.body()).decode("utf-8", "replace")[:4096])
         token = (form.get("token") or [""])[0].strip()
+        user = (form.get("username") or [""])[0].strip()
+        password = (form.get("password") or [""])[0]
         nxt = safe_next((form.get("next") or [None])[0])
         ip = request.client.host if request.client else "?"
-        if ctx.sessions.too_many_failures(ip) or not ctx.sessions.check_token(token):
+        who, reason = None, "throttled"
+        if not ctx.sessions.too_many_failures(ip) and not (user and ctx.sessions.too_many_failures("u:" + user.upper())):
+            if token:
+                who, reason = (Who("admin"), "ok") if ctx.sessions.check_token(token) else (None, "bad_token")
+            elif user:
+                try:
+                    who, reason = await asyncio.to_thread(account_login, ctx.names, ctx.cfg.auth_db,
+                                                          ctx.cfg.bot_prefixes, user, password)
+                except Exception as e:  # noqa: BLE001  (MySQL down)
+                    who, reason = None, f"error: {e}"
+            else:
+                reason = "empty"
+        password = ""
+        if not who:
             ctx.sessions.failed(ip)
+            if user:
+                ctx.sessions.failed("u:" + user.upper())
             await asyncio.sleep(1.0)
-            ctx.store.audit(ip, "login_failed", {})
+            ctx.store.audit(ip, "login_failed", {"user": user[:32], "reason": reason})
             return RedirectResponse(f"/login?error=1&next={urllib.parse.quote(nxt)}", 303)
-        ctx.store.audit(ip, "login", {"role": "admin"})
+        ctx.store.audit(ip, "login", {"role": who.role, "account": who.account, "user": user[:32] or "token"})
+        if nxt == "/":
+            nxt = "/map" if who.admin else "/armory"
+        elif not who.admin and not nxt.startswith("/armory"):
+            nxt = "/armory"
         resp = RedirectResponse(nxt, 303)
-        resp.set_cookie(COOKIE, ctx.sessions.issue("admin"), max_age=SESSION_DAYS * 86400, httponly=True,
-                        samesite="strict", path="/")
+        resp.set_cookie(COOKIE, ctx.sessions.issue(who.role, who.account), max_age=SESSION_DAYS * 86400,
+                        httponly=True, samesite="strict", path="/")
         return resp
 
     @app.post("/logout")
@@ -91,15 +136,23 @@ def create_app(ctx) -> FastAPI:
         resp.delete_cookie(COOKIE, path="/")
         return resp
 
+    @app.get("/armory", response_class=HTMLResponse)
+    async def armory_page(request: Request):
+        if not role_of(request.headers, request.cookies):
+            return RedirectResponse("/login?next=/armory", 303)
+        return FileResponse(web_dir / "armory.html", headers={"Cache-Control": "no-cache"})
+
     @app.get("/map", response_class=HTMLResponse)
     async def map_page(request: Request):
+        if role_of(request.headers, request.cookies) == "player":
+            return RedirectResponse("/armory", 303)
         if not signed_in(request):
             return RedirectResponse("/login?next=" + urllib.parse.quote(str(request.url.path) + (
                 "?" + request.url.query if request.url.query else "")), 303)
         return FileResponse(web_dir / "map.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/static/{path:path}")
-    async def static(path: str, _=Depends(require_admin)):
+    async def static(path: str, _=Depends(require_user)):
         f = (web_dir / path).resolve()
         if web_dir.resolve() not in f.parents or not f.is_file():
             raise HTTPException(404, "not found")
@@ -407,4 +460,6 @@ def create_app(ctx) -> FastAPI:
         ctx.store.audit(actor, "alert_ack", {"id": alert_id, "changed": ok})
         return {"id": alert_id, "acked": ok}
 
+    from .api_armory import register
+    register(app, ctx, require_user, require_admin)
     return app
