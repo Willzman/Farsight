@@ -52,12 +52,17 @@ feature must be usable through the API/CLI, with the web UI as a view on top.
 - Work phase by phase (see `docs/PLAN.md`); each phase should be usable on its own.
 - Ask before big architecture changes; propose them with reasons.
 
-## Layout (planned; update as it becomes real)
+## Layout
+
+On the server: `~/farsight` is the clone (+ `venv/`, `var/farsight.db`, `config.toml`, all
+gitignored); secrets in `~/farsight-secrets/`. Deploy with `~/farsight/deploy/update.sh`.
+
 
 ```
 farsight/
-  backend/      FastAPI service: feed consumer, history, command layer
-  cli/          `farsight` command
+  backend/      Python package `farsight` (pyproject): FastAPI service (feed consumer, history, logs,
+                crash watcher, alerts, wait API) and the `farsight` CLI (farsight/cli.py, stdlib only)
+  deploy/       systemd unit, update.sh
   web/          viewer UI
   data/         client-data extraction + cross-check scripts (output gitignored)
   client/       headless 5.4.8 client

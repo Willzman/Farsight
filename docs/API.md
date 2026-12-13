@@ -39,4 +39,108 @@ Example event:
 
 ## Backend API and CLI (Phase 2)
 
-_Not implemented yet. See `docs/PHASE1-2.md`._
+Served by `farsight-backend` on port 80 of `127.0.0.1` and the ZeroTier IP only
+(`http://farsight.home.arpa`). Phase 2 has one role: **admin**, with the token in
+`~/farsight-secrets/admin.token` on the server (`Authorization: Bearer <token>`; wrong or missing →
+401). Logins and the player role come in Phase 4. Every realm-scoped response carries
+`realm`, `data_age_s` (seconds since the last snapshot) and `stale` (feed down or data older than 5 s).
+Realms: `dev`, `stable` (no feed until STABLE runs mod-farsight). Errors are `{"error": ..., "status": n}`.
+
+The CLI `farsight` (in the venv: `~/farsight/venv/bin/farsight`, or `python -m farsight.cli`, standard
+library only) prints compact JSON; `--pretty` indents. Settings: `FARSIGHT_URL` (default
+`http://127.0.0.1`), `FARSIGHT_TOKEN` or `FARSIGHT_TOKEN_FILE` (default `~/farsight-secrets/admin.token`).
+Exit codes: 0 ok, 1 wait timed out, 2 error. Durations: `30s`, `5m`, `2h`, `1d`.
+
+| CLI | API | What |
+|---|---|---|
+| `farsight status` | `GET /api/status` | realms (unit state, feed, module rev/cost, online counts), authserver, open alerts, MySQL, disk, row counts |
+| `farsight players <realm> [--bots\|--no-bots]` | `GET /api/{realm}/players?bots=0\|1` | who is online (summary) |
+| `farsight player <realm> <name> [--events N]` | `GET /api/{realm}/players/{name}` | live state with quest titles + recent events; offline: last saved state from the characters DB |
+| `farsight trail <realm> <name> [--since 1h]` | `GET /api/{realm}/trail/{name}?minutes=` | movement points (moved > 1 yd, or every 10 s) |
+| `farsight events <realm> [--type a,b] [--char X] [--since 10m] [--after ID] [--limit N]` | `GET /api/{realm}/events?type=&char=&minutes=&since=&limit=` | stored events (newest N, or all after id `since`) |
+| `farsight wait <realm> ...` | `GET /api/{realm}/wait?...&timeout=` | block until an event or a state condition (max 10 min) |
+| `farsight logs [--realm dev\|stable\|auth] [--since 10m] [--level error] [--source Server] [--grep txt]` | `GET /api/logs?realm=&minutes=&level=&source=&q=&since=&limit=` | server log lines |
+| `farsight alerts [--all] [--ack ID]` | `GET /api/alerts?all=1`, `POST /api/alerts/{id}/ack` | open alerts / history / acknowledge |
+| | `GET /api/{realm}/snapshot` | the raw latest module snapshot |
+| | `GET /api/health` | `{"ok":true,...}` (used by `deploy/update.sh`) |
+
+### Events
+
+Module events (see the feed section above), enriched with names from the world DB:
+`creature_name` (kill, killed_by_creature), `quest_title` (quest_*), `item_name` (loot,
+quest_reward_item), `status_name` (quest_status: complete, incomplete, failed, ...), `state_name`
+(encounter: in_progress, done, fail, ...). Each stored event gets an `id` (Farsight's own, stable
+across worldserver restarts; use it as `--after`). Events the backend adds (`"source":"backend"`):
+
+| Type | When |
+|---|---|
+| `realm_up` | the feed sees a new worldserver start (`rev`, `branch`) |
+| `server_exit` | the worldserver unit's main process exited (`code`, `status`, `signal`, `exit`: shutdown, restart, crash, error_exit, killed) |
+| `crash` | an exit that was a crash or an error exit (also raises a `crash` alert) |
+| `feed_gap` | events were lost while the backend was disconnected longer than the module's buffer |
+
+### Wait
+
+Event mode: `type` (one or more, comma-separated) plus any field filters (`char`, `quest`, `entry`,
+`map`, `status`, ...; CLI `--where field=value`). With `since=<id>` (`--after`) events already stored
+after that id count too, so nothing is missed between two calls. State mode: `char` plus conditions
+checked on every snapshot: `hp_below`, `hp_above` (percent), `dead`, `alive`, `map` (`--on-map`), `zone`,
+`area`, `level_at_least`, `in_combat`, `near=x,y,r` or `x,y,z,r`, `online`, `offline`.
+
+```
+$ farsight wait dev --event quest_status --char Keluri --where quest=30274 --where status=1 --timeout 5m
+$ farsight wait dev --event kill --timeout 60
+{"realm":"dev","data_age_s":1.0,"stale":false,"matched":true,"event":{"seq":1105,"t":1797145741981,"realm":2,
+ "type":"kill","guid":44,"name":"Womijemo","creature":8169647,"spawn":8169647,"entry":58415,"map":870,
+ "instance":0,"creature_name":"Mountain Yak","id":1106},"waited_s":5.2}
+$ farsight wait dev --char Keluri --hp-below 1 --timeout 3          # exit code 1
+{"realm":"dev","data_age_s":1.1,"stale":false,"matched":false,"timeout":true,"last_state":{...},"last_event_id":1190,"waited_s":3.0}
+$ farsight wait dev --event realm_up --after 1203 --timeout 8m       # after a restart
+```
+
+### Examples
+
+`farsight players dev` (shortened):
+
+```json
+{"realm":"dev","data_age_s":0.7,"stale":false,"count":10,"players":[{"name":"Womijemo","guid":44,"level":90,
+ "race":"Tauren","class":"Druid","bot":true,"tester_bot":false,"gm":false,"map":870,"zone":5841,"area":6087,
+ "pos":[2899.3,1985.3,640.1],"hp_pct":93.1,"life":"alive","combat":false}]}
+```
+
+`farsight player dev Keluri` → `player` has every snapshot field plus `race`/`class` names, `hp_pct`,
+`online` and `quests: [{"id":30274,"status":"incomplete","title":"The Arcanic Oubliette"}, ...]`, and
+`recent_events`. Offline: `{"guid","account","name","race","class","gender","level","map","zone","x","y","z","online":false,"logout_time"}`.
+
+`farsight trail dev Keluri --since 5m`:
+
+```json
+{"realm":"dev","data_age_s":0.8,"stale":false,"name":"Keluri","minutes":5.0,"count":7,
+ "fields":["t","map","zone","x","y","z","hp_pct","life"],
+ "points":[[1797145698933,870,6134,-1828.0,927.0,40.0,83.8,"alive"]]}
+```
+
+`farsight logs --realm dev --since 30m --limit 1`:
+
+```json
+{"count":1,"last_id":61,"logs":[{"id":61,"realm":"dev","source":"Server","t":1797145741453,"level":"info",
+ "line":"MMAP loaded name:Pandaria, id:870, x:35, y:31 (mmap rep.: x:35, y:31)"}]}
+```
+
+Log lines have no timestamps in the files, so `t` is when Farsight read them. Levels: `db_error`
+(everything in DBErrors.log), `error`, `warning`, `info` (keyword heuristic).
+
+`farsight alerts` (a crash; `--ack 1` acknowledges it):
+
+```json
+{"count":1,"alerts":[{"id":1,"t":1797146196785,"realm":"dev","kind":"crash","severity":"critical",
+ "message":"dev worldserver crash (dumped SEGV)","details":{"unit":"skyfire-world-dev","code":"dumped",
+ "status":11,"signal":"SEGV","exit":"crash","exit_t":1797146190240,"last_log_lines":["..."],
+ "backtrace":"Program terminated with signal SIGSEGV, Segmentation fault.\n#0 ..."},
+ "last_t":1797146196785,"count":1,"resolved_t":null,"acked_t":null}]}
+```
+
+Alert kinds: `realm_down` (a worldserver or the authserver not active for 60 s; resolves itself),
+`crash` (with the last 40 log lines and a gdb backtrace from the core dump), `module_disabled`,
+`module_throttled`, `module_unreachable` (worldserver up 4 min but no feed), `feed_gap`, `disk_low`
+(above 85 %). A repeat of an open alert only bumps its `count`/`last_t`.

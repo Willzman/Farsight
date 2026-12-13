@@ -46,18 +46,23 @@ It's designed **JSON-first**: everything visible in the web UI is also available
 - **`mod-farsight-remote`** (later) is a separate small module that lets the remote Auction House work from wherever a character is, so characters are **never teleported**.
 - **Everything else** lives in this repo.
 
-## Planned CLI
+## CLI
+
+Available now (Phase 2; full reference with example output in [`docs/API.md`](docs/API.md)):
 
 ```bash
-farsight status                          # server + realm health, players online
-farsight players                         # everyone online with position, level, state
-farsight trail <name> --minutes 30       # where a character has been
-farsight events --since 5m               # deaths, kills, quests, dungeons, errors
-farsight density "Valley of the Four Winds"   # spawn density + stacked spawns
-farsight char Thrall                     # armory profile: gear, talents, achievements
-farsight ah search "Ghost Iron Ore"      # current auctions
-farsight cmd --realm dev ".tele Halfhill"   # GM command (stable: safe allowlist only)
+farsight status                                   # realms, feeds, module cost, alerts, disk
+farsight players dev [--bots|--no-bots]           # everyone online with position, level, state
+farsight player dev Keluri                        # one character: state, quests, recent events
+farsight trail dev Keluri --since 30m             # where a character has been
+farsight events dev --type kill,quest_status --since 5m
+farsight wait dev --event quest_status --char Keluri --where quest=30274 --timeout 5m
+farsight wait dev --char Keluri --hp-below 30 --timeout 2m
+farsight logs --realm dev --level error --since 10m
+farsight alerts [--all] [--ack ID]
 ```
+
+Planned: `density`, `char` (Armory), `ah search`, `cmd` (GM commands; stable: safe allowlist only).
 
 ## Safety rules
 
@@ -67,10 +72,10 @@ farsight cmd --realm dev ".tele Halfhill"   # GM command (stable: safe allowlist
 - `mod-farsight` binds to **localhost only**. The Farsight web UI/API is reachable only over a **private ZeroTier network**, at `http://farsight.home.arpa`, and requires a **token**. Nothing is exposed to the public internet.
 - **No client game files or extracted data are committed** to this repo. You extract them yourself from your own client.
 
-## Requirements (planned)
+## Requirements
 
 - A SkyFire_548-based server (5.4.8) with `mod-farsight` built in
-- Python 3.11+ for the backend and CLI
+- Python 3.11+ for the backend and CLI; `python3-venv`; `gdb` + `systemd-coredump` for crash backtraces (optional)
 - A 5.4.8 client (build 18414) to extract map tiles and DBC/DB2 data from
 
 ## Access
@@ -110,7 +115,33 @@ Every page needs a login with your game account.
 
 ## Setup
 
-_Coming once Phase 1 and 2 are in._
+On the server (our layout: everything under `~/farsight`, secrets in `~/farsight-secrets`):
+
+1. **Module**: build the server with `modules/mod-farsight` (SkyFire fork), copy
+   `etc/farsight.conf.dist` to `etc/farsight.conf`, set `Farsight.Enable = 1` and a token
+   (`openssl rand -hex 32 > ~/farsight-secrets/dev.token`, mode 600), restart the worldserver.
+2. **Backend**:
+   ```bash
+   git clone https://github.com/Willzman/Farsight.git ~/farsight && cd ~/farsight
+   python3 -m venv venv && venv/bin/pip install ./backend
+   mkdir -p var && cp config.example.toml config.toml && chmod 600 config.toml   # then edit
+   (umask 077; openssl rand -hex 32 > ~/farsight-secrets/admin.token)
+   ```
+3. **Read-only MySQL user** (password in `~/farsight-secrets/mysql_ro.password`, mode 600):
+   `CREATE USER 'farsight_ro'@'localhost' IDENTIFIED BY '...'` and
+   `GRANT SELECT ON <db>.*` for `auth`, `characters_*` and `world_*`. Nothing else.
+4. **Service**: `sudo cp deploy/farsight-backend.service /etc/systemd/system/ && sudo systemctl
+   daemon-reload && sudo systemctl enable --now farsight-backend` (binds :80 with
+   `CAP_NET_BIND_SERVICE`, on the addresses in `config.toml` only).
+5. **Firewall**: `sudo ufw allow in on <zt interface> from <zt subnet> to any port 80 proto tcp`.
+6. **Crash backtraces** (optional): `sudo apt install gdb systemd-coredump`, and cap core storage in
+   `/etc/systemd/coredump.conf.d/` (`MaxUse=`, `ExternalSizeMax=`). Worldserver units need `LimitCORE=infinity`.
+7. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
+   nightly backup script (restore: `zcat FILE | sqlite3 farsight.db`).
+
+Updating: `~/farsight/deploy/update.sh` (pull, install, restart, health check, rolls back to the
+previous commit if the check fails).
+
 
 ## Roadmap
 

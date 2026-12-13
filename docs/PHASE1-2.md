@@ -4,7 +4,9 @@ Status: **draft** (2026-12-12). Decided by the owner on 2026-12-12: Q1 (base `De
 (STABLE restarted, cause fixed), Q3 (boss hook: yes), Q4 (bot AI state: later), Q5 (defaults kept).
 **Phase 1 implemented** (2026-12-12): fork PR [#623](https://github.com/Willzman/SkyFire_548/pull/623),
 branch `feature/world-viewer`, running on the DEV realm. Measured cost about 0.01 ms per world tick
-with 10 bots. Phase 2: all open questions answered (2026-12-13), not started.
+with 10 bots. **Phase 2 implemented** (2026-12-13): `backend/` (FastAPI + SQLite + CLI) runs on the host as
+`farsight-backend` on :80 (127.0.0.1 + ZeroTier only); API and CLI in `docs/API.md`. Crash test on DEV:
+alert with log lines and gdb backtrace about 20 s after the crash.
 
 Source checked: the fork `Willzman/SkyFire_548`, `Development` at `ff3b5d8491` (`Stable` is at
 `039071dc50`, 981 commits behind `Development`). Host facts are in `docs/PLAN.md` → Context.
