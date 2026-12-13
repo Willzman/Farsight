@@ -19,6 +19,9 @@ from .clientdata import ClientData, DataChecks
 from .headless import HeadlessClients
 from .devtools import DevTools
 from .why import Why
+from .runner import Runner
+from .issues import Issues
+from .combat import Combat
 from .armory import Armory
 from .lookups import Lookups
 from .feed import RealmFeed
@@ -54,6 +57,10 @@ class Farsight:
         self.datachecks = DataChecks(cfg, self.names, self.store, self.game, self.clientdata)
         self.headless = HeadlessClients(cfg, self.store, self.names)
         self.headless.clientdata = self.clientdata
+        self.runner = Runner(self)
+        self.issues = Issues(cfg, self.store, self.names)
+        self.combat = Combat(cfg, self.store, self.names, self.lookups, self.feeds)
+        self.runner.issues, self.runner.combat = self.issues, self.combat
         files = []
         for k, r in cfg.realms.items():
             if r.log_dir:
@@ -111,6 +118,7 @@ async def amain(cfg: config_mod.Config) -> None:
     tasks += [asyncio.create_task(c) for c in fs.watcher.tasks()]
     tasks.append(asyncio.create_task(fs.tailer.run(), name="logs"))
     tasks.append(asyncio.create_task(ah_sampler(fs), name="ah-stats"))
+    tasks.append(asyncio.create_task(fs.runner.scheduler(), name="sweeps"))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="off",
                                            proxy_headers=False, server_header=False, timeout_keep_alive=30))
     log.info("listening on %s port %d", ", ".join(cfg.bind), cfg.port)

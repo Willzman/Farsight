@@ -103,3 +103,30 @@ credentials_dir = "/home/william/farsight-secrets"
 # The mod-farsight-remote secret of each realm (the same value as FarsightRemote.Secret in that
 # realm's farsight_remote.conf).
 secret_files = { dev = "/home/william/farsight-secrets/remote-dev.secret" }
+
+[runner]
+# Phase 8 test runner (DEV realm only, the [devtools] realm). Scenarios: JSON files (default: runner/scenarios).
+# scenarios_dir = "/home/william/farsight/runner/scenarios"
+# git clone of the DEV realm's source, used by `farsight test compare` to list the commits between builds
+src_dir = "/home/william/skyfire/src-dev"
+# Nightly sweep, local time; leave empty for no schedule. The baseline DEV snapshot is restored first
+# (`farsight dev snapshot save <name>` makes it); leave empty to run on the characters as they are.
+sweep_time = "02:40"
+sweep_baseline = "sweep-baseline"
+# sweep_tags = ["quest", "class"]
+combat_max_seconds = 900
+
+[issues]
+# Known issues (failures grouped by signature) are opened and updated on GitHub by the backend.
+# Token: the feedback worker's issues_token ([github] in the [feedback] conf below: a fine-grained token,
+# this repository only, "Issues: Read and write"), unless token_file names a file of its own.
+# Leave repo empty to keep known issues in Farsight only.
+repo = "Willzman/SkyFire_548"
+# token_file = "/home/william/farsight-secrets/github-issues.token"
+label = "farsight-test"
+min_failures = 2
+
+[feedback]
+# The player feedback API's config file (tools/feedback in the fork). Farsight reads its [mysql] and
+# [realms] sections only, to show player reports, crashes and Lua errors next to known issues.
+conf = "/home/william/skyfire/feedback/feedback.conf"

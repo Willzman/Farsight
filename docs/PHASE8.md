@@ -1,0 +1,130 @@
+# Phase 8: test runner, sweeps, build compare, coverage, known issues, combat log
+
+Admin only, **DEV realm only** (the `[devtools]` realm): `runner.py` and `combat.py` refuse any other
+realm themselves, so every caller (CLI, API, web page, the nightly scheduler) gets the same answer.
+
+## Owner decisions (2026-12-13)
+
+| Question | Decision |
+|---|---|
+| Combat log: per-spell data needs the spell, which `OnDamage`/`OnHeal` don't have | Add one core hook, `UnitScript::OnCombatLog`, called by the combat log senders (fork PR) |
+| Known issues on GitHub | The backend opens and updates them itself, with the feedback worker's issues token |
+| Feedback upload API fold-in | Farsight reads its tables (read-only) and shows them beside known issues; the API and the launcher stay as they are |
+| Overnight sweeps | Nightly, restoring a baseline DEV characters snapshot first |
+
+## Scenarios
+
+JSON files in `runner/scenarios/` (or `[runner] scenarios_dir`), or posted whole to the API.
+
+```json
+{"name": "quest-northshire-warrior",
+ "description": "what it checks, one line",
+ "tags": ["quest", "northshire", "smoke"],
+ "covers": [{"kind": "quest", "id": 28766}, {"kind": "npc", "id": 197}],
+ "nightly": true,
+ "character": {"name": "Fsquest", "race": 1, "class": 1},
+ "steps": [{"do": "gm", "command": "quest remove 28766"},
+           {"do": "interact", "entry": 197, "approach": true},
+           {"do": "quest", "action": "accept", "quest": 28766},
+           {"do": "wait", "event": {"type": "quest_accept", "quest": 28766}, "timeout": 10}]}
+```
+
+- `character`: a name (an existing character of Farsight's own account, logged in), or an object
+  for `testchar` (created through the game protocol on Farsight's account when it doesn't exist:
+  `name`, `race`, `class`, `gender`, `level`, `gear` (item level), `spec`, `gold`). Leave it out for
+  Farsight's GM character.
+- `covers`: what a pass or fail says something about (`quest`, `spell`, `boss`, `dungeon`, `npc`,
+  `item`, `zone`, `feature`), for the coverage map.
+- `nightly: false` keeps a scenario out of sweeps.
+
+Steps (every step may have `expect` (`{key: value}` the step's result must have; a list means "one
+of"), `continue: true` (go on after a failure) and `must_work: true` (a step that can't run is a fail,
+not an error)):
+
+| `do` | Fields | What |
+|---|---|---|
+| `enter` | `character` | log in as another character of Farsight's account |
+| `testchar` | as `character` above | create/prepare a test character and switch to it |
+| `gm` | `command`, `target` (character), `wait`, `expect_output` | a GM command typed in game by the test character (`.` added) |
+| `cmd` | `command`, `expect_output` | a console command over RA (DEV) |
+| `move` | `x`, `y`, `z`, `straight` | run there along the navmesh |
+| `interact` | `spawn` or `entry`, `approach` | talk to an NPC |
+| `gossip` | `index`, `menu`, `code` | pick a gossip option |
+| `quest` | `action` (`accept`/`complete`), `quest`, `reward` (item id) | accept or hand in at the NPC talked to last; fails unless `ok` (or give `expect`) |
+| `cast` | `spell`, `target_spawn`, `self` | cast; fails on a cast error unless `expect` is given |
+| `equip` | `slot`, `bag`, `to` | equip an item |
+| `wait` | `event: {type, ...filters}` or `state: {...}`, `char`, `mine`, `timeout` | the wait API (Phase 2) inside a test; fails on timeout |
+| `check` | `player: {state conditions}`, `quest: {id, status}`, `item: {id, at_least}`, `event: {type, ...}` | assert on the live feed (quests in the log), the characters DB (rewarded quests, items: as last saved) or the run's events |
+| `sleep` | `seconds` | wait (at most 300) |
+| `combatlog` | `on` (default true), `characters` | start/stop the combat log capture for the test character (+ others) |
+
+A run is `pass`, `fail` (an expectation was not met) or `error` (a step couldn't run, the realm went
+down, or its build changed during the run). One run at a time (they share Farsight's GM session).
+
+## What a run records
+
+`test_runs` in Farsight's SQLite: scenario, sweep, actor, start/end, status, **build** (`rev` and
+`branch` from mod-farsight's `/v1/health`), failing step, error, signature, every step's result and
+time, the realm's error log lines during the run (Phase 2 log tailer: "attached to the active test
+run"), the combat summary and what it covers. `test_coverage` has one row per covered item per run.
+
+## Build compare
+
+`farsight test compare A B` takes the latest result of every scenario on each build (revision
+prefixes), lists the ones whose result changed (`fixed`, `regressed`, `changed`) and the commits
+between the builds (`git log A..B` in `[runner] src_dir`, fetched once if a revision is missing).
+
+## Known issues
+
+A failing run's signature is `scenario|step|do|error` with numbers replaced by `#`, so the same bug
+on another day or build lands in the same known issue. A pass resolves the scenario's open known
+issues. `ignored` hides one.
+
+GitHub (`[issues] repo`, on: `Willzman/SkyFire_548`, label `farsight-test`): an issue is opened once a
+signature has failed `min_failures` times (2), commented on when it fails on a new build, closed
+when the scenario passes and reopened if it fails again. The repository is public, so the issue has
+only the scenario, its description, the step, the error, builds and counts: never log lines,
+accounts or anything else from the run. The token is the feedback worker's `issues_token` (read from
+its config when needed, never logged or returned), or `[issues] token_file`.
+
+## Sweeps
+
+`farsight test sweep --confirm` (or the nightly scheduler at `[runner] sweep_time`, server local time,
+02:40 by default so it is done before the 04:30 backup): closes Farsight's client sessions on DEV,
+restores the `[runner] sweep_baseline` DEV snapshot (the restore saves the current state first and
+restarts the DEV worldserver), waits for the realm, then runs every nightly scenario (or those with
+`[runner] sweep_tags`). A sweep with failures raises a `test_sweep` alert. `farsight test sweep-show
+ID` lists its runs and compares it with the previous sweep on another build. With no baseline
+snapshot the nightly sweep runs without a restore and raises an alert saying so.
+
+Make the baseline once, with the test characters as they should start:
+`farsight dev snapshot save sweep-baseline --note "nightly sweep baseline"`.
+
+## Combat log capture
+
+Core: `UnitScript::OnCombatLog(source, target, CombatLogEntry)` (`ScriptMgr.h`), called once per
+combat log line clients see: `SendSpellNonMeleeDamageLog`, `SendPeriodicAuraLog` (periodic damage and
+heals), `SendAttackStateUpdate` (melee/ranged auto attacks, with misses, dodges, parries),
+`SendSpellMiss`, and `HealBySpell` after `SendHealSpellLog`.
+
+mod-farsight: `Farsight.CombatLog.Enable = 1` (DEV only; off by default) enables
+`GET /v1/combat/start?guids=...&max_seconds=`, `/v1/combat`, `/v1/combat/stop`. While a capture runs
+it aggregates, for up to 20 characters and their pets/totems/guardians, per direction (done/taken),
+kind (damage/heal/miss), spell and miss type: count, hits, crits, periodic ticks, amount, overkill or
+overheal, absorb, resist, block, biggest hit; plus each character's first/last line and every target
+it damaged (first/last hit, damage). It stops itself after `max_seconds`. No game state changes.
+
+Backend (`combat.py`): DPS/HPS over each character's active time, damage taken per second, crit %,
+spells sorted by amount with their share, misses by type, deaths and kills from the feed, and time
+to kill per creature (first hit by a tracked character to its `kill` event).
+
+## Player feedback (read-only)
+
+`farsight feedback` / `GET /api/feedback`: the launcher's bug reports, crash groups and Lua error
+groups (auth DB tables of the fork's `tools/feedback`), read with Farsight's SELECT-only user, with
+their GitHub issue numbers. The upload API and its GitHub worker stay as they are.
+
+## Later
+
+An in-game add-on and the launcher sending Lua errors, screenshots and crash logs into Farsight
+(the feedback system already collects them; Farsight shows them).

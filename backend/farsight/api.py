@@ -478,6 +478,8 @@ def create_app(ctx) -> FastAPI:
     register_data(app, ctx, require_admin)
     from .api_client import register as register_client
     register_client(app, ctx, require_admin)
+    from .api_tests import register as register_tests
+    register_tests(app, ctx, require_admin)
     from .api_remote import register as register_remote
     register_remote(app, ctx, require_user)
     return app

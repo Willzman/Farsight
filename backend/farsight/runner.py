@@ -1,0 +1,616 @@
+"""Phase 8: test runner, results, build compare, coverage and known issues.
+
+A scenario is a JSON file in the scenarios folder (`runner/scenarios/*.json` in this repo) or a body
+posted to the API:
+
+    {"name": "northshire-mcbride", "description": "...", "tags": ["quest", "northshire"],
+     "covers": [{"kind": "quest", "id": 783}],
+     "character": "Farsighteye",                    # or {"name", "race", "class", "level", "gear", "gold"}
+     "steps": [{"do": "gm", "command": "go xyz -8914 -133 80.5 0"},
+               {"do": "interact", "entry": 197, "approach": true, "expect": {"opened": "questgiver_quest_details"}},
+               {"do": "quest", "action": "accept", "quest": 783},
+               {"do": "check", "quest": {"id": 783, "status": "incomplete"}}]}
+
+Runs are DEV only (enforced here) and one at a time: they share Farsight's own GM character session.
+Every run records the realm's build (revision and branch from mod-farsight), each step's result, the
+realm's error/fatal log lines during the run and whether the realm went down. Failures are grouped by
+signature into known issues (see issues.py for GitHub).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from pathlib import Path
+
+from .headless import ClientError
+from .names import QUEST_STATUS
+from .store import now_ms
+from .waiter import STATE_KEYS, Waiter, event_matches, state_matches
+
+log = logging.getLogger("farsight.runner")
+
+NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "interact", "gossip", "quest", "cast", "equip",
+              "wait", "check", "sleep", "combatlog")
+MAX_STEPS = 200
+COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
+
+
+class StepFail(Exception):
+    """An expectation was not met: the test failed."""
+
+
+class StepError(Exception):
+    """The step could not run (setup, connection, bad scenario): the test errored."""
+
+
+def validate(sc: dict) -> dict:
+    if not isinstance(sc, dict):
+        raise ValueError("scenario must be an object")
+    name = str(sc.get("name", "")).strip().lower()
+    if not NAME_RX.match(name):
+        raise ValueError("name: lowercase letters, digits, - and _ (up to 64)")
+    steps = sc.get("steps")
+    if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS:
+        raise ValueError(f"steps: a list of 1-{MAX_STEPS} steps")
+    for i, st in enumerate(steps):
+        if not isinstance(st, dict) or st.get("do") not in STEP_TYPES:
+            raise ValueError(f"step {i}: 'do' must be one of {', '.join(STEP_TYPES)}")
+    covers = []
+    for c in sc.get("covers", []) or []:
+        if not isinstance(c, dict) or c.get("kind") not in COVER_KINDS or not str(c.get("id", "")).isdigit():
+            raise ValueError(f"covers: objects {{kind: {'|'.join(COVER_KINDS)}, id: number}}")
+        covers.append({"kind": c["kind"], "id": int(c["id"])})
+    return {**sc, "name": name, "covers": covers, "tags": [str(t) for t in sc.get("tags", []) or []]}
+
+
+def _expect(result: dict, expect: dict | None) -> None:
+    if not expect:
+        return
+    for k, want in expect.items():
+        got = result.get(k)
+        if isinstance(want, list) and not isinstance(got, list):
+            ok = got in want
+        else:
+            ok = got == want
+        if not ok:
+            raise StepFail(f"expected {k}={json.dumps(want)}, got {json.dumps(got)}")
+
+
+def signature(scenario: str, step: int | None, do: str | None, error: str) -> str:
+    norm = re.sub(r"\d+(\.\d+)?", "#", error or "")[:160]
+    return f"{scenario}|{step}|{do}|{norm}"
+
+
+class Runner:
+    def __init__(self, fs):
+        self.fs = fs
+        self.cfg = fs.cfg
+        self.store = fs.store
+        self.lock = asyncio.Lock()
+        self.current: dict | None = None
+        self.issues = None  # set by main: issues.Issues
+        self.combat = None  # set by main: combat log collector
+
+    # ------------------------------------------------------------------ scenarios
+    @property
+    def folder(self) -> Path:
+        return Path(self.cfg.runner_scenarios_dir)
+
+    def scenarios(self) -> list[dict]:
+        out = []
+        for p in sorted(self.folder.glob("*.json")):
+            try:
+                sc = validate(json.loads(p.read_text(encoding="utf-8")))
+                out.append({"name": sc["name"], "file": p.name, "description": sc.get("description", ""),
+                            "tags": sc["tags"], "covers": sc["covers"], "steps": len(sc["steps"]),
+                            "nightly": sc.get("nightly", True)})
+            except (ValueError, OSError) as e:
+                out.append({"file": p.name, "error": str(e)})
+        return out
+
+    def scenario(self, name: str) -> dict:
+        for p in self.folder.glob("*.json"):
+            try:
+                sc = json.loads(p.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            if str(sc.get("name", "")).lower() == name.lower():
+                return validate(sc)
+        raise LookupError(f"no scenario {name!r} in {self.folder}")
+
+    # ------------------------------------------------------------------ runs
+    def _build(self, realm: str) -> tuple[str | None, str | None]:
+        f = self.fs.feeds.get(realm)
+        h = (f.health or {}) if f else {}
+        return h.get("rev"), h.get("branch")
+
+    def _dev(self, realm: str) -> None:
+        if realm != self.cfg.devtools_realm:
+            raise PermissionError(f"tests run on the DEV realm only ({self.cfg.devtools_realm})")
+
+    async def start(self, actor: str, realm: str, sc: dict, sweep: int | None = None, wait: bool = False) -> dict:
+        self._dev(realm)
+        sc = validate(sc)
+        rev, branch = self._build(realm)
+        rid = self.store.exec("INSERT INTO test_runs(realm,scenario,sweep,actor,t_start,status,rev,branch,covers) "
+                              "VALUES(?,?,?,?,?,?,?,?,?)",
+                              (realm, sc["name"], sweep, actor, now_ms(), "queued", rev, branch, json.dumps(sc["covers"])))
+        task = asyncio.create_task(self._run(rid, actor, realm, sc), name=f"test-{rid}")
+        if wait:
+            await task
+            return self.run(rid)
+        return {"run": rid, "status": "queued", "scenario": sc["name"]}
+
+    async def _run(self, rid: int, actor: str, realm: str, sc: dict) -> None:
+        async with self.lock:
+            t0 = now_ms()
+            self.store.exec("UPDATE test_runs SET status='running', t_start=? WHERE id=?", (t0, rid))
+            ev0 = self.store.last_event_id()
+            ctx = {"realm": realm, "actor": f"test:{actor}", "rid": rid, "sid": None, "char": None, "ev0": ev0}
+            self.current = {"run": rid, "scenario": sc["name"], "step": None, "t_start": t0}
+            steps, status, failed, error = [], "pass", None, None
+            try:
+                await self._setup(ctx, sc)
+                for i, st in enumerate(sc["steps"]):
+                    self.current["step"] = i
+                    s0 = time.monotonic()
+                    rec = {"i": i, "do": st["do"]}
+                    try:
+                        res = await self._step(ctx, st)
+                        _expect(res, st.get("expect"))
+                        rec.update(ok=True, result=res)
+                    except StepFail as e:
+                        rec.update(ok=False, error=str(e), result=locals().get("res"))
+                        status, failed, error = "fail", i, str(e)
+                    except (StepError, ClientError, LookupError, PermissionError, ValueError) as e:
+                        rec.update(ok=False, error=str(e))
+                        status, failed, error = ("fail" if st.get("must_work") else "error"), i, str(e)
+                    except Exception as e:  # noqa: BLE001
+                        log.exception("test %s step %s", rid, i)
+                        rec.update(ok=False, error=f"{type(e).__name__}: {e}")
+                        status, failed, error = "error", i, rec["error"]
+                    rec["ms"] = int((time.monotonic() - s0) * 1000)
+                    steps.append(rec)
+                    if failed is not None and not st.get("continue"):
+                        break
+            except (StepError, ClientError, LookupError, PermissionError, ValueError) as e:
+                status, error = "error", f"setup: {e}"
+            except Exception as e:  # noqa: BLE001
+                log.exception("test %s setup", rid)
+                status, error = "error", f"setup: {type(e).__name__}: {e}"
+            finally:
+                if self.combat and ctx.get("combat"):
+                    try:
+                        ctx["combat_summary"] = await self.combat.stop(realm)
+                    except Exception as e:  # noqa: BLE001
+                        ctx["combat_summary"] = {"error": str(e)}
+            t1 = now_ms()
+            # what the realm said meanwhile: error/fatal log lines, and whether it went down
+            logs = [f"{r['source']}: {r['line']}"[:400] for r in
+                    self.store.logs(realm, t0, 0, ["error"], None, None, 50)]
+            downs = self.store.events(realm, since=ev0, types=["crash", "server_exit"], limit=10)
+            if downs and status == "pass":
+                status, error = "error", "the realm went down during the run"
+            rev2, _ = self._build(realm)
+            rev = self.store.q("SELECT rev FROM test_runs WHERE id=?", (rid,))[0]["rev"]
+            if rev2 and rev and rev2 != rev:
+                status, error = "error", f"the realm's build changed during the run ({rev} -> {rev2})"
+            combat = ctx.get("combat_summary")
+            sig = signature(sc["name"], failed, steps[failed]["do"] if failed is not None and failed < len(steps) else None,
+                            error or "") if status != "pass" else None
+            self.store.exec("UPDATE test_runs SET t_end=?, status=?, failed_step=?, error=?, signature=?, steps=?, "
+                            "logs=?, combat=? WHERE id=?",
+                            (t1, status, failed, error, sig, json.dumps(steps), json.dumps(logs),
+                             json.dumps(combat) if combat else None, rid))
+            for c in sc["covers"]:
+                self.store.exec("INSERT INTO test_coverage(run,kind,ref,t,rev,status) VALUES(?,?,?,?,?,?)",
+                                (rid, c["kind"], c["id"], t1, rev, status))
+            self.current = None
+            if self.issues:
+                try:
+                    await self.issues.after_run(self.run(rid), sc)
+                except Exception:  # noqa: BLE001
+                    log.exception("known issues after run %s", rid)
+
+    def run(self, rid: int) -> dict:
+        rows = self.store.q("SELECT * FROM test_runs WHERE id=?", (rid,))
+        if not rows:
+            raise LookupError(f"no run {rid}")
+        r = rows[0]
+        for k in ("steps", "logs", "combat", "covers"):
+            r[k] = json.loads(r[k]) if r.get(k) else ([] if k != "combat" else None)
+        r["seconds"] = round((r["t_end"] - r["t_start"]) / 1000, 1) if r.get("t_end") else None
+        return r
+
+    def runs(self, scenario: str | None = None, status: str | None = None, sweep: int | None = None,
+             rev: str | None = None, limit: int = 50) -> list[dict]:
+        sql, args = ("SELECT id,realm,scenario,sweep,actor,t_start,t_end,status,rev,branch,failed_step,error,issue "
+                     "FROM test_runs WHERE 1=1"), []
+        for col, v in (("scenario", scenario), ("status", status), ("sweep", sweep)):
+            if v is not None:
+                sql += f" AND {col}=?"
+                args.append(v)
+        if rev:
+            sql += " AND rev LIKE ?"
+            args.append(rev + "%")
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(max(1, min(limit, 500)))
+        return self.store.q(sql, args)
+
+    # ------------------------------------------------------------------ steps
+    async def _setup(self, ctx: dict, sc: dict) -> None:
+        ch = sc.get("character")
+        hc = self.fs.headless
+        if isinstance(ch, dict):
+            await self._step(ctx, {"do": "testchar", **ch})
+        elif ch:
+            sid, s = await hc._gm_session(ctx["realm"], ctx["actor"], str(ch))
+            ctx["sid"], ctx["char"] = sid, s["world"].character.name
+        else:
+            sid, s = await hc._gm_session(ctx["realm"], ctx["actor"])
+            ctx["sid"], ctx["char"] = sid, s["world"].character.name
+
+    def _world(self, ctx: dict):
+        s = self.fs.headless.sessions.get(ctx["sid"])
+        if not s or s["world"].state != "in_world":
+            raise StepError("the test character's session is not in the world")
+        return s["world"]
+
+    async def _step(self, ctx: dict, st: dict) -> dict:
+        hc, realm, actor = self.fs.headless, ctx["realm"], ctx["actor"]
+        do = st["do"]
+        if do == "enter":
+            sid, s = await hc._gm_session(realm, actor, str(st["character"]))
+            ctx["sid"], ctx["char"] = sid, s["world"].character.name
+            return {"character": ctx["char"], **{k: s["world"].position.get(k) for k in ("map", "x", "y", "z")}}
+        if do == "testchar":
+            name = str(st["name"]).capitalize()
+            rows = await asyncio.to_thread(self.fs.armory.q, self.cfg.realms[realm].characters_db,
+                                           "SELECT race, class, level FROM characters WHERE name=%s AND deleteDate IS NULL",
+                                           (name,))
+            race, cls = (None, None) if rows else (st.get("race"), st.get("class"))
+            if not rows and not (race and cls):
+                raise StepError(f"{name} doesn't exist; give race and class to create it")
+            r_, c_ = (rows[0]["race"], rows[0]["class"]) if rows else (race, cls)
+            items = []
+            if st.get("gear"):
+                gear = await asyncio.to_thread(self.fs.devtools.gear_set, realm, c_, r_, st.get("spec"),
+                                               st.get("level") or (rows[0]["level"] if rows else 1), int(st["gear"]))
+                items = [v["id"] for v in gear["items"].values() if v]
+            res = await hc.create_and_equip(realm, actor, name, race, cls, int(st.get("gender", 0)), st.get("level"),
+                                            items, int(st.get("gold", 0)))
+            sid, s = await hc._gm_session(realm, actor, name)
+            ctx["sid"], ctx["char"] = sid, name
+            eq = res.get("equipped") or {}
+            return {"character": name, "created": res.get("created"), "missing": eq.get("missing", []),
+                    "errors": eq.get("errors", [])}
+        if do == "gm":
+            target = 0
+            if st.get("target"):
+                target, own = await hc._target(realm, actor, str(st["target"]))
+            res = await hc.gm(realm, actor, str(st["command"]), target, ctx["char"], float(st.get("wait", 1.5)))
+            out = {"output": res["output"]}
+            if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
+                raise StepFail(f"no GM output containing {st['expect_output']!r}: {res['output'][:5]}")
+            return out
+        if do == "cmd":
+            res = await asyncio.to_thread(self.fs.commands.run, actor, realm, str(st["command"]), True, "test")
+            if st.get("expect_output") and st["expect_output"].lower() not in json.dumps(res).lower():
+                raise StepFail(f"console output has no {st['expect_output']!r}")
+            return {k: res.get(k) for k in ("ok", "output", "error") if k in res}
+        if do == "move":
+            return await hc.move(ctx["sid"], actor, float(st["x"]), float(st["y"]), float(st["z"]),
+                                 not st.get("straight", False))
+        if do == "interact":
+            return await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+        if do == "gossip":
+            return await hc.gossip(ctx["sid"], actor, int(st["index"]), st.get("menu"), str(st.get("code", "")))
+        if do == "quest":
+            res = await hc.quest(ctx["sid"], actor, str(st.get("action", "accept")), int(st["quest"]),
+                                 int(st.get("reward", 0)))
+            if not res.get("ok") and not st.get("expect"):
+                raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}")
+            return res
+        if do == "cast":
+            res = await hc.cast(ctx["sid"], actor, int(st["spell"]), st.get("target_spawn"), bool(st.get("self")))
+            if not res.get("ok") and not st.get("expect"):
+                raise StepFail(f"cast {st['spell']}: {res.get('result')}")
+            return res
+        if do == "equip":
+            return await hc.equip(ctx["sid"], actor, int(st.get("bag", 255)), int(st["slot"]), st.get("to"))
+        if do == "sleep":
+            await asyncio.sleep(max(0.0, min(float(st.get("seconds", 1)), 300)))
+            return {}
+        if do == "wait":
+            return await self._wait(ctx, st)
+        if do == "check":
+            return await self._check(ctx, st)
+        if do == "combatlog":
+            if not self.combat:
+                raise StepError("combat log capture is not available")
+            if st.get("on", True):
+                w = self._world(ctx)
+                extra = [str(x) for x in st.get("characters", [])]
+                ctx["combat"] = await self.combat.start(realm, [w.character.name, *extra], ctx["rid"])
+                return {"on": True, **ctx["combat"]}
+            summary = await self.combat.stop(realm)
+            ctx["combat"], ctx["combat_summary"] = None, summary
+            return summary
+        raise StepError(f"unknown step {do!r}")
+
+    async def _wait(self, ctx: dict, st: dict) -> dict:
+        realm = ctx["realm"]
+        f = self.fs.feeds[realm]
+        timeout = max(0.0, min(float(st.get("timeout", 30)), 600))
+        if "state" in st:
+            cond = {k: v for k, v in st["state"].items() if k in STATE_KEYS}
+            char = st.get("char") or ctx["char"]
+            p = f.players_by_name.get(char.lower())
+            if state_matches(p, cond):
+                return {"matched": True, "waited_s": 0}
+            w = Waiter(realm, "state", cond, char=char)
+        else:
+            flt = dict(st.get("event") or {})
+            if "type" not in flt:
+                raise StepError("wait needs event: {type: ...} or state: {...}")
+            flt.setdefault("char", ctx["char"]) if st.get("mine", True) else None
+            w = Waiter(realm, "event", flt)
+        t0 = time.monotonic()
+        self.fs.hub.add(w)
+        try:
+            res = await asyncio.wait_for(w.future, timeout)
+        except asyncio.TimeoutError:
+            raise StepFail(f"nothing matched within {timeout:.0f} s") from None
+        finally:
+            self.fs.hub.remove(w)
+        out = {"matched": True, "waited_s": round(time.monotonic() - t0, 1)}
+        if "event" in res:
+            out["event"] = {k: v for k, v in res["event"].items() if k not in ("realm",)}
+        return out
+
+    async def _check(self, ctx: dict, st: dict) -> dict:
+        realm = ctx["realm"]
+        char = st.get("char") or ctx["char"]
+        f = self.fs.feeds[realm]
+        p = f.players_by_name.get(char.lower())
+        out = {}
+        if "player" in st:
+            cond = {k: v for k, v in st["player"].items() if k in STATE_KEYS}
+            if not state_matches(p, cond):
+                raise StepFail(f"{char} does not match {cond} (feed: level {p and p.get('level')}, "
+                               f"life {p and p.get('life')}, map {p and p.get('map')})")
+            out["player"] = "ok"
+        if "quest" in st:
+            q = st["quest"]
+            qid, want = int(q["id"]), str(q.get("status", "incomplete"))
+            status = "none"
+            if p:
+                for qq in p.get("quests", []):
+                    if qq[0] == qid:
+                        status = QUEST_STATUS.get(qq[1], str(qq[1]))
+            if status == "none":
+                rows = await asyncio.to_thread(
+                    self.fs.armory.q, self.cfg.realms[realm].characters_db,
+                    "SELECT 1 FROM character_queststatus_rewarded r JOIN characters c ON c.guid = r.guid "
+                    "WHERE c.name = %s AND r.quest = %s", (char, qid))
+                status = "rewarded" if rows else "none"
+            out["quest"] = {"id": qid, "status": status}
+            if status != want:
+                raise StepFail(f"quest {qid} is {status}, expected {want}")
+        if "item" in st:
+            it = st["item"]
+            rows = await asyncio.to_thread(
+                self.fs.armory.q, self.cfg.realms[realm].characters_db,
+                "SELECT COALESCE(SUM(ii.count),0) AS n FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+                "JOIN characters c ON c.guid = ci.guid WHERE c.name = %s AND ii.itemEntry = %s", (char, int(it["id"])))
+            n = int(rows[0]["n"]) if rows else 0
+            out["item"] = {"id": int(it["id"]), "count": n, "note": "as last saved"}
+            if n < int(it.get("at_least", 1)):
+                raise StepFail(f"{char} has {n} of item {it['id']} (as last saved), expected at least {it.get('at_least', 1)}")
+        if "event" in st:
+            flt = dict(st["event"])
+            flt.setdefault("char", char)
+            since = ctx.get("ev0", 0)
+            evs = [e for e in self.store.events(realm, since=since, limit=5000) if event_matches(e, flt)]
+            out["events"] = len(evs)
+            if not evs:
+                raise StepFail(f"no event matching {flt} during the run")
+        if not out:
+            raise StepError("check needs player, quest, item or event")
+        return out
+
+    # ------------------------------------------------------------------ build compare and coverage
+    def latest_by_scenario(self, rev: str) -> dict[str, dict]:
+        rows = self.store.q("SELECT scenario, status, id, rev, t_start FROM test_runs WHERE rev LIKE ? "
+                            "AND status IN ('pass','fail','error') ORDER BY id", (rev + "%",))
+        return {r["scenario"]: r for r in rows}
+
+    def builds(self, limit: int = 30) -> list[dict]:
+        return self.store.q(
+            "SELECT rev, branch, MIN(t_start) AS first_t, MAX(t_start) AS last_t, COUNT(*) AS runs, "
+            "SUM(status='pass') AS pass, SUM(status='fail') AS fail, SUM(status='error') AS error "
+            "FROM test_runs WHERE rev IS NOT NULL GROUP BY rev ORDER BY last_t DESC LIMIT ?", (limit,))
+
+    def compare(self, a: str, b: str) -> dict:
+        A, B = self.latest_by_scenario(a), self.latest_by_scenario(b)
+        if not A or not B:
+            raise LookupError(f"no runs on build {a if not A else b!r}")
+        ra, rb = next(iter(A.values()))["rev"], next(iter(B.values()))["rev"]
+        changed, same, only_a, only_b = [], 0, [], []
+        for name in sorted(set(A) | set(B)):
+            if name not in B:
+                only_a.append(name)
+            elif name not in A:
+                only_b.append(name)
+            elif A[name]["status"] != B[name]["status"]:
+                kind = ("fixed" if B[name]["status"] == "pass" else
+                        "regressed" if A[name]["status"] == "pass" else "changed")
+                changed.append({"scenario": name, "kind": kind, "a": A[name]["status"], "b": B[name]["status"],
+                                "run_a": A[name]["id"], "run_b": B[name]["id"]})
+            else:
+                same += 1
+        return {"a": ra, "b": rb, "changed": changed, "unchanged": same, "only_a": only_a, "only_b": only_b,
+                "commits": self._commits(ra, rb)}
+
+    def _commits(self, a: str, b: str) -> list[str] | dict:
+        import subprocess
+        src = self.cfg.runner_src_dir
+        if not src:
+            return {"error": "runner.src_dir not set"}
+        try:
+            p = subprocess.run(["git", "-C", src, "log", "--oneline", "--no-decorate", "-n", "200", f"{a}..{b}"],
+                               capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return {"error": str(e)}
+        if p.returncode != 0:
+            subprocess.run(["git", "-C", src, "fetch", "-q", "origin"], capture_output=True, timeout=60)
+            p = subprocess.run(["git", "-C", src, "log", "--oneline", "--no-decorate", "-n", "200", f"{a}..{b}"],
+                               capture_output=True, text=True, timeout=20)
+            if p.returncode != 0:
+                return {"error": p.stderr.strip()[:300]}
+        return p.stdout.strip().splitlines()
+
+    def coverage(self, kind: str | None = None) -> dict:
+        sql = ("SELECT kind, ref, COUNT(*) AS runs, MAX(t) AS last_t, "
+               "(SELECT c2.status FROM test_coverage c2 WHERE c2.kind=c.kind AND c2.ref=c.ref ORDER BY c2.t DESC LIMIT 1) AS last_status, "
+               "(SELECT c2.rev FROM test_coverage c2 WHERE c2.kind=c.kind AND c2.ref=c.ref ORDER BY c2.t DESC LIMIT 1) AS last_rev, "
+               "SUM(status='pass') AS passes FROM test_coverage c")
+        args = []
+        if kind:
+            sql += " WHERE kind=?"
+            args.append(kind)
+        sql += " GROUP BY kind, ref ORDER BY kind, ref"
+        rows = self.store.q(sql, args)
+        by: dict[str, list] = {}
+        for r in rows:
+            by.setdefault(r["kind"], []).append(r)
+        return {"kinds": {k: {"count": len(v), "passing": sum(1 for r in v if r["last_status"] == "pass"),
+                              "items": v} for k, v in by.items()}}
+
+    # ------------------------------------------------------------------ sweeps
+    def sweep_scenarios(self, tags: list[str] | None = None) -> list[dict]:
+        tags = tags if tags is not None else self.cfg.sweep_tags
+        out = []
+        for meta in self.scenarios():
+            if "error" in meta or not meta.get("nightly", True):
+                continue
+            if tags and not set(tags) & set(meta["tags"]):
+                continue
+            out.append(self.scenario(meta["name"]))
+        return out
+
+    async def sweep(self, actor: str, realm: str, baseline: str | None = None, tags: list[str] | None = None,
+                    scheduled: bool = False) -> dict:
+        """Restore the baseline DEV snapshot (if any), wait for the realm, then run the scenarios one by one."""
+        self._dev(realm)
+        scenarios = self.sweep_scenarios(tags)
+        if not scenarios:
+            raise LookupError("no scenarios to sweep")
+        if self.lock.locked() and not scheduled:
+            raise RuntimeError("a test is running; try again when it's done")
+        sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status) VALUES(?,?,?,?)",
+                              (realm, actor, now_ms(), "running"))
+        asyncio.create_task(self._sweep(sid, actor, realm, baseline, scenarios), name=f"sweep-{sid}")
+        return {"sweep": sid, "scenarios": [s["name"] for s in scenarios], "baseline": baseline or None}
+
+    async def _sweep(self, sid: int, actor: str, realm: str, baseline: str | None, scenarios: list[dict]) -> None:
+        notes = []
+        try:
+            if baseline:
+                await self.fs.headless.shutdown_realm_sessions(realm)
+                res = await asyncio.to_thread(self.fs.devtools.restore, f"sweep:{actor}", baseline, True)
+                notes.append(f"restored {baseline} in {res['seconds']} s")
+                if not await self._wait_realm(realm, 600):
+                    raise RuntimeError("the DEV realm did not come back within 10 minutes of the restore")
+                notes.append("realm is back")
+            rev, _ = self._build(realm)
+            self.store.exec("UPDATE sweeps SET rev=? WHERE id=?", (rev, sid))
+            for sc in scenarios:
+                await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+            status = "done"
+        except Exception as e:  # noqa: BLE001
+            log.exception("sweep %s", sid)
+            notes.append(f"stopped: {e}")
+            status = "error"
+        rows = self.store.q("SELECT status, COUNT(*) AS n FROM test_runs WHERE sweep=? GROUP BY status", (sid,))
+        summary = {r["status"]: r["n"] for r in rows}
+        self.store.exec("UPDATE sweeps SET t_end=?, status=?, summary=?, notes=? WHERE id=?",
+                        (now_ms(), status, json.dumps(summary), json.dumps(notes), sid))
+        if summary.get("fail") or summary.get("error"):
+            self.fs.alerts.raise_("test_sweep", realm, "warning",
+                                  f"sweep {sid}: {summary.get('fail', 0)} failed, {summary.get('error', 0)} errored "
+                                  f"of {sum(summary.values())}", {"sweep": sid})
+
+    async def _wait_realm(self, realm: str, timeout: float) -> bool:
+        f = self.fs.feeds[realm]
+        t0 = time.monotonic()
+        await asyncio.sleep(20)
+        while time.monotonic() - t0 < timeout:
+            h = await f.fetch_health()
+            if h and h.get("active") and f.status == "live":
+                await asyncio.sleep(15)   # let the world finish loading grids / bots log in
+                return True
+            await asyncio.sleep(10)
+        return False
+
+    def sweeps(self, limit: int = 20) -> list[dict]:
+        rows = self.store.q("SELECT * FROM sweeps ORDER BY id DESC LIMIT ?", (max(1, min(limit, 200)),))
+        for r in rows:
+            for k in ("summary", "notes"):
+                r[k] = json.loads(r[k]) if r.get(k) else None
+        return rows
+
+    def sweep_report(self, sid: int) -> dict:
+        rows = self.store.q("SELECT * FROM sweeps WHERE id=?", (sid,))
+        if not rows:
+            raise LookupError(f"no sweep {sid}")
+        sw = self.sweeps_row(rows[0])
+        runs = self.runs(sweep=sid, limit=500)
+        prev = self.store.q("SELECT id, rev FROM sweeps WHERE id<? AND status='done' AND rev IS NOT NULL "
+                            "ORDER BY id DESC LIMIT 1", (sid,))
+        sw["runs"] = runs
+        if prev and sw.get("rev") and prev[0]["rev"] != sw["rev"]:
+            try:
+                sw["compare"] = self.compare(prev[0]["rev"], sw["rev"])
+            except LookupError:
+                pass
+        return sw
+
+    @staticmethod
+    def sweeps_row(r: dict) -> dict:
+        for k in ("summary", "notes"):
+            if isinstance(r.get(k), str):
+                r[k] = json.loads(r[k])
+        return r
+
+    async def scheduler(self) -> None:
+        """Nightly sweep at [runner] sweep_time (server local time), at most once per day."""
+        while True:
+            await asyncio.sleep(30)
+            if not self.cfg.sweep_time:
+                continue
+            try:
+                hh, mm = (int(x) for x in self.cfg.sweep_time.split(":"))
+            except ValueError:
+                continue
+            lt = time.localtime()
+            today = time.strftime("%Y-%m-%d", lt)
+            if (lt.tm_hour, lt.tm_min) < (hh, mm) or (lt.tm_hour, lt.tm_min) > (hh, mm + 30 if mm < 30 else 59):
+                continue
+            if self.store.get_meta("sweep_last_day", "") == today:
+                continue
+            self.store.set_meta("sweep_last_day", today)
+            realm = self.cfg.devtools_realm
+            baseline = self.cfg.sweep_baseline or None
+            if baseline and not any(s["name"] == baseline for s in self.fs.devtools.snapshots()):
+                self.fs.alerts.raise_("test_sweep", realm, "warning",
+                                      f"nightly sweep: no baseline snapshot {baseline!r}; ran without a restore", {})
+                baseline = None
+            try:
+                await self.sweep("nightly", realm, baseline, None, scheduled=True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("nightly sweep: %s", e)

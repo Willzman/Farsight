@@ -40,6 +40,29 @@ CREATE INDEX IF NOT EXISTS ah_stats_t ON ah_stats(t);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   t INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, details TEXT);
+CREATE TABLE IF NOT EXISTS test_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  realm TEXT NOT NULL, scenario TEXT NOT NULL, sweep INTEGER, actor TEXT NOT NULL,
+  t_start INTEGER NOT NULL, t_end INTEGER, status TEXT NOT NULL,
+  rev TEXT, branch TEXT, failed_step INTEGER, error TEXT, signature TEXT, issue INTEGER,
+  steps TEXT, logs TEXT, combat TEXT, covers TEXT);
+CREATE INDEX IF NOT EXISTS test_runs_scenario ON test_runs(scenario, id);
+CREATE INDEX IF NOT EXISTS test_runs_rev ON test_runs(rev, scenario);
+CREATE INDEX IF NOT EXISTS test_runs_sweep ON test_runs(sweep);
+CREATE TABLE IF NOT EXISTS test_coverage (
+  run INTEGER NOT NULL, kind TEXT NOT NULL, ref INTEGER NOT NULL, t INTEGER NOT NULL,
+  rev TEXT, status TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS test_coverage_ref ON test_coverage(kind, ref, t);
+CREATE TABLE IF NOT EXISTS known_issues (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  signature TEXT NOT NULL UNIQUE, scenario TEXT NOT NULL, title TEXT NOT NULL,
+  first_t INTEGER NOT NULL, last_t INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 1,
+  first_rev TEXT, last_rev TEXT, last_run INTEGER, status TEXT NOT NULL DEFAULT 'open',
+  resolved_t INTEGER, resolved_rev TEXT, github INTEGER, github_error TEXT);
+CREATE TABLE IF NOT EXISTS sweeps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  realm TEXT NOT NULL, actor TEXT NOT NULL, t_start INTEGER NOT NULL, t_end INTEGER,
+  status TEXT NOT NULL, rev TEXT, summary TEXT, notes TEXT);
 """
 
 
@@ -257,6 +280,13 @@ class Store:
         with dst:
             self.db.backup(dst)
         dst.close()
+
+    # --- test runner (Phase 8) ---
+    def q(self, sql: str, args=()) -> list[dict]:
+        return [dict(r) for r in self.db.execute(sql, args).fetchall()]
+
+    def exec(self, sql: str, args=()) -> int:
+        return self.db.execute(sql, args).lastrowid
 
     def counts(self) -> dict:
         return {t: self.db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]

@@ -121,6 +121,14 @@ class HeadlessClients:
             except Exception:  # noqa: BLE001
                 pass
 
+    async def shutdown_realm_sessions(self, realm: str) -> None:
+        """Close every session on a realm (before a snapshot restore restarts it)."""
+        for sid in [i for i, x in self.sessions.items() if x["realm"] == realm]:
+            try:
+                await self._close(sid, "realm restore")
+            except Exception:  # noqa: BLE001
+                pass
+
     # ------------------------------------------------------------------ API
     def list(self) -> list[dict]:
         return [self._info(sid, s) for sid, s in self.sessions.items()]
@@ -675,6 +683,23 @@ class HeadlessClients:
         except WorldError as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_gossip", {"session": sid, "menu": menu, "index": index})
+        return res
+
+    async def quest(self, sid: int, actor: str, action: str, quest: int, reward: int = 0) -> dict:
+        """Accept or hand in a quest at the NPC talked to last (interact first)."""
+        s = self._acting(sid)
+        if not s.get("npc"):
+            raise ClientError("talk to the quest giver first (interact)")
+        try:
+            if action == "accept":
+                res = await actions.quest_accept(s["world"], s["npc"], quest)
+            elif action == "complete":
+                res = await actions.quest_complete(s["world"], s["npc"], quest, reward)
+            else:
+                raise ClientError("action: accept or complete")
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, f"client_quest_{action}", {"session": sid, "quest": quest, "result": res["result"]})
         return res
 
     async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,

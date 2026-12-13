@@ -75,6 +75,18 @@ class Config:
     remote_dev_accounts: list[str] = field(default_factory=list)
     remote_credentials_dir: str = ""
     remote_secret_files: dict = field(default_factory=dict)
+    # Phase 8: test runner
+    runner_scenarios_dir: str = ""
+    runner_src_dir: str = ""          # git clone of the DEV realm's source, for build compare
+    sweep_time: str = ""              # "HH:MM" local time for the nightly sweep; "" = no schedule
+    sweep_baseline: str = ""          # DEV snapshot restored before each sweep; "" = no restore
+    sweep_tags: list[str] = field(default_factory=list)  # only scenarios with one of these tags; [] = all nightly
+    issues_repo: str = ""             # GitHub repository for known issues; "" = keep them in Farsight only
+    issues_token_file: str = ""       # file holding a fine-grained token (Issues: read and write on issues_repo)
+    issues_label: str = "farsight-test"
+    issues_min_failures: int = 2      # open an issue once a signature failed this many times
+    feedback_conf: str = ""           # the feedback API's config (its [mysql] and [realms]), read-only
+    combat_max_seconds: int = 900
 
     @property
     def db_path(self) -> Path:
@@ -166,4 +178,15 @@ def load(path: str | None = None) -> Config:
         remote_dev_accounts=[a.upper() for a in raw.get("remote", {}).get("dev_test_accounts", [])],
         remote_credentials_dir=str(Path(raw.get("remote", {}).get("credentials_dir", "~/farsight-secrets")).expanduser()),
         remote_secret_files={k: str(Path(v).expanduser()) for k, v in raw.get("remote", {}).get("secret_files", {}).items()},
+        runner_scenarios_dir=str(Path(raw.get("runner", {}).get("scenarios_dir", str(Path(__file__).resolve().parents[2] / "runner" / "scenarios"))).expanduser()),
+        runner_src_dir=str(Path(raw.get("runner", {}).get("src_dir", "~/skyfire/src-dev")).expanduser()),
+        sweep_time=str(raw.get("runner", {}).get("sweep_time", "")),
+        sweep_baseline=str(raw.get("runner", {}).get("sweep_baseline", "")),
+        sweep_tags=[str(t) for t in raw.get("runner", {}).get("sweep_tags", [])],
+        issues_repo=str(raw.get("issues", {}).get("repo", "")),
+        issues_token_file=str(Path(raw.get("issues", {}).get("token_file", "")).expanduser()) if raw.get("issues", {}).get("token_file") else "",
+        issues_label=str(raw.get("issues", {}).get("label", "farsight-test")),
+        issues_min_failures=int(raw.get("issues", {}).get("min_failures", 2)),
+        feedback_conf=str(Path(raw.get("feedback", {}).get("conf", "")).expanduser()) if raw.get("feedback", {}).get("conf") else "",
+        combat_max_seconds=int(raw.get("runner", {}).get("combat_max_seconds", 900)),
     )

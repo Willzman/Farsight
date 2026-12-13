@@ -138,13 +138,13 @@ async function devPage() {
     <div class="card"><h3>Characters DB snapshots</h3><p class="muted small">Save the DEV characters DB; restoring stops the DEV worldserver, replaces every character, and starts it again (the current state is saved first).</p>
       <form id="snapF" class="inline"><input name="name" placeholder="name (a-z 0-9 - _)" pattern="[a-z0-9][a-z0-9_-]{0,39}" required><input name="note" placeholder="note"><button>Save</button></form>
       <div id="snaps" class="muted">Loading…</div></div>
-    <div class="card"><h3>Test character</h3><p class="muted small">An existing DEV character: set its level, mail it a gear set (best Pawn score for its spec at that item level) and gold. Creating characters comes with the headless client.</p>
+    <div class="card"><h3>Test character</h3><p class="muted small">An existing DEV character: set its level, mail it a gear set (best Pawn score for its spec at that item level) and gold. To create one with its gear equipped in game: <code>farsight testchar NAME --race R --class C</code>.</p>
       <form id="tcF" class="inline"><input name="name" placeholder="character" required><input name="level" type="number" min="1" max="90" placeholder="level">
         <input name="ilvl" type="number" min="1" max="600" placeholder="gear ilvl"><input name="spec" type="number" placeholder="spec id"><input name="gold" type="number" min="0" placeholder="gold"><button>Prepare</button></form>
       <div id="tcOut"></div></div>
     <div class="card"><h3>Game events</h3><div id="evs" class="muted">Loading…</div></div>
     <div class="card"><h3>Revive</h3><form id="revF" class="inline"><input name="name" placeholder="character" required><button>Revive</button></form><div id="revOut"></div>
-      <p class="muted small">Cooldown, instance lockout and respawn resets need a player selected in game, so the console can't do them; they need a small DEV-only server module (not built yet).</p></div>
+      <p class="muted small">Cooldown, instance lockout and respawn resets run through Farsight's GM character in game: <code>farsight reset cooldowns|lockouts|respawn</code>.</p></div>
   </div>`;
   const loadSnaps = async () => {
     try {
@@ -313,6 +313,94 @@ async function logPage() {
       · <code>${esc(c.command)}</code> · ${esc(c.actor)} · ${esc(c.source)} · ${when(c.t)}</div>${c.error ? `<div class="bad">${esc(c.error)}</div>` : ""}${c.output ? `<div class="out">${esc(c.output)}</div>` : ""}</div>`).join("") || `<p class="muted">Nothing yet.</p>`}`;
 }
 
+// ---------------- tests (Phase 8) ----------------
+const ST = { pass: "good", fail: "bad", error: "bad", running: "warn", queued: "muted" };
+const badge = (s) => `<span class="${ST[s] || ""}">${esc(s)}</span>`;
+const rev = (r) => r ? `<code>${esc(String(r).slice(0, 10))}</code>` : "–";
+
+async function testsPage(qs) {
+  const tab = qs.get("tab") || "runs";
+  const tabs = [["runs", "Runs"], ["sweeps", "Sweeps"], ["builds", "Builds"], ["coverage", "Coverage"], ["issues", "Known issues"], ["feedback", "Player feedback"]];
+  const head = `<h1>Tests <span class="muted small">DEV realm</span></h1><div class="chips">${tabs.map(([k, n]) =>
+    `<a class="chip" ${k === tab ? 'style="border-color:var(--accent)"' : ""} href="#/tests?tab=${k}">${n}</a>`).join("")}</div>`;
+  view.innerHTML = head + `<div id="tv" class="muted">Loading…</div>`;
+  const tv = $("tv");
+  if (qs.get("run")) return runView(tv, +qs.get("run"));
+  if (tab === "runs") {
+    const [sc, rs] = await Promise.all([api("/api/tests/scenarios"), api("/api/tests/runs?limit=60" + (qs.get("sweep") ? "&sweep=" + enc(qs.get("sweep")) : ""))]);
+    tv.innerHTML = `<div class="grid2"><div class="card"><h3>Scenarios</h3><table class="grid">${sc.scenarios.map((s) => s.error
+      ? `<tr><td>${esc(s.file)}</td><td class="bad">${esc(s.error)}</td><td></td></tr>`
+      : `<tr><td><b>${esc(s.name)}</b><div class="muted small">${esc(s.description)}</div></td><td class="small">${s.tags.map(esc).join(", ")}</td>
+         <td><button data-run="${esc(s.name)}">Run</button></td></tr>`).join("")}</table></div>
+      <div class="card"><h3>Recent runs ${rs.current ? `<span class="warn small">running: ${esc(rs.current.scenario)} step ${esc(rs.current.step)}</span>` : ""}</h3>
+      <div class="scroll"><table class="grid"><tr><th>#</th><th>scenario</th><th>result</th><th>build</th><th>when</th></tr>${rs.runs.map((r) =>
+        `<tr><td><a href="#/tests?run=${r.id}">${r.id}</a></td><td>${esc(r.scenario)}${r.sweep ? ` <span class="muted small">sweep ${r.sweep}</span>` : ""}</td>
+         <td>${badge(r.status)}${r.error ? `<div class="small muted">${esc(r.error).slice(0, 140)}</div>` : ""}</td><td>${rev(r.rev)}</td><td class="small">${when(r.t_start)}</td></tr>`).join("")}</table></div></div></div>`;
+    for (const b of tv.querySelectorAll("[data-run]")) b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await api(`/api/dev/tests/run`, { method: "POST", body: { scenario: b.dataset.run } }); location.hash = `#/tests?run=${r.run}`; }
+      catch (e) { alert(e.message); b.disabled = false; }
+    };
+  } else if (tab === "sweeps") {
+    const d = await api("/api/tests/sweeps");
+    tv.innerHTML = `<div class="card"><p class="small muted">Nightly: ${d.schedule.time ? esc(d.schedule.time) : "off"}; baseline snapshot: ${esc(d.schedule.baseline || "none")}${d.schedule.tags.length ? "; tags " + d.schedule.tags.map(esc).join(", ") : ""}. Start one with <code>farsight test sweep --confirm</code>.</p>
+      <table class="grid"><tr><th>#</th><th>status</th><th>build</th><th>results</th><th>started</th><th>notes</th></tr>${d.sweeps.map((s) =>
+      `<tr><td><a href="#/tests?tab=runs&sweep=${s.id}">${s.id}</a></td><td>${badge(s.status)}</td><td>${rev(s.rev)}</td><td>${s.summary ? Object.entries(s.summary).map(([k, v]) => `${badge(k)} ${v}`).join(" · ") : "–"}</td>
+       <td class="small">${when(s.t_start)}</td><td class="small muted">${(s.notes || []).map(esc).join("; ")}</td></tr>`).join("")}</table></div>`;
+  } else if (tab === "builds") {
+    const d = await api("/api/tests/builds");
+    tv.innerHTML = `<div class="card"><form id="cmpF" class="inline"><input name="a" placeholder="older build" required><input name="b" placeholder="newer build" required><button>Compare</button></form><div id="cmpOut"></div>
+      <table class="grid"><tr><th>build</th><th>branch</th><th>runs</th><th>pass</th><th>fail</th><th>error</th><th>last run</th></tr>${d.builds.map((b) =>
+      `<tr><td>${rev(b.rev)}</td><td>${esc(b.branch)}</td><td>${b.runs}</td><td class="good">${b.pass}</td><td class="bad">${b.fail}</td><td class="bad">${b.error}</td><td class="small">${when(b.last_t)}</td></tr>`).join("")}</table></div>`;
+    if (d.builds.length > 1) { const f = $("cmpF"); f.a.value = d.builds[1].rev.slice(0, 10); f.b.value = d.builds[0].rev.slice(0, 10); }
+    $("cmpF").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        const c = await api(`/api/tests/compare?a=${enc(f.get("a"))}&b=${enc(f.get("b"))}`);
+        $("cmpOut").innerHTML = `<p>${c.changed.length} changed, ${c.unchanged} unchanged.</p><table class="grid">${c.changed.map((x) =>
+          `<tr><td>${esc(x.scenario)}</td><td class="${x.kind === "fixed" ? "good" : x.kind === "regressed" ? "bad" : "warn"}">${esc(x.kind)}</td><td>${badge(x.a)} → ${badge(x.b)}</td></tr>`).join("")}</table>
+          <h3>Commits</h3><div class="out">${Array.isArray(c.commits) ? c.commits.map(esc).join("\n") || "none" : esc(c.commits.error)}</div>`;
+      } catch (err) { $("cmpOut").innerHTML = fail(err); }
+    };
+  } else if (tab === "coverage") {
+    const d = await api("/api/tests/coverage");
+    tv.innerHTML = Object.entries(d.kinds).map(([k, v]) => `<div class="card"><h3>${esc(k)} <span class="muted small">${v.passing} of ${v.count} passing</span></h3>
+      <table class="grid"><tr><th>id</th><th>last result</th><th>build</th><th>runs</th><th>when</th></tr>${v.items.map((r) =>
+      `<tr><td>${r.ref}</td><td>${badge(r.last_status)}</td><td>${rev(r.last_rev)}</td><td>${r.runs}</td><td class="small">${when(r.last_t)}</td></tr>`).join("")}</table></div>`).join("") || `<p class="muted">No coverage yet: scenarios list what they cover under "covers".</p>`;
+  } else if (tab === "issues") {
+    const d = await api("/api/tests/issues?status=all");
+    const gh = d.github.repo ? `GitHub: ${esc(d.github.repo)} (${d.github.token ? "token set" : "<span class='bad'>no token</span>"}), opened after ${d.github.min_failures} failures, label ${esc(d.github.label)}` : "GitHub: off";
+    tv.innerHTML = `<div class="card"><p class="small muted">${gh}</p><table class="grid"><tr><th>#</th><th>status</th><th>title</th><th>count</th><th>builds</th><th>GitHub</th></tr>${d.issues.map((i) =>
+      `<tr><td>${i.id}</td><td>${esc(i.status)}</td><td>${esc(i.title)}${i.github_error ? `<div class="bad small">${esc(i.github_error)}</div>` : ""}</td><td>${i.count}</td>
+       <td class="small">${rev(i.first_rev)} → ${rev(i.last_rev)}</td><td>${i.github ? `<a href="https://github.com/${esc(d.github.repo)}/issues/${i.github}" target="_blank" rel="noopener">#${i.github}</a>` : "–"}</td></tr>`).join("")}</table></div>`;
+  } else if (tab === "feedback") {
+    const d = await api("/api/feedback?days=30");
+    const tbl = (rows, cols) => `<div class="scroll"><table class="grid"><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map((r) =>
+      `<tr>${cols.map((c) => `<td class="small">${esc(r[c])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+    tv.innerHTML = `<div class="card"><h3>Bug reports (30 days)</h3>${tbl(d.bug_reports, ["id", "realm", "created_at", "character_name", "category", "description", "status", "github_issue"])}</div>
+      <div class="card"><h3>Crash groups</h3>${tbl(d.crash_groups, ["id", "title", "build", "last_seen", "occurrences", "accounts", "github_issue"])}</div>
+      <div class="card"><h3>Lua error groups (30 days)</h3>${tbl(d.lua_error_groups, ["id", "message", "file", "line", "last_seen", "occurrences", "accounts", "github_issue"])}</div>`;
+  }
+}
+
+async function runView(tv, id) {
+  const r = await api(`/api/tests/runs/${id}`);
+  const c = r.combat;
+  tv.innerHTML = `<div class="card"><h3>Run ${r.id}: ${esc(r.scenario)} ${badge(r.status)}</h3>
+    <p class="small muted">build ${rev(r.rev)} (${esc(r.branch)}) · ${when(r.t_start)} · ${r.seconds ?? "…"} s · by ${esc(r.actor)}${r.issue ? ` · known issue ${r.issue}` : ""}</p>
+    ${r.error ? `<p class="bad">${esc(r.error)}</p>` : ""}
+    <table class="grid"><tr><th>#</th><th>step</th><th>ok</th><th>ms</th><th>result</th></tr>${r.steps.map((s) =>
+      `<tr><td>${s.i}</td><td>${esc(s.do)}</td><td>${s.ok ? "<span class='good'>ok</span>" : "<span class='bad'>no</span>"}</td><td>${s.ms}</td>
+       <td class="small">${s.error ? `<span class="bad">${esc(s.error)}</span> ` : ""}<code>${esc(JSON.stringify(s.result ?? "")).slice(0, 300)}</code></td></tr>`).join("")}</table>
+    ${r.logs.length ? `<h3>Realm errors during the run</h3><div class="out">${r.logs.map(esc).join("\n")}</div>` : ""}
+    ${c && c.characters ? `<h3>Combat</h3>${c.characters.map((a) => `<p><b>${esc(a.name)}</b>: ${a.dps ?? "–"} DPS, ${a.hps ?? "–"} HPS, ${a.damage_taken} taken, crit ${a.crit_pct ?? "–"}%, deaths ${a.deaths}</p>
+      <table class="grid"><tr><th>spell</th><th>kind</th><th>hits</th><th>crit %</th><th>amount</th><th>share</th></tr>${a.spells.map((s) =>
+      `<tr><td>${esc(s.name)}${s.pet ? " (pet)" : ""}</td><td>${esc(s.kind)}</td><td>${s.hits}</td><td>${s.crit_pct ?? "–"}</td><td>${s.amount}</td><td>${s.share_pct ?? "–"}%</td></tr>`).join("")}</table>`).join("")}` : ""}
+  </div>`;
+  if (r.status === "running" || r.status === "queued") setTimeout(() => { if (location.hash.includes(`run=${id}`)) runView(tv, id); }, 2000);
+}
+
 // ---------------- router ----------------
 async function route() {
   const [path, query] = location.hash.slice(1).split("?");
@@ -324,6 +412,7 @@ async function route() {
     else if (page === "dev") await devPage();
     else if (page === "log") await logPage();
     else if (page === "data") await dataPage();
+    else if (page === "tests") await testsPage(qs);
     else await cmdPage();
   } catch (e) { view.innerHTML = fail(e); }
 }

@@ -1,0 +1,11 @@
+{
+  "name": "smoke-login",
+  "description": "Farsight's GM character logs in, is seen in the live feed, and the console answers.",
+  "tags": ["smoke"],
+  "steps": [
+    {"do": "sleep", "seconds": 2},
+    {"do": "check", "player": {"online": 1}},
+    {"do": "cmd", "command": "server info", "expect_output": "SkyFire"},
+    {"do": "gm", "command": "gps", "expect_output": "Map:"}
+  ]
+}

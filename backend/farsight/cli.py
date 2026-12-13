@@ -258,6 +258,49 @@ def main(argv=None) -> None:
     p.add_argument("--x", type=float)
     p.add_argument("--y", type=float)
     p.add_argument("--z", type=float)
+    p = sub.add_parser("test", help="Phase 8 test runner (DEV only): scenarios, runs, sweeps, compare, coverage, issues")
+    tsub = p.add_subparsers(dest="action", required=True)
+    t = tsub.add_parser("scenarios", help="list saved scenarios (runner/scenarios/*.json)")
+    t = tsub.add_parser("scenario", help="one saved scenario, all its steps")
+    t.add_argument("name")
+    t = tsub.add_parser("run", help="run a saved scenario by name, or a scenario JSON file")
+    t.add_argument("scenario", help="scenario name, or path to a .json file")
+    t.add_argument("--wait", action="store_true", help="wait for the result (else returns the run id)")
+    t = tsub.add_parser("runs", help="recent runs")
+    t.add_argument("--scenario")
+    t.add_argument("--status", choices=["queued", "running", "pass", "fail", "error"])
+    t.add_argument("--sweep", type=int)
+    t.add_argument("--build", help="revision (prefix)")
+    t.add_argument("--limit", type=int, default=50)
+    t = tsub.add_parser("show", help="one run: steps, results, log lines, combat summary")
+    t.add_argument("run", type=int)
+    t = tsub.add_parser("sweep", help="run every nightly scenario now (restores the baseline snapshot first)")
+    t.add_argument("--baseline", help="DEV snapshot to restore first (default: [runner] sweep_baseline)")
+    t.add_argument("--no-restore", action="store_true", help="run on the DEV characters as they are")
+    t.add_argument("--tag", action="append", help="only scenarios with this tag (repeatable)")
+    t.add_argument("--confirm", action="store_true", help="needed when a snapshot is restored")
+    t = tsub.add_parser("sweeps", help="recent sweeps and the nightly schedule")
+    t.add_argument("--limit", type=int, default=20)
+    t = tsub.add_parser("sweep-show", help="one sweep: its runs, and what changed since the previous build's sweep")
+    t.add_argument("sweep", type=int)
+    t = tsub.add_parser("builds", help="builds that have test results, with pass/fail counts")
+    t = tsub.add_parser("compare", help="tests whose result changed between two builds, and the commits between")
+    t.add_argument("a", help="older build (revision prefix)")
+    t.add_argument("b", help="newer build (revision prefix)")
+    t = tsub.add_parser("coverage", help="what the scenarios cover (quests, spells, bosses, ...) and its last result")
+    t.add_argument("--kind")
+    t = tsub.add_parser("issues", help="known issues (failures grouped by signature) and their GitHub issues")
+    t.add_argument("--status", default="open", choices=["open", "resolved", "ignored", "all"])
+    t = tsub.add_parser("issue", help="one known issue with its runs; --status to change it")
+    t.add_argument("id", type=int)
+    t.add_argument("--status", choices=["open", "resolved", "ignored"])
+    p = sub.add_parser("combat", help="DEV: capture the combat log of characters (DPS/HPS, per spell)")
+    p.add_argument("action", choices=["start", "show", "stop"])
+    p.add_argument("characters", nargs="*")
+    p.add_argument("--max-seconds", type=int)
+    p = sub.add_parser("feedback", help="player feedback: launcher bug reports, crash and Lua error groups (read-only)")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--limit", type=int, default=50)
     p = sub.add_parser("revive", help="revive a DEV character")
     p.add_argument("name")
 
@@ -323,6 +366,11 @@ def main(argv=None) -> None:
     c.add_argument("--spawn", type=int)
     c.add_argument("--entry", type=int)
     c.add_argument("--approach", action="store_true", help="run to within 3 yards first")
+    c = csub.add_parser("quest", help="accept or hand in a quest at the NPC last talked to (interact first)")
+    c.add_argument("session", type=int)
+    c.add_argument("what", choices=["accept", "complete"])
+    c.add_argument("quest", type=int)
+    c.add_argument("--reward", type=int, default=0, help="item id of the chosen reward")
     c = csub.add_parser("gossip", help="pick a gossip option of the NPC last talked to")
     c.add_argument("session", type=int)
     c.add_argument("index", type=int)
@@ -514,6 +562,62 @@ def main(argv=None) -> None:
             out = call(f"/api/dev/reset/{a.what}/{urllib.parse.quote(a.name)}",
                        {"map": a.map, "difficulty": a.difficulty} if a.what == "lockouts" else None,
                        method="POST", timeout=120)
+    elif a.cmd == "test":
+        if a.action == "scenarios":
+            out = call("/api/tests/scenarios")
+        elif a.action == "scenario":
+            out = call(f"/api/tests/scenarios/{q(a.name)}")
+        elif a.action == "run":
+            if a.scenario.endswith(".json") or os.path.sep in a.scenario or "/" in a.scenario:
+                try:
+                    with open(a.scenario, encoding="utf-8") as f:
+                        b = json.load(f)
+                except (OSError, ValueError) as e:
+                    die(f"cannot read {a.scenario}: {e}")
+            else:
+                b = {"scenario": a.scenario}
+            out = call("/api/dev/tests/run", {"wait": int(a.wait)}, method="POST", body=b, timeout=1800 if a.wait else 30)
+            if a.wait and out.get("status") != "pass":
+                code = 1
+        elif a.action == "runs":
+            out = call("/api/tests/runs", {"scenario": a.scenario, "status": a.status, "sweep": a.sweep,
+                                           "build": a.build, "limit": a.limit})
+        elif a.action == "show":
+            out = call(f"/api/tests/runs/{a.run}")
+        elif a.action == "sweep":
+            b = {"confirm": a.confirm, "tags": a.tag}
+            if a.no_restore:
+                b["baseline"] = None
+            elif a.baseline:
+                b["baseline"] = a.baseline
+            out = call("/api/dev/tests/sweep", method="POST", body=b, timeout=120)
+        elif a.action == "sweeps":
+            out = call("/api/tests/sweeps", {"limit": a.limit})
+        elif a.action == "sweep-show":
+            out = call(f"/api/tests/sweeps/{a.sweep}", timeout=60)
+        elif a.action == "builds":
+            out = call("/api/tests/builds")
+        elif a.action == "compare":
+            out = call("/api/tests/compare", {"a": a.a, "b": a.b}, timeout=120)
+        elif a.action == "coverage":
+            out = call("/api/tests/coverage", {"kind": a.kind})
+        elif a.action == "issues":
+            out = call("/api/tests/issues", {"status": a.status})
+        elif a.action == "issue":
+            out = (call(f"/api/tests/issues/{a.id}", method="POST", body={"status": a.status}) if a.status
+                   else call(f"/api/tests/issues/{a.id}"))
+    elif a.cmd == "combat":
+        if a.action == "start":
+            if not a.characters:
+                sys.exit("combat start needs one or more character names")
+            out = call("/api/dev/combat/start", method="POST",
+                       body={"characters": a.characters, "max_seconds": a.max_seconds})
+        elif a.action == "stop":
+            out = call("/api/dev/combat/stop", method="POST")
+        else:
+            out = call("/api/dev/combat")
+    elif a.cmd == "feedback":
+        out = call("/api/feedback", {"days": a.days, "limit": a.limit})
     elif a.cmd == "revive":
         out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
     elif a.cmd == "datacheck":
@@ -537,6 +641,9 @@ def main(argv=None) -> None:
         elif a.action == "interact":
             out = call(f"/api/client/sessions/{a.session}/interact", method="POST",
                        body={"spawn": a.spawn, "entry": a.entry, "approach": a.approach})
+        elif a.action == "quest":
+            out = call(f"/api/client/sessions/{a.session}/quest/{a.what}", method="POST",
+                       body={"quest": a.quest, "reward": a.reward})
         elif a.action == "gossip":
             out = call(f"/api/client/sessions/{a.session}/gossip", method="POST",
                        body={"index": a.index, "menu": a.menu, "code": a.code})

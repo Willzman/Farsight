@@ -78,6 +78,11 @@ class InteractBody(BaseModel):
     approach: bool = False
 
 
+class QuestBody(BaseModel):
+    quest: int
+    reward: int = 0
+
+
 class GossipBody(BaseModel):
     index: int
     menu: int | None = None
@@ -129,6 +134,10 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/interact")
     async def interact(sid: int, body: InteractBody, actor: str = Depends(require_admin)):
         return await run(hc.interact(own(sid), actor, body.spawn, body.entry, body.approach))
+
+    @app.post("/api/client/sessions/{sid}/quest/{action}")
+    async def quest(sid: int, action: str, body: QuestBody, actor: str = Depends(require_admin)):
+        return await run(hc.quest(own(sid), actor, action, body.quest, body.reward))
 
     @app.post("/api/client/sessions/{sid}/gossip")
     async def gossip(sid: int, body: GossipBody, actor: str = Depends(require_admin)):

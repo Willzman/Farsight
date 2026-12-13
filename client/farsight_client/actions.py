@@ -271,6 +271,48 @@ async def move_path(s: WorldSession, points: list, speed: float = RUN_SPEED) -> 
             "seconds": round(total, 1), "points": len(legs)}
 
 
+async def quest_accept(s: WorldSession, npc: int, quest: int, wait: float = 1.5) -> dict:
+    """CMSG_QUEST_GIVER_ACCEPT_QUEST (QuestHandler.cpp HandleQuestgiverAcceptQuestOpcode). The server answers
+    only on failure, so: ok unless QUEST_INVALID / QUEST_FAILED comes back within `wait` seconds."""
+    w = Writer().u32(quest).guid_mask(npc, 6, 0).bit(0).guid_mask(npc, 2, 7, 5, 4, 3, 1).guid_bytes(npc, 5, 4, 0, 1, 6, 2, 3, 7)
+    s.send("CMSG_QUEST_GIVER_ACCEPT_QUEST", w.bytes())
+    try:
+        name, data = await s._expect("SMSG_QUESTGIVER_QUEST_INVALID", "SMSG_QUESTGIVER_QUEST_FAILED", timeout=wait)
+    except (WorldError, asyncio.TimeoutError):
+        return {"quest": quest, "ok": True, "result": "sent"}
+    return {"quest": quest, "ok": False, "result": name.removeprefix("SMSG_QUESTGIVER_").lower(),
+            "code": data[0] if data else None}
+
+
+async def quest_complete(s: WorldSession, npc: int, quest: int, reward: int = 0, timeout: float = 5) -> dict:
+    """Hand in a quest at an NPC: COMPLETE_QUEST, then (after REQUEST_ITEMS) REQUEST_REWARD, then on
+    OFFER_REWARD CHOOSE_REWARD with `reward` (an item id in 5.4.8, 0 for none). Done on QUEST_COMPLETE."""
+    me = s.character.guid
+    w = Writer().u32(quest).guid_mask(npc, 4, 2, 1, 5, 6, 7, 3).bit(0).guid_mask(npc, 0).guid_bytes(npc, 0, 2, 1, 4, 3, 6, 7, 5)
+    s.send("CMSG_QUEST_GIVER_COMPLETE_QUEST", w.bytes())
+    steps = []
+    fails = ("SMSG_QUESTGIVER_QUEST_INVALID", "SMSG_QUESTGIVER_QUEST_FAILED")
+    try:
+        name, data = await s._expect("SMSG_QUESTGIVER_REQUEST_ITEMS", "SMSG_QUESTGIVER_OFFER_REWARD", *fails, timeout=timeout)
+        steps.append(name)
+        if name == "SMSG_QUESTGIVER_REQUEST_ITEMS":
+            w = Writer().u32(quest).guid_mask(npc, 6, 3, 1, 2, 4, 0, 5, 7).guid_bytes(npc, 3, 0, 7, 6, 2, 1, 5, 4)
+            s.send("CMSG_QUEST_GIVER_REQUEST_REWARD", w.bytes())
+            name, data = await s._expect("SMSG_QUESTGIVER_OFFER_REWARD", *fails, timeout=timeout)
+            steps.append(name)
+        if name in fails:
+            return {"quest": quest, "ok": False, "result": name.removeprefix("SMSG_QUESTGIVER_").lower(), "steps": steps}
+        w = Writer().u32(reward).u32(quest).guid_mask(npc, 2, 6, 0, 5, 1, 3, 7, 4).guid_bytes(npc, 1, 2, 5, 7, 0, 3, 6, 4)
+        s.send("CMSG_QUEST_GIVER_CHOOSE_REWARD", w.bytes())
+        name, data = await s._expect("SMSG_QUESTGIVER_QUEST_COMPLETE", *fails, timeout=timeout)
+        steps.append(name)
+    except (WorldError, asyncio.TimeoutError):
+        return {"quest": quest, "ok": False, "result": "no_answer", "steps": steps}
+    ok = name == "SMSG_QUESTGIVER_QUEST_COMPLETE"
+    return {"quest": quest, "ok": ok, "result": "rewarded" if ok else name.removeprefix("SMSG_QUESTGIVER_").lower(),
+            "steps": [x.removeprefix("SMSG_QUESTGIVER_").lower() for x in steps]}
+
+
 async def face(s: WorldSession, o: float) -> dict:
     p = s.position
     s.send("MSG_MOVE_SET_FACING", movement_packet("MSG_MOVE_SET_FACING", s.character.guid, p["x"], p["y"], p["z"], o, 0, _ms(s)))
