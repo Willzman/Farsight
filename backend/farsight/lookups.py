@@ -63,13 +63,13 @@ def rep_rank(total: int) -> tuple[str, int, int]:
 
 
 class Db2:
-    """WCH2 (5.4.8 DB2) reader: same record layout as WDBC, a longer header and an optional index."""
+    """WDB2 / WCH2 (5.4.8 DB2) reader: same record layout as WDBC, a longer header and an optional index."""
 
     def __init__(self, path: Path):
         data = path.read_bytes()
         magic, n, fields, size, strsize, _hash, build, _ts = struct.unpack_from("<4s7I", data)
-        if magic != b"WCH2":
-            raise ValueError(f"{path.name}: not a WCH2 file")
+        if magic not in (b"WDB2", b"WCH2"):
+            raise ValueError(f"{path.name}: not a DB2 file")
         off = 32
         if build > 12880:
             min_id, max_id, _locale, _copy = struct.unpack_from("<4I", data, off)
@@ -232,8 +232,12 @@ class Lookups:
         # battle pets (DB2)
         self.pet_species = {}
         p = self.db2_dir / "BattlePetSpecies.db2"
-        if p.is_file():
-            d2 = Db2(p)
+        try:
+            d2 = Db2(p) if p.is_file() else None
+        except ValueError as e:
+            log.warning("%s", e)
+            d2 = None
+        if d2:
             for r in d2.rows():
                 self.pet_species[r[0]] = {"id": r[0], "npc": r[1], "icon": r[2], "spell": r[3], "family": r[4],
                                           "flags": r[6]}
