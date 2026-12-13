@@ -63,7 +63,7 @@ down, or its build changed during the run). One run at a time (they share Farsig
 
 ### Class tests
 
-`class-<class>.json` (paladin, hunter, rogue, priest, deathknight, shaman, mage, monk) run each class's
+`class-<class>.json` (all 10: warrior, paladin, hunter, rogue, priest, deathknight, shaman, mage, monk, druid) run each class's
 level 90 test character (no spec) at the Stormwind level 85 training dummy (spawn 30886): check the
 basic spells are known, cast them, and check every one hit in the combat log. Notes:
 - Judgment needs a seal (client data: caster aura state 5), so the paladin casts Seal of Truth first.
@@ -71,7 +71,9 @@ basic spells are known, cast them, and check every one hit in the combat log. No
 - The rogue waits for energy between Sinister Strikes; mana classes wait for over 50% mana.
 - No DoT ticks are required: dummies drop DoTs when nothing else hits them (fork issue #640);
   `dummy-dot-ticks` checks exactly that and fails until it is fixed.
-- No warrior or druid yet: Farsight's GM account is at the realm's 11-character cap.
+- The warrior Charges from 14 yd, then gets rage from `.modify rage 100` (Charge's rage is below Heroic Strike's cost).
+- Fswarrior and Fsdruid are on the second GM test account, FARSIGHT2: FARSIGHT is at the realm's 11-character cap. Farsight's client
+  picks the account that owns each character (`[client] extra_gm_credentials_files`).
 
 ## What a run records
 
