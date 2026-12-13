@@ -325,6 +325,7 @@ async function ah(qs) {
   const off = +(p.offset || 0);
   const sort = p.sort || "unit", dir = p.dir || "asc";
   if (!itemClasses) itemClasses = (await api("/api/item-classes")).classes;
+  if (S.comparePending) { await S.comparePending; S.comparePending = null; }
   if (S.compare && S.compare.class_id == null) await setCompare(S.compare.realm, S.compare.name).catch(() => {});
   const url = new URLSearchParams({ q: p.q || "", sort, dir, limit: 50, offset: off });
   for (const k of ["house", "quality", "item_class", "subclass", "min_level", "max_level"]) if (p[k]) url.set(k, p[k]);
@@ -471,7 +472,7 @@ async function realms() {
   $("searchForm").onsubmit = (e) => { e.preventDefault(); location.hash = "#/search?q=" + enc($("searchBox").value.trim()); };
   try {
     const c = JSON.parse(localStorage.getItem("farsight.compare") || "null");
-    if (c && S.me.realms.includes(c.realm)) setCompare(c.realm, c.name).catch(() => {});
+    if (c && S.me.realms.includes(c.realm)) S.comparePending = setCompare(c.realm, c.name).catch(() => {});
   } catch { /* ignore */ }
   addEventListener("hashchange", route);
   route();
