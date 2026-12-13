@@ -501,6 +501,26 @@ If one of the account's characters is in game, the call is refused (409, the log
 | `POST /api/client/sessions/{id}/ah/search` `{search, page, quality, item_class, subclass, inv_type, level_min, level_max, usable, exact}` | `farsight client ah-search ID [TEXT] [--page N]` | one page (50) of the faction's auction house; at most one search per 2 s |
 | `POST /api/client/sessions/{id}/ah/bid` `{auction, price, confirm}` | `farsight client ah-buyout ID --auction A [--confirm T]`, `farsight client ah-bid ID --auction A --price P [--confirm T]` | spend gold, in two steps: the first call returns the price and a `confirm` token (2 minutes, that auction and price only); the second, with the token, bids. At most 10 bids per 10 minutes; audited as `remote_ah_buyout` / `remote_ah_bid` |
 
+| `POST /api/client/sessions/{id}/ah/sell` `{item_guid, count, bid, buyout, hours, confirm}` | `farsight client ah-sell ID --item-guid G --count N --bid B [--buyout P] [--hours 12\|24\|48] [--confirm T]` | post one stack from the bags. Same confirm step (posting costs a deposit); audited as `remote_ah_sell` |
+
+`farsight client ah-search 1 linen`:
+```json
+{"page":0,"count":1,"total":1,"search_delay_ms":300,"auctions":[{"id":1,"item":2589,"count":5,"owner_guid":60,"start_bid":10,"bid":0,"min_outbid":0,"buyout":100,"time_left_s":43131,"has_bidder":false}]}
+```
+`farsight client ah-buyout 1 --auction 1`, then with `--confirm SO9gTCP4YErFVdLJ`:
+```json
+{"confirm_needed":true,"confirm":"SO9gTCP4YErFVdLJ","auction":1,"item":2589,"count":5,"price":100,"kind":"buyout","note":"repeat with confirm=<token> within 2 minutes to spend this gold"}
+{"auction":1,"item":2589,"price":100,"kind":"buyout","ok":true,"result":"ok","action":"bid"}
+```
+`farsight client mail 1` (remote, no mailbox) after the buyout, first mail:
+```json
+{"id":22,"type":"auction","sender":6,"subject":"2589:0:1:1:5","body":"              3c:100:100:0:0","money":0,"cod":0,"items":[{"item_guid":90133,"item":2589,"count":5,"slot":0}],"expires_days":30.0,"read":false,"template":0}
+```
+`farsight client mail-take 1 --mail 22 --item-guid 90133`:
+```json
+{"ok":true,"mail":22,"result":"ok","action":"item_taken","item_guid":90133}
+```
+
 `farsight client mail 1 --mailbox 48359` (at the Razor Hill mailbox):
 ```json
 {"total":1,"count":1,"mails":[{"id":17,"type":"normal","sender":0,"subject":"Farsight test gold","body":"For testing.","money":1000000,"cod":0,"items":[],"expires_days":30.0,"read":false,"template":0}]}

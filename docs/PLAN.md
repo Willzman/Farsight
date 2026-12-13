@@ -415,8 +415,9 @@ Do them in order; each must be useful on its own.
    a DEV-only module or the headless client.
 6. **Client data:** extraction + cross-checks + spawn-density / stacked-spawn reports. **Done 2026-12-13** (`docs/PHASE6.md`).
 7. **Headless client**, then **`mod-farsight-remote`** and **remote features** (stable, real players only), in this order: AH buying,
-   notifications, guild chat, calendar RSVP, then AH selling/collecting. **In progress** (`docs/PHASE7.md`): the headless
-   client logs in, lists/creates characters, enters the world, chats and logs out on DEV; movement/interact/cast next.
+   notifications, guild chat, calendar RSVP, then AH selling/collecting. **In progress** (`docs/PHASE7.md`): headless client
+   (login, characters, world, chat, mail) on DEV; `mod-farsight-remote` is fork PR #626; remote AH buy/sell + AH mail work for the
+   DEV test accounts. Next: movement/interact/cast, notifications, guild chat, calendar RSVP, the player path on Stable.
 8. **Test runner + reports**, with build tracking/regression compare, coverage map + known issues,
    and combat log capture. Later: an in-game addon and the launcher sending Lua errors,
    screenshots and crash logs into Farsight.

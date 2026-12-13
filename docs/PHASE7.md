@@ -1,8 +1,14 @@
 # Phase 7: headless client, `mod-farsight-remote`, remote features
 
-Status: **7a in progress** (log in, characters, enter world, chat and logout are done and tested on DEV;
-movement, interaction and casting are next). 7b and 7c are waiting for the owner's answers (see Open
-questions). API and CLI: `docs/API.md`.
+Status (2026-12-13):
+- **7a** in progress: log in, characters, enter world, chat, mail and logout are done and tested on DEV;
+  movement, interaction and casting are next.
+- **7b** done: `mod-farsight-remote` is fork PR #626, running on DEV.
+- **7c** in progress: remote Auction House search, buyout/bid and selling, and auction mail collection
+  work for the DEV test accounts (admin/agent). Next: notifications, guild chat, calendar RSVP, then the
+  player path on Stable.
+
+API and CLI: `docs/API.md`.
 
 ## 7a. Headless client (`client/`, package `farsight_client`)
 
@@ -55,7 +61,23 @@ FILE has `user=` and `password=` lines.
 - These let the test runner (Phase 8) and the Phase 5 leftovers (cooldown, lockout and respawn resets)
   use the client.
 
-## 7b. `mod-farsight-remote` (fork module): proposal, needs the owner's OK
+## 7b. `mod-farsight-remote` (fork module): done, PR #626
+
+The owner approved this design and the core hooks on 2026-12-13. As built:
+- The flag goes in the 20 bytes of `CMSG_AUTH_SESSION` that the core reads and skips (two u32 at the
+  start, then a u64 and a u32 in the middle), not in the addon data. The addon data would be saved to the
+  `addons` table.
+- The module reads the packet through the existing `ServerScript::OnPacketReceive` hook, so the flag
+  itself needs no core change.
+- The HMAC covers the auth digest and the account name. The digest is unique per connection, so a
+  captured value is useless on another connection.
+- Hooks: `ServerScript::OnRemoteAuctioneer(session, spawnId)` (the module names the auctioneer spawn of
+  the character's faction: Fitch 31018 / Drezmit 162041) and `OnRemoteMailbox(session)`.
+- Core changes:
+  - `WorldSession::GetAuctioneerFaction` replaces the 8 auctioneer checks;
+  - `HasRemoteMailAccess` lets remote sessions list mail and mark read / take only from auction mail.
+
+The original proposal follows.
 
 What it must do: let a flagged remote session use the Auction House, and collect its AH mail, without
 standing at an auctioneer or a mailbox. The character is never moved.
@@ -100,9 +122,36 @@ Order: AH buying, notifications, guild chat, calendar RSVP, then AH selling/coll
 - Spending gold needs an explicit confirmation. Plus rate limits and an audit log.
 - No direct database writes.
 
-## Open questions for the owner
+## Test accounts (DEV)
 
-1. OK to add the `mod-farsight-remote` module with the small core hooks above (AH handlers + `CanOpenMailBox`)?
-2. OK to create dedicated DEV **test player accounts** for testing remote features (e.g. `FSTEST1`,
-   `FSTEST2`, normal players, gmlevel 0, DEV only)? Their passwords would be generated on the server
-   into `~/farsight-secrets/` and never shown.
+`FSTEST1` and `FSTEST2` are normal player accounts (gmlevel 0), created on 2026-12-13 with
+`deploy/create_ra_account.py --player`. Their passwords are in `~/farsight-secrets/test-*.cnf` (600) and
+were never shown. Characters:
+- Fstestone: Alliance human warrior (FSTEST1);
+- Fstestthree: Horde troll hunter (FSTEST1);
+- Fstesttwo: Horde orc warrior (FSTEST2).
+
+Test gold and items come from GM `send money` / `send items` on DEV. They are collected at the Razor Hill
+mailbox (spawn 48359; `tele name <char> RazorHill` while offline). This is a DEV setup step, not a
+remote feature.
+
+## 7c results (DEV, 2026-12-13)
+
+- Remote session (FSTEST2/Fstesttwo in Razor Hill): AH search answered from the Horde house.
+- Fstestthree posted 5 Linen Cloth remotely (bid 10c, buyout 1s, confirm step). The auction was stored
+  with auctioneer 162041.
+- Fstesttwo bought it out remotely (confirm step; a wrong token was refused): 100c taken. The won cloth
+  came as auction mail and was taken with no mailbox; the item's owner changed to Fstesttwo.
+- Taking a normal mail's item remotely gets no answer from the server (refused). At the mailbox it works.
+- At the server: no secret, a wrong secret, and the GM account FARSIGHT with the right secret all get no
+  AH. Only a test player account with the right secret does.
+- Fixed while testing: the auction entry has 8 enchantment slots (`PROP_ENCHANTMENT_SLOT_0`), not 10.
+
+**Still to do in 7c:**
+- the seller's gold mail after the delivery delay (check);
+- notifications (outbid / sold / won events from the session);
+- guild chat (the session already sends and receives guild chat);
+- calendar RSVP;
+- the **player path**: Stable, a player's own account, the password typed per session and held in
+  memory, the kick warning, and web UI pages. The module also has to be turned on on Stable when
+  #626 reaches `Stable`.
