@@ -408,7 +408,7 @@ Do them in order; each must be useful on its own.
    retention, stale-data flag, backups, self-updating, admin alerts.
 3. **Web UI:** 2D zone map with extracted map tiles. Plan: `docs/PHASE3.md`. **Done 2026-12-13.**
 4. **Login + roles**, then **Armory + Auction House** (view-only; players see STABLE only), incl. guild news, progression, collections,
-   tooltips, talent calculator, calendar view and realm status: see the section above.
+   tooltips, talent calculator, calendar view and realm status: see the section above. **Done 2026-12-13** (`docs/PHASE4.md`).
 5. **Command API + GM console page** (admin only): everything on DEV, safe allowlist on STABLE,
    including playerbot commands. Plus dev snapshot/restore, test characters, the "why" explainer and
    time controls.

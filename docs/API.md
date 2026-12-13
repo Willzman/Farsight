@@ -191,3 +191,92 @@ Made by `data/extract_maps.py` from your own client (never committed), into `~/f
 256 px tile per ADT (533.33 yd), tile `(x, y)` = client `World\Minimaps\<map dir>\map<x>_<y>.blp`.
 Plus `worldmap/` (zone and dungeon-floor pictures, bounds in `manifest.json`).
 World position → pixel at zoom z: `px = (32 - Y/533.33)·4·2^z`, `py = (32 - X/533.33)·4·2^z`.
+
+## Sign-in, roles, Armory and Auction House (Phase 4)
+
+### Sign-in and roles
+
+`POST /login` (form) takes either `username` + `password` (a game account) or `token` (the admin
+token). The password is checked against `auth.account` `salt` + `verifier` (SRP6, same maths as the
+core's `SRP6::CalculateVerifier`; checked against it) and never stored or logged. Failures all look the
+same; the audit log records the reason (`no_account`, `bad_password`, `bot_account`, `locked`, `banned`,
+`throttled`). Ten failures in 5 minutes per IP, or per account name, block further tries for a while.
+
+| Role | Who | Sees |
+|---|---|---|
+| `admin` | GM account (`account_access.gmlevel` > 0 on any realm) or the admin token | everything, both realms |
+| `player` | any other game account; names starting with `[accounts] bot_prefixes` (`RNDBOT`, `AHBOT`) are refused | the Armory pages and APIs below for the **STABLE realm only** |
+
+Player requests for any other realm answer **404** `unknown realm` (they can't learn what's there).
+Admin-only endpoints (map, tiles, feed, players, events, wait, logs, alerts, status, render, spawns,
+the stream) answer **403** `admins only` to players. Players never see bot counts, other players'
+gold, or account ids. Game-account sessions last 7 days idle (sliding), 30 days at most.
+
+`GET /api/me`:
+
+```json
+{"role":"player","account":57,"realms":["stable"],"can_see_map":false,
+ "characters":{"stable":[{"guid":5,"name":"Tess","level":90,"race":"Pandaren","class":"Monk","class_id":10,
+   "race_id":24,"faction":"neutral","online":false,"guild":null,"bot":false,"account":57}]},"session_expires":1797782000}
+```
+
+### Armory
+
+Every answer starts with `{"realm":"stable","source":"db","t":<ms>}`: it comes from the characters DB,
+which the core saves every 15 minutes and at logout (stats only at logout). Names come from the
+client DBC/DB2 files on the server (`lookups.py`), items from the world DB.
+
+| CLI | API | What |
+|---|---|---|
+| `farsight realms` | `GET /api/realms` | realm status: up/down, uptime, players online (admins: also bots and feed state) |
+| `farsight chars <realm> <prefix>` | `GET /api/{realm}/characters?q=` | character search (2+ letters) |
+| `farsight char <realm> <name>` | `GET /api/{realm}/character/{name}` | profile: title, guild, zone, item level, spec, gear (enchant, gems, reforge, transmog), talents and glyphs per spec group, professions, reputations, saved stats; `money` only for admins and the owner |
+| `farsight achievements <realm> <name> [--incomplete]` | `GET /api/{realm}/character/{name}/achievements?incomplete=1` | earned (with dates and points) and, with `incomplete`, achievements with progress: each criteria `counter` / `needed` |
+| `farsight char <realm> <name> --part collections` | `GET .../collections` | mounts (spells with the mounted aura), battle pets (account-wide), titles |
+| `farsight char <realm> <name> --part progression` | `GET .../progression` | current lockouts: bosses killed / left per instance and difficulty |
+| `farsight char <realm> <name> --part activity` | `GET .../activity?limit=50` | achievements, guild news about the character, and (admins, DEV) epic+ loot, level-ups and boss kills from the feed |
+| `farsight guild <realm> "<name>"` | `GET /api/{realm}/guild/{name}`, `GET /api/{realm}/guilds?q=` | level, leader, MOTD, ranks, roster (with guild reputation, last seen), news, perks, guild achievements |
+| `farsight items <realm> 2589,6948` | `GET /api/{realm}/items?ids=` | tooltip data: quality, item level, slot, stats, spells, sockets, set, bonding, icon |
+| `farsight calendar <realm>` | `GET /api/{realm}/calendar` | events from a week ago on, with invites; players see only events they created or are invited to |
+| `farsight talents [class]` | `GET /api/talents`, `GET /api/talents/{class}` | talent calculator data: specs, the 18 talents (tier, column, spell, text), major/minor glyphs |
+| | `GET /icons/{name}.webp` | 56 px icons made by `data/extract_icons.py` |
+
+`farsight char dev Keluri` (shortened):
+
+```json
+{"realm":"dev","source":"db","t":1797177300000,"character":{"guid":39,"name":"Keluri","level":90,"race":"Gnome",
+ "class":"Rogue","class_id":4,"faction":"alliance","online":true,"bot":true,"title":null,
+ "guild":{"id":2,"name":"Storm Order","rank":"Initiate"},"zone":{"id":5841,"name":"Kun-Lai Summit"},
+ "map":{"id":870,"name":"Pandaria"},"item_level":488.6,"achievement_points":580,"money":87694095,
+ "spec":{"id":259,"name":"Assassination","icon":"ability_rogue_eviscerate"},
+ "gear":[{"slot":"head","slot_id":0,"item":{"id":105636,"name":"Kor'kron Elite Skullmask","quality":"epic","item_level":572,
+   "slot":"Head","stats":[{"type":3,"name":"Agility","value":2243,"primary":true}],"sockets":["Meta","Yellow"],
+   "icon":"inv_helm_leather_raidrogue_n_01"},"enchant":null,"gems":[],"reforge":null,"transmog":null}],
+ "talent_groups":[{"index":0,"active":true,
+   "talents":[{"tier":0,"column":2,"id":108209,"name":"Shadow Focus","icon":"rogue_shadowfocus"}],
+   "glyphs":[{"id":714,"spell":63249,"type":"major","name":"Glyph of Vendetta"}]}],
+ "professions":[{"id":182,"name":"Herbalism","value":600,"max":600,"kind":"primary"}],
+ "reputations":[{"id":69,"name":"Darnassus","parent":"Alliance","standing":14193,"rank":"Honored","value":5193,"max":12000,"at_war":false}],
+ "stats":null,"titles_known":0,"honorable_kills":9}}
+```
+
+### Auction House
+
+| CLI | API | What |
+|---|---|---|
+| `farsight ah <realm> [text] [--faction horde] [--quality 3] [--class 4] [--min-level] [--max-level] [--item] [--sort buyout\|name\|level\|time] [--limit 50]` | `GET /api/{realm}/ah?q=&house=&quality=&item_class=&subclass=&min_level=&max_level=&item=&sort=&limit=&offset=` | current auctions (cached 60 s) with item, house (from the auctioneer's faction), bid, buyout, seller, `ahbot` / `bot_seller` flags; `houses` counts per house |
+| `farsight ah-history <realm> <item> [--days 14]` | `GET /api/{realm}/ah/history/{item}?days=` | price history: `[t, house, listed, min_buyout, median_buyout]` per unit, sampled hourly (a row only when something changed), kept 30 days |
+
+`farsight ah stable linen --faction horde --limit 1`:
+
+```json
+{"realm":"stable","source":"db","t":1797177455887,"cache_s":60,"total":46,"offset":0,
+ "auctions":[{"id":44737,"house":"horde","item":2589,"name":"Linen Cloth","quality":"common","quality_id":1,"item_level":5,
+   "required_level":0,"class":7,"subclass":5,"icon":"inv_fabric_linen_01","count":1,"bid":553,"has_bid":false,
+   "buyout":624,"expires":1797195893,"seller":"Snipe","ahbot":true,"bot_seller":true}],
+ "houses":{"alliance":14981,"horde":14991,"neutral":14985}}
+```
+
+The page is `/armory` (hash routes: `#/char/<realm>/<name>/<tab>`, `#/guild/<realm>/<name>`,
+`#/ah?...`, `#/calendar`, `#/talents/<class>?s=<spec>&t=<6 digits, 0 = none, 1-3 = column>&g=<glyph ids>`,
+`#/realms`). Item tooltips compare with a chosen character's equipped item in that slot.

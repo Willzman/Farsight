@@ -83,6 +83,9 @@ def register(app, ctx, require_user, require_admin) -> None:
         if len(q.strip()) < 2:
             raise HTTPException(400, "give at least 2 letters: q=<name>")
         rows = await run(armory.search, realm, q.strip(), limit)
+        if not who.admin:
+            for r in rows:
+                r.pop("account", None)
         return {**envelope(realm), "count": len(rows), "characters": rows}
 
     @app.get("/api/{realm}/character/{name}")

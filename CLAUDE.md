@@ -64,7 +64,7 @@ farsight/
                 crash watcher, alerts, wait API) and the `farsight` CLI (farsight/cli.py, stdlib only)
   deploy/       systemd unit, update.sh
   web/          viewer UI
-  data/         client-data extraction + cross-check scripts (output gitignored)
+  data/         client-data extraction (extract_maps.py tiles, extract_icons.py icons) + cross-checks (output gitignored)
   client/       headless 5.4.8 client
   runner/       test scenarios + reports
   docs/         PLAN.md, ARCHITECTURE.md, API.md

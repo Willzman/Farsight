@@ -144,7 +144,14 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
    tar -C data/out -cf - tiles | ssh william@192.168.1.205 "tar -C ~/farsight/var -xf -"
    ```
    Map, zone and area names come from the DBCs the server already has (`~/skyfire/data/dbc`).
-8. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
+8. **Icons** for the Armory (items, spells, achievements), also made on the PC, never committed:
+
+   ```
+   .venv/Scripts/python -I data/extract_icons.py --client "C:/WoW-5.4.8-18414-enUS" --out data/out/icons
+   tar -C data/out -cf - icons | ssh william@192.168.1.205 "tar -C ~/farsight/var -xf -"
+   ```
+
+9. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
    nightly backup script (restore: `zcat FILE | sqlite3 farsight.db`).
 
 Updating: `~/farsight/deploy/update.sh` (pull, install, restart, health check, rolls back to the
