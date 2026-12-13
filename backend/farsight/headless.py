@@ -703,13 +703,14 @@ class HeadlessClients:
         return res
 
     async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,
-                   target_self: bool = False) -> dict:
+                   target_self: bool = False, face: bool = True) -> dict:
         s = self._acting(sid)
         w = s["world"]
         target = 0
         if target_spawn:
             target, info = await asyncio.to_thread(self._npc, s["realm"], w, target_spawn, None)
-            await self._face_point(w, info["spawn_pos"])   # turn to it first, as a player would
+            if face:
+                await self._face_point(w, info["spawn_pos"])   # turn to it first, as a player would
         elif target_self:
             target = w.character.guid
         try:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 from pathlib import Path
@@ -324,7 +325,17 @@ class Runner:
                                + (f" (reason {res['code']})" if res.get("code") is not None else ""), res)
             return res
         if do == "cast":
-            res = await hc.cast(ctx["sid"], actor, int(st["spell"]), st.get("target_spawn"), bool(st.get("self")))
+            spawn = st.get("target_spawn")
+            if st.get("target_entry"):
+                c = self._nearest_live(ctx, int(st["target_entry"]), float(st.get("range", 40)))
+                spawn = c["spawn"]
+                w = self._world(ctx)
+                p = w.position
+                await hc.face(ctx["sid"], actor, None, math.atan2(c["pos"][1] - p["y"], c["pos"][0] - p["x"]))
+            res = await hc.cast(ctx["sid"], actor, int(st["spell"]), spawn, bool(st.get("self")),
+                                face=not st.get("target_entry"))
+            if st.get("target_entry"):
+                res["target_spawn"] = spawn
             if not res.get("ok") and not st.get("expect"):
                 raise StepFail(f"cast {st['spell']}: {res.get('result')}")
             return res
@@ -349,6 +360,22 @@ class Runner:
             ctx["combat"], ctx["combat_summary"] = None, summary
             return summary
         raise StepError(f"unknown step {do!r}")
+
+    def _nearest_live(self, ctx: dict, entry: int, max_dist: float) -> dict:
+        """The nearest living creature of an entry around the test character, from the live feed."""
+        f = self.fs.feeds[ctx["realm"]]
+        w = self._world(ctx)
+        p = w.position
+        best, bd = None, max_dist
+        for c in (f.snapshot or {}).get("creatures", []):
+            if c.get("entry") != entry or not c.get("alive") or c.get("map") != p.get("map") or not c.get("spawn"):
+                continue
+            d = math.dist(c["pos"][:3], (p["x"], p["y"], p["z"]))
+            if d <= bd:
+                best, bd = c, d
+        if not best:
+            raise StepFail(f"no living creature {entry} within {max_dist:.0f} yards in the live feed")
+        return best
 
     async def _wait(self, ctx: dict, st: dict) -> dict:
         realm = ctx["realm"]
