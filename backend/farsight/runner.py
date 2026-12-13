@@ -31,6 +31,7 @@ from .names import QUEST_STATUS
 from .store import now_ms
 from .waiter import STATE_KEYS, Waiter, event_matches, state_matches
 
+SWEEP_BEFORE = "sweep-before"   # DEV as it was before the last sweep (put back after it)
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -574,9 +575,19 @@ class Runner:
 
     async def _sweep(self, sid: int, actor: str, realm: str, baseline: str | None, scenarios: list[dict]) -> None:
         notes = []
+        put_back = None
         try:
             if baseline:
                 await self.fs.headless.shutdown_realm_sessions(realm)
+                if self.cfg.sweep_put_back:
+                    # keep the realm's own state (players' and bots' progress) to put back after the tests
+                    dv = self.fs.devtools
+                    if any(s["name"] == SWEEP_BEFORE for s in dv.snapshots()):
+                        dv.delete(f"sweep:{actor}", SWEEP_BEFORE)
+                    await asyncio.to_thread(dv.save, f"sweep:{actor}", SWEEP_BEFORE,
+                                            f"DEV before sweep {sid}; put back after it")
+                    put_back = SWEEP_BEFORE
+                    notes.append(f"saved DEV as {SWEEP_BEFORE}")
                 res = await asyncio.to_thread(self.fs.devtools.restore, f"sweep:{actor}", baseline, True)
                 notes.append(f"restored {baseline} in {res['seconds']} s")
                 if not await self._wait_realm(realm, 600):
@@ -591,11 +602,26 @@ class Runner:
             log.exception("sweep %s", sid)
             notes.append(f"stopped: {e}")
             status = "error"
+        if put_back:
+            try:
+                await self.fs.headless.shutdown_realm_sessions(realm)
+                res = await asyncio.to_thread(self.fs.devtools.restore, f"sweep:{actor}", put_back, True)
+                notes.append(f"put DEV back ({put_back}) in {res['seconds']} s")
+                if not await self._wait_realm(realm, 600):
+                    notes.append("the DEV realm did not come back within 10 minutes of putting it back")
+                    status = "error"
+            except Exception as e:  # noqa: BLE001
+                log.exception("sweep %s put back", sid)
+                notes.append(f"PUT BACK FAILED: {e}; DEV is still on the baseline, restore {put_back} by hand")
+                status = "error"
         rows = self.store.q("SELECT status, COUNT(*) AS n FROM test_runs WHERE sweep=? GROUP BY status", (sid,))
         summary = {r["status"]: r["n"] for r in rows}
         self.store.exec("UPDATE sweeps SET t_end=?, status=?, summary=?, notes=? WHERE id=?",
                         (now_ms(), status, json.dumps(summary), json.dumps(notes), sid))
-        if summary.get("fail") or summary.get("error"):
+        if status == "error" and put_back and any("PUT BACK FAILED" in n for n in notes):
+            self.fs.alerts.raise_("test_sweep", realm, "error",
+                                  f"sweep {sid}: couldn't put DEV back; restore snapshot {put_back}", {"sweep": sid})
+        elif summary.get("fail") or summary.get("error"):
             self.fs.alerts.raise_("test_sweep", realm, "warning",
                                   f"sweep {sid}: {summary.get('fail', 0)} failed, {summary.get('error', 0)} errored "
                                   f"of {sum(summary.values())}", {"sweep": sid})

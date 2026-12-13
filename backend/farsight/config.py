@@ -81,6 +81,7 @@ class Config:
     sweep_time: str = ""              # "HH:MM" local time for the nightly sweep; "" = no schedule
     sweep_baseline: str = ""          # DEV snapshot restored before each sweep; "" = no restore
     sweep_tags: list[str] = field(default_factory=list)  # only scenarios with one of these tags; [] = all nightly
+    sweep_put_back: bool = True       # after a sweep with a baseline, restore DEV as it was before the sweep
     issues_repo: str = ""             # GitHub repository for known issues; "" = keep them in Farsight only
     issues_token_file: str = ""       # file holding a fine-grained token (Issues: read and write on issues_repo)
     issues_label: str = "farsight-test"
@@ -183,6 +184,7 @@ def load(path: str | None = None) -> Config:
         sweep_time=str(raw.get("runner", {}).get("sweep_time", "")),
         sweep_baseline=str(raw.get("runner", {}).get("sweep_baseline", "")),
         sweep_tags=[str(t) for t in raw.get("runner", {}).get("sweep_tags", [])],
+        sweep_put_back=bool(raw.get("runner", {}).get("sweep_put_back", True)),
         issues_repo=str(raw.get("issues", {}).get("repo", "")),
         issues_token_file=str(Path(raw.get("issues", {}).get("token_file", "")).expanduser()) if raw.get("issues", {}).get("token_file") else "",
         issues_label=str(raw.get("issues", {}).get("label", "farsight-test")),

@@ -79,7 +79,9 @@ def register(app, ctx, require_admin) -> None:
         baseline = b.get("baseline", ctx.cfg.sweep_baseline or None)
         if baseline and not b.get("confirm"):
             return env(needs_confirm=True, message=f"the sweep restores DEV snapshot {baseline!r} first (every DEV "
-                       "character is replaced and the DEV realm restarts); pass confirm=true, or baseline=null")
+                       "character is replaced and the DEV realm restarts"
+                       + ("; DEV is put back as it was afterwards, with a second restart" if ctx.cfg.sweep_put_back else "")
+                       + "); pass confirm=true, or baseline=null")
         tags = b.get("tags")
         return env({'realm': realm}, await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None)))
 
