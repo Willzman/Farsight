@@ -175,10 +175,16 @@ def main(argv=None) -> None:
     p.add_argument("--item", type=int)
     p.add_argument("--subclass", type=int)
     p.add_argument("--sort", choices=["rarity", "name", "level", "ilvl", "time", "seller", "bid", "buyout", "unit",
-                                      "count"], default="unit", help="default: buyout per item")
+                                      "count", "upgrade"], default="unit", help="default: buyout per item")
     p.add_argument("--desc", action="store_true", help="reverse the sort")
     p.add_argument("--usable-by-class", type=int, help="only what this class id can use")
     p.add_argument("--usable-level", type=int, help="with --usable-by-class: required level at most this")
+    p.add_argument("--compare", help="<realm>/<character>: score items as upgrades for them (Pawn-style)")
+    p.add_argument("--spec", type=int, help="with --compare: weights of this spec id instead of their active spec")
+    p.add_argument("--weights", help='with --compare: own weights, e.g. "Agility:1,Hit:0.7,Crit:0.4"')
+    p.add_argument("--upgrades-only", action="store_true", help="with --compare: only upgrades")
+
+    sub.add_parser("pawn", help="default Pawn-style stat weights per spec")
     p.add_argument("--limit", type=int, default=50)
     p = sub.add_parser("ah-history", help="price history of one item (sampled every 30 min)")
     p.add_argument("realm")
@@ -255,6 +261,8 @@ def main(argv=None) -> None:
                                           "max_level": a.max_level, "item": a.item, "sort": a.sort,
                                           "dir": "desc" if a.desc else "asc", "subclass": a.subclass,
                                           "usable_class": a.usable_by_class, "usable_level": a.usable_level,
+                                          "compare": a.compare, "spec": a.spec, "weights": a.weights,
+                                          "upgrades_only": 1 if a.upgrades_only else None,
                                           "limit": a.limit})
     elif a.cmd == "ah-history":
         out = call(f"/api/{a.realm}/ah/history/{a.item}", {"days": a.days})
@@ -264,6 +272,8 @@ def main(argv=None) -> None:
         out = call(f"/api/{a.realm}/calendar")
     elif a.cmd == "realms":
         out = call("/api/realms")
+    elif a.cmd == "pawn":
+        out = call("/api/pawn")
     elif a.cmd == "talents":
         out = call(f"/api/talents/{a.class_id}" if a.class_id else "/api/talents")
     elif a.cmd == "alerts":

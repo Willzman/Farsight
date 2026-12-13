@@ -11,6 +11,7 @@ import statistics
 import threading
 import time
 
+from . import pawn
 from .lookups import (BONDING, CALENDAR_TYPES, DIFFICULTY, EQUIP_SLOTS, GUILD_NEWS, INVENTORY_TYPES,
                       INVITE_STATUS, PRIMARY_STATS, QUALITY, SOCKET_COLORS, STATS, Lookups, rep_rank)
 
@@ -473,7 +474,8 @@ class Armory:
                   item_class: int | None = None, subclass: int | None = None, min_level: int | None = None,
                   max_level: int | None = None, item: int | None = None, sort: str = "unit",
                   limit: int = 100, offset: int = 0, desc: bool = False, usable_class: int | None = None,
-                  usable_level: int | None = None) -> dict:
+                  usable_level: int | None = None, pawn_ctx: tuple | None = None,
+                  upgrades_only: bool = False) -> dict:
         lk = self.lk.ensure()
         rows = self.auctions(realm)
         t = text.lower().strip()
@@ -499,6 +501,18 @@ class Armory:
                     return a["class"] == 4 and a["subclass"] not in (1, 2, 3, 4, 6)  # cosmetic, relics...
                 return True
             res = [a for a in res if usable(a)]
+        if pawn_ctx:  # (gear by slot, weights): score every result against what's equipped
+            gear, w = pawn_ctx
+            items = self.items(realm, {a["item"] for a in res})
+            scored = []
+            for a in res:
+                p = pawn.compare(items.get(a["item"]) or {}, gear, w)
+                if upgrades_only and not (p and p["diff"] > 0):
+                    continue
+                scored.append({**a, "pawn": p})
+            res = scored
+        elif sort == "upgrade":
+            sort = "unit"
         # like the in-game browse: click a column to sort, again to reverse; ties by name, then unit price
         BIG = 1 << 62
         unit = lambda a: (a["buyout"] or BIG) / max(1, a["count"])  # noqa: E731
@@ -513,6 +527,8 @@ class Armory:
             "buyout": lambda a: (a["buyout"] or BIG, a["name"] or ""),
             "unit": lambda a: (unit(a), a["name"] or ""),
             "count": lambda a: (a["count"], a["name"] or "", unit(a)),
+            # biggest upgrade first by default; items that aren't gear go last
+            "upgrade": lambda a: (-(a["pawn"]["diff"] if a.get("pawn") else -BIG), unit(a)),
         }
         key = keys.get(sort, keys["unit"])
         if desc and sort in ("buyout", "unit"):  # auctions without a buyout stay last either way

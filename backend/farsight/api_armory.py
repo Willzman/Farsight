@@ -14,6 +14,7 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from .armory import NotFound
+from . import pawn
 from .auth import Who
 from .store import now_ms
 
@@ -155,13 +156,64 @@ def register(app, ctx, require_user, require_admin) -> None:
                  item_class: int | None = None, subclass: int | None = None, min_level: int | None = None,
                  max_level: int | None = None, item: int | None = None, sort: str = "unit", limit: int = 50,
                  offset: int = 0, dir: str = "asc", usable_class: int | None = None, usable_level: int | None = None,
-                 who: Who = Depends(require_user)):
+                 compare: str | None = None, spec: int | None = None, weights: str | None = None,
+                 upgrades_only: int = 0, who: Who = Depends(require_user)):
         realm = realm_for(who, realm)
         if house and house not in ("alliance", "horde", "neutral"):
             raise HTTPException(400, "house is alliance, horde or neutral")
+        pctx, pinfo = None, None
+        if compare:
+            gear, pinfo = await pawn_setup(who, compare, spec, weights)
+            pctx = (gear, pinfo["weights"])
         res = await run(armory.ah_search, realm, q, house, quality, item_class, subclass, min_level, max_level,
-                        item, sort, limit, max(0, offset), dir == "desc", usable_class, usable_level)
-        return {**envelope(realm), "cache_s": 60, **res}
+                        item, sort, limit, max(0, offset), dir == "desc", usable_class, usable_level, pctx,
+                        bool(upgrades_only))
+        return {**envelope(realm), "cache_s": 60, **({"pawn": pinfo} if pinfo else {}), **res}
+
+    char_cache: dict = {}
+
+    async def pawn_setup(who: Who, compare: str, spec: int | None, weights: str | None):
+        """compare = '<realm>/<character>': that character's gear by slot and the weights to use."""
+        crealm, _, cname = compare.partition("/")
+        if not cname:
+            raise HTTPException(400, "compare is <realm>/<character>")
+        crealm = realm_for(who, crealm)
+        key = (crealm, cname.lower(), who.account, who.admin)
+        hit = char_cache.get(key)
+        if not hit or time.time() - hit[0] > 60:
+            hit = (time.time(), await run(armory.character, crealm, cname, who.account, who.admin))
+            char_cache[key] = hit
+            if len(char_cache) > 200:
+                char_cache.clear()
+        c = hit[1]
+        sid, w = pawn.weights_for(spec or (c.get("spec") or {}).get("id"), c.get("class_id"))
+        if weights:
+            try:
+                w = pawn.parse_weights(weights)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        gear = {g["slot"]: g["item"] for g in c.get("gear") or [] if g.get("item")}
+        return gear, {"character": c["name"], "realm": crealm, "class_id": c.get("class_id"), "spec": sid,
+                      "custom_weights": bool(weights), "weights": w,
+                      "equipped": {s: pawn.score(it, w) for s, it in gear.items()}}
+
+    @app.get("/api/pawn")
+    async def pawn_weights(who: Who = Depends(require_user)):
+        return {"stats": pawn.KEYS, "specs": {str(k): v for k, v in pawn.WEIGHTS.items()},
+                "class_default_spec": pawn.CLASS_DEFAULT}
+
+    @app.get("/api/{realm}/items/pawn")
+    async def items_pawn(realm: str, ids: str, compare: str, spec: int | None = None, weights: str | None = None,
+                         who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        try:
+            idl = [int(x) for x in ids.split(",") if x.strip()][:200]
+        except ValueError:
+            raise HTTPException(400, "ids are numbers")
+        gear, info = await pawn_setup(who, compare, spec, weights)
+        items = await run(armory.items, realm, idl)
+        return {**envelope(realm), "pawn": info,
+                "items": {str(i): pawn.compare(items.get(i) or {}, gear, info["weights"]) for i in idl}}
 
     @app.get("/api/{realm}/ah/history/{item}")
     async def ah_history(realm: str, item: int, days: float = 14, who: Who = Depends(require_user)):
