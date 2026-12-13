@@ -471,9 +471,19 @@ At most 3 sessions, one per account; closed after 30 min idle / 4 h. Every step 
 | `POST /api/client/sessions/{id}/enter` `{name}` | `farsight client enter ID NAME` | enter the world |
 | `POST /api/client/sessions/{id}/chat` `{channel, text, to}` | `farsight client say ID TEXT [--channel guild] [--to NAME]` | say, yell, guild, officer, party, whisper |
 | `GET /api/client/sessions/{id}/events?since=&kind=&limit=` | `farsight client events ID [--kind chat]` | chat received, login, disconnects, parse errors |
-| `GET /api/client/sessions/{id}/packets` | `farsight client packets ID` | server packet counts, unknown opcodes |
+| `GET /api/client/sessions/{id}/packets` | `farsight client packets ID` | server packet counts, unknown opcodes, and `id_checks`: the spell, item and map ids seen in incoming packets (known spells, learned spells, cast failures, item pushes, AH notifications, login and far teleports), with any the client's own files don't have (`not_in_client`; items in `item_template` only are marked `server_only`) |
 | `POST /api/client/sessions/{id}/logout` | `farsight client logout ID` | back to the character list |
 | `DELETE /api/client/sessions/{id}` | `farsight client close ID` | log out and disconnect |
+
+`farsight client packets 1` (trimmed), after `testchar Fswarlock --race 1 --class 9 --level 90 --gear 463`:
+```json
+{"id":1,"counts":{"SMSG_UPDATE_OBJECT":412,"…":0},"unknown_opcodes":{},
+ "id_checks":{"spell":{"seen":164,"not_in_client":[]},"item":{"seen":15,"not_in_client":[]},
+              "map":{"seen":2,"not_in_client":[]},
+              "note":"creature and quest ids are not checked: the 5.4.8 client has no file for them (it asks the server)"}}
+```
+New events: `item_push` (`item`, `count`, `in_bags`, `received`, `created`), `learned_spell` (`spells`),
+`equip_error` (`result`, `item_guid`), `teleported` (`map`, `x`, `y`, `z`, `far`).
 
 `farsight client open`:
 ```json

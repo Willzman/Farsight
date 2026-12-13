@@ -23,7 +23,8 @@ Status: **done** (2026-12-13). API and CLI in `docs/API.md`; page at `http://far
 - **Armory** (`armory.py`, `api_armory.py`, `web/armory.*`):
   - Profile: gear with enchants, gems, reforges and transmog; item level; spec; talents and glyphs per
     spec group; professions; reputations; saved stats; guild; zone.
-  - Achievements, including in-progress criteria (CriteriaTree walk; statistics left out).
+  - Achievements, including in-progress criteria (CriteriaTree walk). Statistics (counter
+    achievements) were added on 2026-12-13: a Statistics tab and `/statistics`.
   - Collections: mounts, battle pets, titles.
   - Raid and dungeon lockouts, with bosses killed and left.
   - Activity feed: achievements and guild news; for admins on DEV, also loot, level-ups and boss

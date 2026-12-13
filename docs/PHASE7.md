@@ -36,7 +36,15 @@ Opcode numbers are generated from the fork's `Opcodes.cpp` by `client/tools/gen_
 Incoming packets are checked:
 - the sizes fit the layout, and the character list has no bytes left over;
 - opcodes not in the table are counted (`unknown_opcodes`);
-- a parse error becomes an event and does not end the session.
+- a parse error becomes an event and does not end the session;
+- (since 2026-12-13) spell, item and map ids in the packets the client reads are checked against the
+  client's own files through the backend's `ClientData` (`packets` → `id_checks`). Creature and quest
+  ids can't be: the 5.4.8 client has no file for them. Tested with a new warlock: 164 spells, 15 items
+  and 2 maps seen, none missing.
+
+Since 2026-12-13 the client also answers teleports (SMSG_MOVE_TELEPORT → CMSG_MOVE_TELEPORT_ACK,
+SMSG_NEW_WORLD → MSG_MOVE_WORLDPORT_ACK), runs GM commands as chat for Farsight's own GM character
+(`reset`, `testchar`), and equips items (`client equip`).
 
 Movement is a straight line at run speed. There is no path finding and no ground following, and the
 server takes the client's positions as they are. So move, interact and cast are testing tools for
