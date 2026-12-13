@@ -29,12 +29,13 @@ def world_to_px(x: float, y: float, z: int) -> tuple[float, float]:
 
 def render(tiles_dir: Path, map_id: int, cx: float, cy: float, radius: float, size: int,
            players: list[dict], creatures: list[list], trail: list[list] | None = None,
-           highlight: str | None = None, title: str = "", floors: list[dict] | None = None) -> bytes:
+           highlight: str | None = None, title: str = "", floors: list[dict] | None = None,
+           prefer_floor: bool = False) -> bytes:
     radius = max(10.0, min(radius, 20000.0))
     size = max(128, min(size, 2048))
     want_ppy = size / (2 * radius)                      # pixels per yard wanted
     native_ppy = TILE / ADT                             # at zoom 6
-    floor_mode = not (tiles_dir / str(map_id)).is_dir() and bool(floors)
+    floor_mode = bool(floors) and (prefer_floor or not (tiles_dir / str(map_id)).is_dir())
     z = max(0, min(9 if floor_mode else NATIVE_ZOOM, math.ceil(NATIVE_ZOOM + math.log2(want_ppy / native_ppy))))
     ppy = native_ppy * 2 ** (z - NATIVE_ZOOM)
     pcx, pcy = world_to_px(cx, cy, z)

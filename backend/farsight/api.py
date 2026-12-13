@@ -192,7 +192,8 @@ def create_app(ctx) -> FastAPI:
         title = f"{realm} {ctx.game.map_name(map) or map}" + (f" - {p['name']}" if p else f" ({x:.0f}, {y:.0f})")
         floors = [w for w in manifest().get("worldmap", []) if w["map"] == map and w["kind"] == "floor"]
         png = await asyncio.to_thread(render, tiles_dir, map, x, y, radius, size, players, view["creatures"],
-                                      trail, char, title, floors)
+                                      trail, char, title, floors,
+                                      ctx.game.maps.get(map, {}).get("type") in ("dungeon", "raid", "scenario"))
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store",
                         "X-Farsight-Data-Age": str(f.data_age_s())})
 

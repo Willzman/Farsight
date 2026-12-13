@@ -147,7 +147,7 @@ function drawArt(fit) {
   const wm = m.worldmap || [];
   const floors = wm.filter((w) => w.kind === "floor");
   const hasTiles = m.tiles && m.tiles.count;
-  if (floors.length && !hasTiles) {   // dungeon or raid: show the chosen floor
+  if (floors.length && (!hasTiles || ["dungeon", "raid", "scenario"].includes(m.type))) {   // instance: show the floor
     const f = floors.find((x) => x.file === $("floorSel").value) || floors[0];
     gArt.addLayer(L.imageOverlay(f.url, artBounds(f), { opacity: 1 }));
     if (fit) map.fitBounds(artBounds(f));
