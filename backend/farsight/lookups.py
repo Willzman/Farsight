@@ -85,8 +85,9 @@ class Db2:
 
 
 class Lookups:
-    def __init__(self, dbc_dir: str):
+    def __init__(self, dbc_dir: str, icons_dir: str | None = None):
         self.dir = Path(dbc_dir).expanduser()
+        self.icons_dir = Path(icons_dir).expanduser() if icons_dir else None
         self.db2_dir = self.dir.parent / "db2"
         self._lock = threading.Lock()
         self.loaded = False
@@ -309,5 +310,14 @@ class Lookups:
         g = self.glyphs.get(gid)
         if not g:
             return None
-        name = (self.spells.get(g["spell"]) or ("",))[0]
-        return {**g, "name": name, "description": (self.spells.get(g["spell"]) or ("", "", 0))[1]}
+        s = self.spells.get(g["spell"]) or ("", "", 0)
+        return {**g, "name": s[0], "description": s[1], "icon": self.glyph_icon(gid)}
+
+    def glyph_icon(self, gid: int) -> str:
+        """GlyphProperties' own icon is a spellbook rune texture (not in Interface\Icons), so use the
+        glyph spell's icon, else the inscription icon glyph items have."""
+        g = self.glyphs.get(gid) or {}
+        icon = self.spell(g.get("spell", 0))["icon"]
+        if icon and (not self.icons_dir or (self.icons_dir / f"{icon}.webp").is_file()):
+            return icon
+        return "inv_inscription_tradeskill01"

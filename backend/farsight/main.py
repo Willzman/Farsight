@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import logging
 import socket
+from pathlib import Path
 
 import uvicorn
 
@@ -39,7 +40,7 @@ class Farsight:
         self.game = GameData(cfg.dbc_dir)
         for f in self.feeds.values():
             f.game = self.game
-        self.lookups = Lookups(cfg.dbc_dir)
+        self.lookups = Lookups(cfg.dbc_dir, str(Path(cfg.tiles_dir).parent / "icons"))
         self.armory = Armory(cfg, self.names, self.lookups, self.game)
         files = []
         for k, r in cfg.realms.items():
