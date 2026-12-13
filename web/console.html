@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Farsight console</title>
+<link rel="stylesheet" href="/static/armory.css">
+<link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+<header id="top">
+  <a class="brand" href="#/">Farsight</a>
+  <nav>
+    <a href="#/" data-nav="cmd">Commands</a>
+    <a href="#/why" data-nav="why">Why</a>
+    <a href="#/dev" data-nav="dev">Dev tools</a>
+    <a href="#/log" data-nav="log">Log</a>
+    <a href="/map">Live map</a>
+    <a href="/armory">Armory</a>
+  </nav>
+  <span class="spacer"></span>
+  <select id="realmSel" title="Realm"></select>
+  <form method="post" action="/logout"><button class="link" title="Sign out">Sign out</button></form>
+</header>
+<main id="view"><p class="muted">Loading…</p></main>
+<script src="/static/console.js"></script>
+</body>
+</html>

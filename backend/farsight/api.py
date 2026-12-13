@@ -123,7 +123,7 @@ def create_app(ctx) -> FastAPI:
         ctx.store.audit(ip, "login", {"role": who.role, "account": who.account, "user": user[:32] or "token"})
         if nxt == "/":
             nxt = "/map" if who.admin else "/armory"
-        elif not who.admin and not nxt.startswith("/armory"):
+        elif not who.admin and not nxt.startswith("/armory"):  # players never land on /map or /console
             nxt = "/armory"
         resp = RedirectResponse(nxt, 303)
         resp.set_cookie(COOKIE, ctx.sessions.issue(who.role, who.account), max_age=SESSION_DAYS * 86400,
@@ -150,6 +150,15 @@ def create_app(ctx) -> FastAPI:
             return RedirectResponse("/login?next=" + urllib.parse.quote(str(request.url.path) + (
                 "?" + request.url.query if request.url.query else "")), 303)
         return FileResponse(web_dir / "map.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/console", response_class=HTMLResponse)
+    async def console_page(request: Request):
+        role = role_of(request.headers, request.cookies)
+        if role == "player":
+            return RedirectResponse("/armory", 303)
+        if not role:
+            return RedirectResponse("/login?next=/console", 303)
+        return FileResponse(web_dir / "console.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/static/{path:path}")
     async def static(path: str, _=Depends(require_user)):

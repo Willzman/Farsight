@@ -212,12 +212,12 @@ class Commands:
                 rule, _ = stable_rule(c, self.allowlist)
                 if rule.confirm and not confirm:
                     res.update(needs_confirm=True, message=f"'{rule.key}' needs confirm=true")
-                    return res
-            client = self.clients.get(realm)
-            if not client:
-                raise Refused(f"commands are off for {realm} (no ra_port in config)")
-            out = client.run(c)
-            res.update(ok=True, output=out)
+            if not res.get("needs_confirm"):
+                client = self.clients.get(realm)
+                if not client:
+                    raise Refused(f"commands are off for {realm} (no ra_port in config)")
+                out = client.run(c)
+                res.update(ok=True, output=out)
         except Refused as e:
             res.update(refused=True, error=str(e))
         except (OSError, RuntimeError) as e:

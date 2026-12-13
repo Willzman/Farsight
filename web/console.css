@@ -1,0 +1,16 @@
+.out { white-space: pre-wrap; font: 12px/1.45 ui-monospace, Consolas, monospace; background: #0b0d10; border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; margin: 6px 0 14px; max-height: 360px; overflow: auto; }
+.cmdrow { display: flex; gap: 8px; margin: 10px 0; }
+.cmdrow input { flex: 1; font: 14px ui-monospace, Consolas, monospace; }
+.entry { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.entry .meta { color: var(--muted); font-size: 12px; }
+.bad { color: #ff6b6b; }
+.good { color: #6bdc8b; }
+.warn { color: #ffcf5c; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { border: 1px solid var(--line); border-radius: 12px; padding: 2px 9px; font-size: 12px; cursor: pointer; background: #111317; color: var(--text); }
+.chip:hover { border-color: var(--accent); }
+table.kv td:first-child { color: var(--muted); padding-right: 12px; white-space: nowrap; vertical-align: top; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+form.inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+form.inline input[type=number] { width: 90px; }

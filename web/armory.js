@@ -519,6 +519,7 @@ async function realms() {
   rs.hidden = S.me.realms.length < 2;
   rs.onchange = () => { S.realm = rs.value; localStorage.setItem("farsight.realm", S.realm); route(); };
   $("mapLink").hidden = !S.me.can_see_map;
+  $("consoleLink").hidden = !S.me.can_see_map;
   $("searchForm").onsubmit = (e) => { e.preventDefault(); location.hash = "#/search?q=" + enc($("searchBox").value.trim()); };
   try {
     const c = JSON.parse(localStorage.getItem("farsight.compare") || "null");
