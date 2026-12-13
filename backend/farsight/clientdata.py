@@ -525,8 +525,10 @@ class DataChecks:
         tmpl = "creature_template" if kind == "creature" else "gameobject_template"
         pool = "pool_creature" if kind == "creature" else "pool_gameobject"
         ev = "game_event_creature" if kind == "creature" else "game_event_gameobject"
+        trig = "(t.flags_extra & 128) <> 0" if kind == "creature" else "0"  # CREATURE_FLAG_EXTRA_TRIGGER
         rows = self.q(w, f"SELECT s.guid, s.id, s.map, s.spawnMask, s.phaseId, s.phaseGroup, s.position_x AS x, "
                          f"s.position_y AS y, s.position_z AS z, t.name, (p.guid IS NOT NULL) AS pooled, "
+                         f"COALESCE({trig}, 0) AS `trigger`, "
                          f"(e.guid IS NOT NULL) AS event FROM {kind} s LEFT JOIN {tmpl} t ON t.entry = s.id "
                          f"LEFT JOIN (SELECT DISTINCT guid FROM {pool}) p ON p.guid = s.guid "
                          f"LEFT JOIN (SELECT DISTINCT guid FROM {ev}) e ON e.guid = s.guid")
@@ -587,17 +589,21 @@ class DataChecks:
                             "x": round(a["x"], 1), "y": round(a["y"], 1), "z": round(a["z"], 1),
                             "phase": a["phaseId"], "count": len(members),
                             "all_pooled_or_event": all(m["pooled"] or m["event"] for m in members),
+                            "all_triggers": all(m["trigger"] for m in members),
                             "spawns": [{"guid": m["guid"], "entry": m["id"], "name": m["name"],
                                         "spawn_mask": m["spawnMask"], "pooled": bool(m["pooled"]),
-                                        "event": bool(m["event"])} for m in members]})
-            res.sort(key=lambda g: (g["all_pooled_or_event"], -g["count"], g["map"]))
+                                        "event": bool(m["event"]), "trigger": bool(m["trigger"])}
+                                       for m in members]})
+            res.sort(key=lambda g: (g["all_pooled_or_event"], g["all_triggers"], -g["count"], g["map"]))
             return res
         dups, stacks = groups(dup_pairs), groups(stack_pairs)
-        extra = sum(g["count"] - 1 for g in dups if not g["all_pooled_or_event"])
+        real = [g for g in dups if not g["all_pooled_or_event"] and not g["all_triggers"]]
+        extra = sum(g["count"] - 1 for g in real)
         return {"realm": realm, "kind": kind, "map": map_id, "radius": radius, "stack_radius": stack_radius,
                 "spawns_checked": len(rows),
-                "duplicates": {"groups": len(dups), "extra_spawns": extra,
+                "duplicates": {"groups": len(dups), "real_groups": len(real), "extra_spawns": extra,
                                "pool_or_event_groups": sum(1 for g in dups if g["all_pooled_or_event"]),
+                               "trigger_groups": sum(1 for g in dups if g["all_triggers"] and not g["all_pooled_or_event"]),
                                "list": dups[:limit]},
                 "stacked": {"groups": len(stacks), "list": stacks[:limit]}}
 
@@ -632,8 +638,9 @@ class DataChecks:
     def density(self, realm: str, zone: str | int | None = None, map_id: int | None = None,
                 cell: float = 50.0, kind: str = "creature", factor: float = 4.0, min_flag: int = 20,
                 top: int = 30) -> dict:
-        """Spawns per `cell`-yard square. Flagged: count >= max(min_flag, factor x the median of the
-        non-empty cells). For a zone, only its world-map rectangle; for a map, the whole map."""
+        """Spawns per `cell`-yard square. `normal` leaves out invisible triggers, holiday (game event)
+        spawns and pool members (one of a pool is up at a time). Flagged: normal >= max(min_flag, factor x
+        the median normal count of the non-empty cells). For a zone, only its world-map rectangle."""
         cell = max(10.0, min(float(cell), 1000.0))
         z = None
         if zone is not None:
@@ -649,40 +656,47 @@ class DataChecks:
         cells = defaultdict(list)
         for r in rows:
             cells[(math.floor(r["x"] / cell), math.floor(r["y"] / cell))].append(r)
-        counts = [len(v) for v in cells.values()]
+        def normal(ms):
+            return sum(1 for m in ms if not (m["trigger"] or m["event"] or m["pooled"]))
+        counts = [normal(v) for v in cells.values() if normal(v)]
         med = statistics.median(counts) if counts else 0
         threshold = max(min_flag, math.ceil(factor * med))
         out = []
         for (cx, cy), members in cells.items():
             ents = Counter((m["id"], m["name"]) for m in members)
+            n = normal(members)
             out.append({"x": round((cx + 0.5) * cell, 1), "y": round((cy + 0.5) * cell, 1), "count": len(members),
-                        "flagged": len(members) >= threshold,
+                        "normal": n, "triggers": sum(1 for m in members if m["trigger"]),
+                        "event": sum(1 for m in members if m["event"]), "pooled": sum(1 for m in members if m["pooled"]),
+                        "flagged": n >= threshold,
                         "top": [{"entry": e, "name": n, "count": c} for (e, n), c in ents.most_common(3)]})
-        out.sort(key=lambda c: -c["count"])
+        out.sort(key=lambda c: (-c["normal"], -c["count"]))
         return {"realm": realm, "kind": kind, "map": map_id, "map_name": self.game.map_name(map_id),
                 "zone": ({"id": z["zone"], "name": z["name"]} if z else None), "cell": cell,
                 "spawns": len(rows), "cells": len(out), "median": med, "threshold": threshold,
                 "flagged": sum(1 for c in out if c["flagged"]), "top": out[:top],
-                "grid": [[c["x"], c["y"], c["count"]] for c in out]}
+                "grid_fields": ["x", "y", "count", "normal", "flagged"],
+                "grid": [[c["x"], c["y"], c["count"], c["normal"], int(c["flagged"])] for c in out]}
 
     def hotspots(self, realm: str, kind: str = "creature", cell: float = 50.0, min_count: int = 40,
                  limit: int = 100) -> dict:
-        """The most crowded cells on every map (dungeons included: packs there are normal, so the map
-        type is listed)."""
+        """The most crowded cells on every map, by normal spawns (no triggers, holiday or pool spawns).
+        Dungeons are included: packs there are normal, so the map type is listed."""
         cells = defaultdict(list)
         rows = self._spawns(realm, kind)
         for r in rows:
             cells[(r["map"], math.floor(r["x"] / cell), math.floor(r["y"] / cell))].append(r)
         out = []
         for (m, cx, cy), members in cells.items():
-            if len(members) < min_count:
+            n = sum(1 for mm in members if not (mm["trigger"] or mm["event"] or mm["pooled"]))
+            if n < min_count:
                 continue
             x, y = (cx + 0.5) * cell, (cy + 0.5) * cell
             ents = Counter((mm["id"], mm["name"]) for mm in members)
             mp = self.game.maps.get(m) or {}
             out.append({"map": m, "map_type": mp.get("type"), "zone": self._zone_name(m, x, y),
-                        "x": round(x, 1), "y": round(y, 1), "count": len(members),
-                        "top": [{"entry": e, "name": n, "count": c} for (e, n), c in ents.most_common(3)]})
-        out.sort(key=lambda c: -c["count"])
+                        "x": round(x, 1), "y": round(y, 1), "count": len(members), "normal": n,
+                        "top": [{"entry": e, "name": nm, "count": c} for (e, nm), c in ents.most_common(3)]})
+        out.sort(key=lambda c: -c["normal"])
         return {"realm": realm, "kind": kind, "cell": cell, "min_count": min_count, "spawns": len(rows),
                 "hotspots": len(out), "list": out[:limit]}
