@@ -140,7 +140,7 @@ modules/mod-farsight/
   in-vehicle / on-taxi flags, quest log (quest id + status, 25 slots, cheap).
 - Creatures within `Farsight.CreatureRadius` (default 60 yd) of any player, deduplicated, capped at
   `Farsight.MaxCreatures` (default 300): guid, entry, x y z, HP %, alive, in combat, target guid.
-- Bot AI state (strategies, current action) is **not** in the first version (Q4: later).
+- Bot AI state (strategies, last AI step, role, flags, travel point) was added on 2026-12-13 (Q4: later): a read-only `PlayerbotAI::GetStatusView()` in mod-playerbots, read by mod-farsight on the world thread (fork PR, `port/farsight-bot-state`).
 
 **Events**: the hooks in the table above, each with a sequence number, time, realm, type and small
 payload (ids, not names; the backend resolves names from the DB). Ring buffer of

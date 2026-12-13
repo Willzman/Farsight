@@ -166,6 +166,18 @@ Deep links: `/map?realm=dev&char=Keluri` (follow a character) or `/map?realm=dev
 Players in `/api/{realm}/players`, `/players/{name}` and the stream now carry `map_name`,
 `zone_name`, `area_name` (from the client DBCs the server already has).
 
+Bots (players with a mod-playerbots AI) carry `ai` in `/players/{name}` and the stream (since
+2026-12-13; the fork's `port/farsight-bot-state`): the last step of the bot's AI tick, its role, the
+combat (`co`) and non-combat (`nc`) strategies that are on, its quest/grind/stay/resting/follow flags,
+its travel point (`[map, x, y, z]` or null) and how long it has stood still:
+
+```json
+"ai":{"step":"combat","role":"damage","ticks":132,"still_s":0,
+      "co":["grind","dps","dps assist","threat","wait for attack","offheal","aoe","boost","avoid aoe"],
+      "nc":["food","loot","quests","grind"],"quests":true,"grind":true,"stay":false,"resting":false,
+      "follow":false,"travel":null}
+```
+
 `farsight spawns dev --map 870` (shortened):
 
 ```json
