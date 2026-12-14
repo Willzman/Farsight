@@ -7,6 +7,7 @@ files). Nothing here is committed: the files are read at runtime.
 from __future__ import annotations
 
 import logging
+import re
 import struct
 import threading
 from pathlib import Path
@@ -170,6 +171,16 @@ class Lookups:
                 t = {"id": r[0], "tier": r[2], "column": r[3], "spell": r[4], "class": r[8]}
                 self.talents[r[0]] = t
                 self.talent_by_spell[r[4]] = t
+        # which specs have which spells (SpecializationSpells: 1 spec, 2 spell, 3 spell it replaces)
+        self.spec_spells: dict[int, set[int]] = {}
+        self.spec_removes: dict[int, set[int]] = {}
+        d = self._dbc("SpecializationSpells")
+        if d:
+            for r in d.rows():
+                self.spec_spells.setdefault(r[2], set()).add(r[1])
+                if r[3]:
+                    self.spec_removes.setdefault(r[3], set()).add(r[1])
+        self._glyph_specs: dict[int, list[int] | None] = {}
         d = self._dbc("GlyphProperties")
         self.glyphs = {}
         if d:
@@ -326,7 +337,52 @@ class Lookups:
         if not g:
             return None
         s = self.spells.get(g["spell"]) or ("", "", 0)
-        return {**g, "name": s[0], "description": s[1], "icon": self.glyph_icon(gid)}
+        return {**g, "name": s[0], "description": s[1], "icon": self.glyph_icon(gid), "specs": self.glyph_specs(gid)}
+
+    def glyph_specs(self, gid: int) -> list[int] | None:
+        """The specs a glyph does something for, or None for all of the class's specs. From client data:
+        the glyph is named after a spell only some specs have (SpecializationSpells), e.g. Glyph of
+        Conflagrate -> Destruction; else its description names such a spell of two words or more.
+        Spell-family masks and one-word names were tried and dropped: they marked glyphs like Polymorph,
+        Ice Block or Power Word: Shield as one spec's."""
+        if gid in self._glyph_specs:
+            return self._glyph_specs[gid]
+        out = None
+        g = self.glyphs.get(gid)
+        cls = self.glyph_class(gid)
+        if g and cls:
+            specs = {s for s, v in self.specs.items() if v["class"] == cls and not v["pet"]}
+            fam = {v: k for k, v in self.FAMILY_CLASS.items()}.get(cls)
+            by_name: dict[str, set[int]] = {}
+            general: set[str] = set()
+            for sp, f in self.spell_family.items():
+                if f != fam:
+                    continue
+                n = (self.spells.get(sp) or ("",))[0].lower()
+                if not n:
+                    continue
+                have = self.spec_spells.get(sp, set()) & specs
+                if have:
+                    by_name.setdefault(n, set()).update(have)
+                elif not (self.spec_removes.get(sp, set()) & specs):
+                    general.add(n)
+            for sp, have in self.spec_spells.items():   # spec spells outside the class family (rare)
+                n = (self.spells.get(sp) or ("",))[0].lower()
+                if n and have & specs and self.spell_family.get(sp) != fam:
+                    by_name.setdefault(n, set()).update(have & specs)
+            name, desc = (self.spells.get(g["spell"]) or ("", "", 0))[:2]
+            base = re.sub(r"^glyph of (the )?", "", name.lower())
+            hit = by_name.get(base)
+            if not hit:
+                text = desc.lower()
+                hit = set()
+                for n, have in by_name.items():
+                    if " " in n and n not in general and re.search(r"(?<![a-z])" + re.escape(n) + r"(?![a-z])", text):
+                        hit |= have
+            if hit and hit != specs:
+                out = sorted(hit, key=lambda s: self.specs[s]["order"])
+        self._glyph_specs[gid] = out
+        return out
 
     def glyph_icon(self, gid: int) -> str:
         """GlyphProperties' own icon is a spellbook rune texture (not in Interface/Icons), so use the

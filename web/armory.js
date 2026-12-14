@@ -673,7 +673,9 @@ async function talents(cls, qs) {
     const share = `#/talents/${cls}?s=${st.spec}&t=${st.tiers.join("")}&g=${[...st.glyphs].join(".")}`;
     history.replaceState(null, "", share);
     const major = d.glyphs.filter((g) => g.type === "major"), minor = d.glyphs.filter((g) => g.type === "minor");
-    const gl = (list) => list.map((g) => `<div class="glyph ${st.glyphs.has(g.id) ? "on" : ""}" data-g="${g.id}" ${tipAttr(`<div class="n">${esc(g.name)}</div><div class="y">${esc((g.description || "").replace(/\$\w+/g, "X"))}</div>`)}>${icon(g.icon, "sm")} ${esc(g.name.replace(/^Glyph of (the )?/, ""))}</div>`).join("");
+    const specName = (id) => d.specs.find((s) => s.id === id)?.name || "";
+    const off = (g) => g.specs && !g.specs.includes(st.spec);
+    const gl = (list) => list.map((g) => `<div class="glyph ${st.glyphs.has(g.id) ? "on" : ""} ${off(g) ? "off" : ""}" data-g="${g.id}" ${tipAttr(`<div class="n">${esc(g.name)}</div>${g.specs ? `<div class="muted">${esc(g.specs.map(specName).join(", "))} only</div>` : ""}<div class="y">${esc((g.description || "").replace(/\$\w+/g, "X"))}</div>`)}>${icon(g.icon, "sm")} ${esc(g.name.replace(/^Glyph of (the )?/, ""))}</div>`).join("");
     view.innerHTML = `<h1 class="c${d.class.id}">${esc(d.class.name)} talents</h1>
       <div class="filters">${d.specs.map((s) => `<button class="${s.id === st.spec ? "on" : ""}" data-spec="${s.id}" style="${s.id === st.spec ? "border-color:var(--accent)" : ""}">${icon(s.icon, "sm")} ${esc(s.name)}</button>`).join("")}
         <span class="spacer"></span><button id="copy">Copy link</button><button id="reset">Reset</button></div>
