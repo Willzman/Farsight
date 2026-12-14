@@ -93,7 +93,7 @@ def register(app, ctx, require_admin) -> None:
 
     @app.get("/api/tests/prs/{number}")
     async def pr_report(number: int, _: str = Depends(require_admin)):
-        return env(rn.pr_report(number))
+        return env(await rn.pr_report(number))
 
     @app.get("/api/tests/sweeps")
     async def sweeps(limit: int = 20, _: str = Depends(require_admin)):

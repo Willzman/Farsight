@@ -825,16 +825,39 @@ class Runner:
         asyncio.create_task(self._sweep(sid, actor, realm, None, list(chosen.values()), notes), name=f"build-{sid}")
         return {"sweep": sid, "rev": rev, "branch": branch, "prs": prs, "scenarios": sorted(chosen)}
 
-    def pr_report(self, number: int) -> dict:
-        """The latest result of each scenario of a PR, and whether it ran on a build containing the PR."""
+    async def pr_report(self, number: int) -> dict:
+        """The latest result of each scenario of a PR on a build that contains the PR's head commit."""
+        head = None
+        if self.issues:
+            try:
+                head = ((await self.issues._gh("GET", f"/pulls/{number}")).get("head") or {}).get("sha")
+            except Exception as e:  # noqa: BLE001
+                log.warning("PR %s: %s", number, e)
+        if head:
+            await asyncio.to_thread(self._git, "fetch", "-q", "origin", timeout=120)
+        contains: dict[str, bool] = {}
+
+        async def has(rev: str) -> bool:
+            if rev not in contains:
+                r = await asyncio.to_thread(self._git, "merge-base", "--is-ancestor", head, rev)
+                contains[rev] = r.returncode == 0
+            return contains[rev]
         rows = []
         for sc in self.pr_scenarios([number]):
-            r = self.store.q("SELECT id, status, rev, branch, t_start, error FROM test_runs WHERE scenario=? "
-                             "AND status IN ('pass','fail','error') ORDER BY id DESC LIMIT 1", (sc["name"],))
+            runs = self.store.q("SELECT id, status, rev, branch, t_start, error FROM test_runs WHERE scenario=? "
+                                "AND status IN ('pass','fail','error') AND rev IS NOT NULL ORDER BY id DESC LIMIT 30",
+                                (sc["name"],))
+            r = None
+            for x in runs:
+                if head and await has(x["rev"]):
+                    r = x
+                    break
             rows.append({"scenario": sc["name"], "description": sc.get("description", ""),
-                         **({"run": r[0]["id"], "status": r[0]["status"], "rev": r[0]["rev"], "branch": r[0]["branch"],
-                             "t": r[0]["t_start"], "error": r[0]["error"]} if r else {"status": "never_run"})})
-        return {"pr": number, "scenarios": rows}
+                         **({"run": r["id"], "status": r["status"], "rev": r["rev"], "branch": r["branch"],
+                             "t": r["t_start"], "error": r["error"]} if r else
+                            {"status": "never_run" if head else "pr_unknown"})})
+        return {"pr": number, "head": head[:10] if head else None, "scenarios": rows,
+                "note": "results only from builds that contain the PR's head commit"}
 
     async def build_watch(self) -> None:
         """Start a build check when the DEV realm comes up on a new build (once it has run a while)."""
