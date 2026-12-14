@@ -123,6 +123,29 @@ def register(app, ctx, require_admin) -> None:
             a["spells"] = [s for s in a["spells"] if s.get("flag")]
         return {**env(ctx.cfg.devtools_realm), **a}
 
+    # ---------------- quest test generator ----------------
+    from .questgen import GenError
+
+    @app.get("/api/dev/questgen/{quest}")
+    async def questgen_one(quest: int, save: bool = False, _: str = Depends(require_admin)):
+        """The generated scenario for one quest; save=true stores it (runnable as qgen-<id>)."""
+        try:
+            sc = await asyncio.to_thread(ctx.questgen.generate, quest)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except GenError as e:
+            raise HTTPException(422, str(e)) from e
+        out = {**env(ctx.cfg.devtools_realm), "scenario": sc}
+        if save:
+            await asyncio.to_thread(ctx.questgen.save, sc)
+            out["saved"] = sc["name"]
+        return out
+
+    @app.post("/api/dev/questgen/zone/{zone}")
+    async def questgen_zone(zone: int, limit: int = 200, _: str = Depends(require_admin)):
+        """Generate and save a scenario for every quest of a zone (quest_template.ZoneOrSort)."""
+        return {**env(ctx.cfg.devtools_realm), **await asyncio.to_thread(ctx.questgen.generate_zone, zone, limit)}
+
     @app.get("/api/dev/charsaves")
     async def charsaves(name: str | None = None, _: str = Depends(require_admin)):
         return {**env(ctx.cfg.devtools_realm), "saves": await asyncio.to_thread(ctx.charsaves.list, name)}

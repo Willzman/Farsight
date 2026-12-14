@@ -19,6 +19,7 @@ from .clientdata import ClientData, DataChecks
 from .headless import HeadlessClients
 from .charsaves import CharSaves
 from .spellaudit import SpellAudit
+from .questgen import QuestGen
 from .devtools import DevTools
 from .why import Why
 from .runner import Runner
@@ -63,6 +64,7 @@ class Farsight:
         self.headless.clientdata = self.clientdata
         self.charsaves = CharSaves(self)
         self.audit = SpellAudit(self)
+        self.questgen = QuestGen(self)
         self.runner = Runner(self)
         self.issues = Issues(cfg, self.store, self.names)
         self.combat = Combat(cfg, self.store, self.names, self.lookups, self.feeds)

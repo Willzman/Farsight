@@ -110,20 +110,25 @@ class Runner:
     def folder(self) -> Path:
         return Path(self.cfg.runner_scenarios_dir)
 
+    def _files(self) -> list[Path]:
+        """Saved scenarios: the repo's folder, then generated ones in the data folder (quest generator)."""
+        gen = Path(self.cfg.data_dir) / "scenarios"
+        return sorted(self.folder.glob("*.json")) + (sorted(gen.glob("*.json")) if gen.is_dir() else [])
+
     def scenarios(self) -> list[dict]:
         out = []
-        for p in sorted(self.folder.glob("*.json")):
+        for p in self._files():
             try:
                 sc = validate(json.loads(p.read_text(encoding="utf-8")))
                 out.append({"name": sc["name"], "file": p.name, "description": sc.get("description", ""),
                             "tags": sc["tags"], "covers": sc["covers"], "prs": sc["prs"], "steps": len(sc["steps"]),
-                            "nightly": sc.get("nightly", True)})
+                            "nightly": sc.get("nightly", True), **({"generated": True} if sc.get("generated") else {})})
             except (ValueError, OSError) as e:
                 out.append({"file": p.name, "error": str(e)})
         return out
 
     def scenario(self, name: str) -> dict:
-        for p in self.folder.glob("*.json"):
+        for p in self._files():
             try:
                 sc = json.loads(p.read_text(encoding="utf-8"))
             except (ValueError, OSError):
@@ -519,7 +524,8 @@ class Runner:
             out["knows"] = "ok"
         if "quest" in st:
             q = st["quest"]
-            qid, want = int(q["id"]), str(q.get("status", "incomplete"))
+            qid, want = int(q["id"]), q.get("status", "incomplete")
+            wants = [str(x) for x in want] if isinstance(want, list) else [str(want)]
             status = "none"
             if p:
                 for qq in p.get("quests", []):
@@ -532,8 +538,8 @@ class Runner:
                     "WHERE c.name = %s AND r.quest = %s", (char, qid))
                 status = "rewarded" if rows else "none"
             out["quest"] = {"id": qid, "status": status}
-            if status != want:
-                raise StepFail(f"quest {qid} is {status}, expected {want}")
+            if status not in wants:
+                raise StepFail(f"quest {qid} is {status}, expected {' or '.join(wants)}")
         if "item" in st:
             it = st["item"]
             rows = await asyncio.to_thread(

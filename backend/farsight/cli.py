@@ -232,6 +232,12 @@ def main(argv=None) -> None:
     p.add_argument("name", nargs="?")
     p.add_argument("label", nargs="?")
     p.add_argument("--note", default="")
+    p = sub.add_parser("questgen", help="generate quest test scenarios from the world DB (DEV): questgen quest ID "
+                       "[--save] | questgen zone ZONE (saves qgen-<id> for each quest; run with farsight test run)")
+    p.add_argument("what", choices=["quest", "zone"])
+    p.add_argument("id", type=int)
+    p.add_argument("--save", action="store_true")
+    p.add_argument("--limit", type=int, default=200)
     p = sub.add_parser("audit", help="spell audit (DEV): cast a test character's damage/heal spells at the dummy "
                        "and compare with the client data: audit run CHAR [--spell ID ...] | list | show ID [--flagged]")
     p.add_argument("action", choices=["run", "list", "show"])
@@ -585,6 +591,11 @@ def main(argv=None) -> None:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}/restore", method="POST", timeout=120)
         else:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}", method="DELETE")
+    elif a.cmd == "questgen":
+        if a.what == "quest":
+            out = call(f"/api/dev/questgen/{a.id}", {"save": "true" if a.save else None})
+        else:
+            out = call(f"/api/dev/questgen/zone/{a.id}", {"limit": a.limit}, method="POST", timeout=120)
     elif a.cmd == "audit":
         if a.action == "list":
             out = call("/api/dev/audits")

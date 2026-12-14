@@ -1,0 +1,192 @@
+"""Quest test generator (DEV): builds a runner scenario for a quest from the world DB.
+
+The scenario takes a test character through the quest as a player would, with GM help only where a
+player's time would go (travel, waiting for spawns):
+  - setup: the character (Fsquest for quests a human warrior can do, otherwise its own test character
+    by race and class), levelled to the quest's level; earlier quests of the chain are given with
+    .quest add/complete/reward and marked "assisted";
+  - accept at a spawn of the quest giver (teleport next to it, talk, accept; auto-accept quests too);
+  - objectives: kill objectives by teleporting to real spawns of the creature and killing them with .die
+    (the character gets the kill credit, as with a normal kill), up to 12 kills; items with .additem;
+    anything else (kill credit without spawns, game objects, spells, ...) with .quest complete. Every
+    GM-made objective is listed under "assisted": the test then proves accept, turn-in and rewards, not
+    that objective;
+  - turn in at a spawn of the quest ender and check the quest is rewarded.
+Quest givers that are game objects or items are accepted with .quest add (assisted).
+Reads the world DB with the read-only MySQL user. Writes scenarios only to Farsight's data folder.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+RACES = {1: "Human", 2: "Orc", 3: "Dwarf", 4: "Nightelf", 5: "Undead", 6: "Tauren", 7: "Gnome", 8: "Troll",
+         9: "Goblin", 10: "Bloodelf", 11: "Draenei", 22: "Worgen", 24: "Pandaren", 25: "Pandaren", 26: "Pandaren"}
+CLASSES = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 6: "Deathknight", 7: "Shaman",
+           8: "Mage", 9: "Warlock", 10: "Monk", 11: "Druid"}
+ALLIANCE = [1, 3, 4, 7, 11, 22, 25]
+HORDE = [2, 5, 6, 8, 9, 10, 26]
+# a class every race can be (warrior; monk for pandaren is fine too)
+MAX_KILLS = 12
+OBJ = {0: "kill", 1: "item", 2: "gameobject", 3: "talk", 4: "currency", 5: "spell", 6: "reputation",
+       7: "reputation", 8: "money", 9: "player_kills", 10: "dummy"}
+
+
+class GenError(Exception):
+    pass
+
+
+class QuestGen:
+    def __init__(self, fs):
+        self.fs = fs
+        self.cfg = fs.cfg
+
+    @property
+    def folder(self) -> Path:
+        return Path(self.cfg.data_dir) / "scenarios"
+
+    def _q(self, sql: str, args: tuple = ()) -> list[dict]:
+        realm = self.cfg.devtools_realm
+        return self.fs.names.query(self.cfg.realms[realm].world_db, sql, args)
+
+    def _spawns(self, entry: int, near: tuple | None = None, limit: int = 20) -> list[dict]:
+        rows = self._q("SELECT guid, map, position_x x, position_y y, position_z z FROM creature WHERE id = %s "
+                       "LIMIT 500", (entry,))
+        if near:
+            rows.sort(key=lambda r: (r["map"] != near[0], (r["x"] - near[1]) ** 2 + (r["y"] - near[2]) ** 2))
+        return rows[:limit]
+
+    @staticmethod
+    def _go(sp: dict) -> str:
+        return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
+
+    def _character(self, q: dict) -> dict | str:
+        races, classes = int(q["RequiredRaces"] or 0), int(q["RequiredClasses"] or 0)
+        level = max(int(q["MinLevel"] or 1), 1)
+        ok_race = [r for r in RACES if not races or races & (1 << (r - 1))]
+        ok_class = [c for c in CLASSES if not classes or classes & (1 << (c - 1))]
+        if not ok_race or not ok_class:
+            raise GenError(f"no race/class can take quest {q['Id']} (races {races}, classes {classes})")
+        if 1 in ok_race and 1 in ok_class:
+            return {"name": "Fsquest", "race": 1, "class": 1, "level": level}
+        race = next((r for r in ok_race if r in ALLIANCE), ok_race[0])
+        cls = next((c for c in ok_class if c in (1, 2, 3, 8, 5)), ok_class[0])
+        if race in (24, 25, 26) and cls not in (1, 3, 4, 5, 7, 8, 10):
+            cls = 1
+        name = ("Fq" + RACES[race][:5] + CLASSES[cls][:4]).capitalize()[:12]
+        return {"name": name, "race": race, "class": cls, "level": level}
+
+    def generate(self, quest_id: int) -> dict:
+        qs = self._q("SELECT Id, Title, Level, MinLevel, RequiredRaces, RequiredClasses, PrevQuestId, ZoneOrSort, "
+                     "Flags, RewardChoiceItemId1 FROM quest_template WHERE Id = %s", (quest_id,))
+        if not qs:
+            raise LookupError(f"no quest {quest_id}")
+        q = qs[0]
+        assisted: list[str] = []
+        steps: list[dict] = [{"do": "gm", "command": f"quest remove {quest_id}"}]
+        # earlier quests of the chain (PrevQuestId > 0: rewarded first; < 0: active at the same time)
+        chain, prev, seen = [], int(q["PrevQuestId"] or 0), {quest_id}
+        while prev and abs(prev) not in seen and len(chain) < 15:
+            seen.add(abs(prev))
+            chain.append(prev)
+            r = self._q("SELECT PrevQuestId FROM quest_template WHERE Id = %s", (abs(prev),))
+            prev = int(r[0]["PrevQuestId"] or 0) if r and prev > 0 else 0
+        for p in reversed(chain):
+            steps.append({"do": "gm", "command": f"quest add {abs(p)}"})
+            if p > 0:
+                steps += [{"do": "gm", "command": f"quest complete {p}"}, {"do": "gm", "command": f"quest reward {p}"}]
+            assisted.append(f"earlier quest {abs(p)} given by GM")
+        # accept
+        starters = [r["id"] for r in self._q("SELECT id FROM creature_queststarter WHERE quest = %s", (quest_id,))]
+        start_sp = next((s for e in starters for s in self._spawns(e, limit=1)), None)
+        start_entry = next((e for e in starters if self._spawns(e, limit=1)), None)
+        if start_sp:
+            steps += [{"do": "gm", "command": self._go(start_sp), "wait": 3},
+                      {"do": "interact", "entry": start_entry, "approach": True},
+                      {"do": "quest", "action": "accept", "quest": quest_id, "expect": {}},
+                      {"do": "sleep", "seconds": 1.5}]
+        else:
+            steps.append({"do": "gm", "command": f"quest add {quest_id}"})
+            assisted.append("quest giver is not a spawned creature (game object, item or event): added by GM")
+        steps.append({"do": "check", "quest": {"id": quest_id, "status": ["incomplete", "complete"]}})
+        # objectives
+        near = (start_sp["map"], start_sp["x"], start_sp["y"]) if start_sp else None
+        need_complete = False
+        objectives = self._q("SELECT `index`, type, objectId, amount, description FROM quest_objective "
+                             "WHERE questId = %s ORDER BY `index`", (quest_id,))
+        for o in objectives:
+            kind, obj, n = OBJ.get(int(o["type"]), str(o["type"])), int(o["objectId"]), int(o["amount"] or 1)
+            if kind == "kill":
+                sps = self._spawns(obj, near, limit=n)
+                if sps and n <= MAX_KILLS:
+                    for i in range(n):
+                        sp = sps[i % len(sps)]
+                        steps += [{"do": "gm", "command": self._go(sp), "wait": 2}]
+                        if i >= len(sps):
+                            steps.append({"do": "gm", "command": "respawn", "wait": 2})
+                        steps += [{"do": "gm", "command": "die", "target_spawn": int(sp["guid"]), "wait": 1}]
+                    continue
+                assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): "
+                                + ("no spawns" if not sps else f"{n} kills is over {MAX_KILLS}") + ", completed by GM")
+                need_complete = True
+            elif kind == "item":
+                steps.append({"do": "gm", "command": f"additem {obj} {n}"})
+                assisted.append(f"objective {o['index']} (item {obj} x{n}): added by GM, its drop/source not tested")
+            else:
+                assisted.append(f"objective {o['index']} ({kind} {obj} x{n}"
+                                + (f", {o['description']}" if o["description"] else "") + "): completed by GM")
+                need_complete = True
+        if need_complete:
+            steps.append({"do": "gm", "command": f"quest complete {quest_id}"})
+        steps += [{"do": "sleep", "seconds": 1.5}, {"do": "check", "quest": {"id": quest_id, "status": "complete"}}]
+        # turn in
+        enders = [r["id"] for r in self._q("SELECT id FROM creature_questender WHERE quest = %s", (quest_id,))]
+        end_entry, end_sp = None, None
+        for e in enders:
+            sp = self._spawns(e, near, limit=1)
+            if sp:
+                end_entry, end_sp = e, sp[0]
+                break
+        if not end_sp:
+            raise GenError(f"quest {quest_id} has no spawned creature to hand it in to (enders: {enders or 'none'})")
+        steps += [{"do": "gm", "command": self._go(end_sp), "wait": 3},
+                  {"do": "interact", "entry": end_entry, "approach": True},
+                  {"do": "quest", "action": "complete", "quest": quest_id, "reward": 0},
+                  {"do": "sleep", "seconds": 2},
+                  {"do": "check", "quest": {"id": quest_id, "status": "rewarded"}}]
+        title = re.sub(r"\s+", " ", str(q["Title"] or "")).strip()
+        return {
+            "name": f"qgen-{quest_id}",
+            "description": f"Generated quest test: {title} ({quest_id}): accept at {start_entry or 'GM'}, objectives, "
+                           f"hand in at {end_entry}." + (f" Assisted: {len(assisted)}." if assisted else ""),
+            "tags": ["quest", "generated", f"zone-{q['ZoneOrSort']}"],
+            "covers": [{"kind": "quest", "id": quest_id}]
+                      + ([{"kind": "npc", "id": start_entry}] if start_entry else [])
+                      + ([{"kind": "npc", "id": end_entry}] if end_entry != start_entry else []),
+            "nightly": False,
+            "generated": {"quest": quest_id, "title": title, "zone": q["ZoneOrSort"], "assisted": assisted},
+            "character": self._character(q),
+            "steps": steps,
+        }
+
+    def zone_quests(self, zone: int, limit: int = 200) -> list[dict]:
+        return self._q("SELECT Id id, Title title, MinLevel min_level FROM quest_template WHERE ZoneOrSort = %s "
+                       "ORDER BY MinLevel, Id LIMIT %s", (zone, limit))
+
+    def save(self, sc: dict) -> str:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        p = self.folder / f"{sc['name']}.json"
+        p.write_text(json.dumps(sc, indent=1), encoding="utf-8")
+        return str(p)
+
+    def generate_zone(self, zone: int, limit: int = 200) -> dict:
+        made, failed = [], []
+        for row in self.zone_quests(zone, limit):
+            try:
+                sc = self.generate(int(row["id"]))
+                self.save(sc)
+                made.append({"quest": row["id"], "scenario": sc["name"], "assisted": len(sc["generated"]["assisted"])})
+            except (GenError, LookupError) as e:
+                failed.append({"quest": row["id"], "title": row["title"], "error": str(e)})
+        return {"zone": zone, "generated": made, "skipped": failed}
