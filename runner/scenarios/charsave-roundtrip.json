@@ -1,16 +1,65 @@
 {
   "name": "charsave-roundtrip",
   "description": "A saved test character comes back exactly as saved: Fsquest restored from 'clean' (level 3), levelled to 6, restored again: level 3, same guid, its quest and bags back.",
-  "tags": ["charsave", "smoke"],
-  "prs": [644],
-  "covers": [{"kind": "feature", "id": 1}],
-  "character": {"name": "Fsquest", "restore": "clean"},
+  "tags": [
+    "charsave",
+    "smoke"
+  ],
+  "prs": [
+    644
+  ],
+  "covers": [
+    {
+      "kind": "feature",
+      "id": 1
+    }
+  ],
+  "character": {
+    "name": "Fsquest",
+    "restore": "clean"
+  },
   "steps": [
-    {"do": "check", "player": {"online": true}, "quest": {"id": 28766, "status": "rewarded"}},
-    {"do": "gm", "command": "levelup 3", "target": "Fsquest"},
-    {"do": "wait", "state": {"level_at_least": 6}, "timeout": 10},
-    {"do": "restore", "label": "clean"},
-    {"do": "wait", "state": {"online": true}, "timeout": 15},
-    {"do": "cmd", "command": "pinfo Fsquest", "expect_output": "Level: 3"}
+    {
+      "do": "wait",
+      "state": {
+        "online": true
+      },
+      "timeout": 15
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 28766,
+        "status": "rewarded"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "levelup 3",
+      "target": "Fsquest"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "level_at_least": 6
+      },
+      "timeout": 10
+    },
+    {
+      "do": "restore",
+      "label": "clean"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "online": true
+      },
+      "timeout": 15
+    },
+    {
+      "do": "cmd",
+      "command": "pinfo Fsquest",
+      "expect_output": "Level: 3"
+    }
   ]
 }
