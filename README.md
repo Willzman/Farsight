@@ -197,6 +197,8 @@ previous commit if the check fails).
 8. Test runner + reports; in-game addon and launcher reporting
 9. 3D character viewer
 
+All nine phases are done (2026-12-13).
+
 Details in [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Related
