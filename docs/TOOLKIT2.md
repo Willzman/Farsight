@@ -1,0 +1,142 @@
+# Testing toolkit 2
+
+Six additions (2026-12-13), all admin only and DEV only, built so the agent can test fixes without the owner
+in game. Endpoints and CLI: `docs/API.md`, "Testing toolkit 2". Scenario format: `docs/PHASE8.md`; the new
+steps and checks are below.
+
+## 1. Character saves
+
+A saved state of one of Farsight's own test characters, restored exactly: same guid, same account, every
+table the server's `pdump` covers (bags, quests and their objective counts, reputation, spells, talents,
+achievements, currencies, transmog). Saving logs the character out; restoring logs it out, erases it and
+loads the dump back, through the worldserver's own GM commands (`pdump write`, `character erase`,
+`pdump load`), so Farsight writes nothing to the game databases itself. Only characters on Farsight's GM
+accounts; everyone else's are refused.
+
+Needs fork PR #644 on the realm (same-guid loads, the missing quest/research/transmog tables, the per-realm
+character limit, and `character erase` cleaning every table).
+
+Scenario use:
+- `"character": {"name": "Fsquest", "restore": "clean"}`: start every run from the save.
+- Steps `{"do": "save", "label": "x"}` and `{"do": "restore", "label": "x"}` (optional `name`).
+
+## 2. Auras
+
+The headless client parses SMSG_AURA_UPDATE (5.4.8 layout) and keeps the auras of every unit it sees:
+spell, caster, stacks, duration left, amounts. `aura_applied` / `aura_removed` events are raised for the
+character's own auras and the ones it casts.
+
+Checks: `{"do": "check", "aura": {...}}` and `{"do": "wait", "aura": {...}, "timeout": 3}` with:
+- `on`: `self` (default), `target` (the creature the last `cast` step hit), or `spawn` with `entry`/`range`;
+- `spell`;
+- `present` (default true), `mine`, `stacks`, `stacks_at_least`, `left_at_least_s`.
+
+`aura-self-buff` shows how to use it. `dummy-dot-aura` is the regression test for #640: the training
+dummy drops a DoT in the same moment it lands.
+
+## 3. Spell audit
+
+`farsight audit run Fsmage` casts each damage and heal spell the character knows (its own class, not
+passives) at the Stormwind training dummy. Each cast gets its own combat log capture. For every direct
+or periodic effect, it compares the non-crit value per hit or tick with the client data, at the
+character's level and saved stats:
+
+- base: `gtSpellScaling[class][level] x SpellEffectScaling` coefficient, with its variance (scaled
+  spells), or base points + points per level + dice;
+- plus `EffectBonusMultiplier x` spell power (magic) or attack power (physical; `SpellCategories`
+  damage class);
+- the formulas follow the server's `SpellEffectInfo::CalcValue`, which follows the client data.
+
+Talents, mastery, spec passives and buffs add to that, so a ratio of 1.0–1.6 is normal. A ratio
+below 0.8 or above 2.0 is flagged, and so is a cast that fails or does nothing. Physical and weapon
+effects are reported but not flagged (the dummy's armor and weapon damage aren't modelled).
+
+Cooldown check: when the client data gives a cooldown of 2 s or more, an immediate second cast must be
+refused.
+
+Casts use `.cheat power` and `.cheat casttime` (turned off afterwards).
+
+DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout = 0` (set on
+2026-12-13), so that `character_stats` has the character's spell power and attack power after `.save`.
+
+## 4. Quest test generator
+
+`farsight questgen quest ID --save` or `farsight questgen zone ZONE` builds a scenario per quest from
+the world DB and saves it as `qgen-<id>` in `data_dir/scenarios/`. Generated scenarios are listed and run
+like the others, but are not nightly. Each scenario:
+
+1. **Character.** Fsquest for quests a human warrior can do; otherwise a test character of a race and
+   class that can take the quest (created on first use). Levelled to the quest's minimum level.
+2. **Clean state.** `.quest remove` on the quest and the quests that follow it, then `.save`.
+3. **Earlier quests.** Earlier quests of the chain are given by GM.
+4. **Accept.** Teleport next to a spawn of the quest giver, talk, accept. Auto-accept quests are fine.
+5. **Objectives.**
+   - Kill objectives: teleport to real spawns, `.respawn`, `.die`. The character gets the kill credit
+     as from a normal kill. This needs `Die.Command.Mode = 0` (set on DEV on 2026-12-13); with 1,
+     `.die` gives no credit or loot. Kills are capped at 12.
+   - Item objectives: `.additem`.
+   - Anything else: `.quest complete`.
+6. **Hand in.** Teleport to the quest ender, hand in, and check the quest is rewarded.
+
+Everything done by GM help is listed in `generated.assisted`. A test with nothing assisted proves the
+whole quest. One with assisted parts proves accept, turn-in and rewards.
+
+`zone` leaves out quests that are not in the 5.4.8 game (deprecated, or nobody ends them) and lists them
+in `not_in_game`. They are not counted as gaps.
+
+The fork's playerbots module has its own quest tester (`.playerbots test quest`): a bot plays the quest
+for real, with pathing and combat. Farsight's generated tests are deterministic and quick, and show the
+exact failing step.
+
+## 5. Groups and dungeons with playerbots
+
+The headless client sends party invites (CMSG_GROUP_INVITE) and can leave its group. Playerbots accept
+any invite. Group state comes from the live feed (each player's group id): SkyFire keeps groups in memory
+only.
+
+Step `{"do": "group", ...}`:
+- `"action": "bots", "names": [...]`: log each in with `.playerbots add`, invite it, wait until it is in
+  the group;
+- `"action": "invite", "name": ...`;
+- `"action": "leave"` (a no-op outside a group);
+- `"action": "remove_bots", "names": [...]`.
+
+Check `{"group": {"in_group", "size", "size_at_least", "members", "map"}}`: `map` means every member is
+on that map.
+
+Inside instances, creatures get new guids (not their `creature` table guid). The gm step's
+`"target_entry": N` therefore selects the nearest live creature with that entry through mod-farsight's
+`/v1/units` (fork PR, `port/farsight-units`). `target_spawn` stays for the open world.
+
+World events such as `encounter` have no character: use `"event": {"type": "encounter", "map": 960,
+"state": 3, "char": "*"}`.
+
+`group-bots` and `dungeon-jade-serpent` (party with two bots enters Temple of the Jade Serpent, Wise
+Mari dies, the encounter is recorded) show both.
+
+## 6. PR test runs
+
+A scenario names the fork PRs it tests: `"prs": [644]`.
+
+When the DEV realm comes up on a new build (and has run `[runner] build_check_settle_s`), Farsight runs a
+**build check**: the `smoke` scenarios, plus every scenario of every open PR whose head commit is in the
+build. It is recorded as a sweep with the PRs in its notes. `farsight test build-check` runs one now.
+
+`farsight test pr 644` gives the latest result of each of the PR's scenarios, counting only runs on builds
+that contain the PR's head commit.
+
+In `skyfire_port_plan/TESTING.md`, a checkbox can name its scenarios: `- [ ] Restored character is as
+saved (farsight: charsave-roundtrip)`.
+
+`python tools/tick_testing.py --testing ".../TESTING.md"` (on the PC, over SSH) ticks each such line in a
+`## … PR #N` section whose scenarios all passed on a build with the PR, and adds the run and build.
+Failing ones are listed, not ticked. Lines without a marker stay for the owner.
+
+## Other runner changes
+
+- The gm step can select a creature: `target_spawn` (open world), `target_entry` (nearest live, any map),
+  or `on_target` (the last one cast at).
+- `check quest` accepts a list of statuses: `"status": ["incomplete", "complete"]`.
+- `quest` steps take `allow_fail` (auto-accept quests answer the accept with `already_on`).
+- `check combat`: a spell that only missed (dodge, parry, resist) still counts as in the combat log,
+  unless `hits_required`.

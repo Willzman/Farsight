@@ -82,6 +82,8 @@ realm = "dev"
 mysql_defaults_file = "/home/william/.my.cnf"
 snapshots_dir = "/home/william/farsight/var/snapshots"
 keep_auto_snapshots = 3
+# The DEV worldserver's working directory: `pdump write/load` (character saves) read and write files there.
+world_bin_dir = "/home/william/skyfire/dev/bin"
 
 [auth]
 unit = "skyfire-auth"
@@ -120,6 +122,11 @@ sweep_time = "02:40"
 sweep_baseline = "sweep-baseline"
 # sweep_tags = ["quest", "class"]
 combat_max_seconds = 900
+# Build checks: a few minutes after the DEV realm comes up on a new build, run the scenarios tagged with
+# build_check_tags plus every scenario whose "prs" names an open fork PR in that build ([issues] repo).
+build_check = true
+build_check_tags = ["smoke"]
+build_check_settle_s = 180
 
 [issues]
 # Known issues (failures grouped by signature) are opened and updated on GitHub by the backend.

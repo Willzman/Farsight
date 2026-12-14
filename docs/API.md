@@ -796,6 +796,57 @@ A kill (one Shadow Bolt on a worg; `over` is the overkill):
 {"t":1797208897600,"id":4,"group_id":4,"file_name":"2026-12-11 19.40.01 Crash - 5972.txt","crashed_at":1797039601,"title":"ERROR #132 ACCESS_VIOLATION read of memory in Wow-64.exe+A3CB","build":"5.4.8.18414 X64","size":62766,"truncated":false,"text":"=====…"}
 ```
 
+## Testing toolkit 2: saves, auras, spell audit, quest generator, groups, PR runs (admin only, DEV only)
+
+Design and the new scenario steps: `docs/TOOLKIT2.md`.
+
+| Endpoint | CLI | What |
+|---|---|---|
+| `GET /api/dev/charsaves?name=` | `farsight charsave list [NAME]` | saved states of Farsight's own test characters (`pdump` files in `data_dir/charsaves/`) |
+| `POST /api/dev/charsaves/{name}` `{label, note}` | `farsight charsave save NAME LABEL [--note]` | save the character as it is now (it is logged out first; `label`: `a-z0-9_-`, up to 48) |
+| `POST /api/dev/charsaves/{name}/{label}/restore` | `farsight charsave restore NAME LABEL` | put it back exactly as saved, same guid and account (`character erase` + `pdump load`); 409 while a test runs. Needs PR #644 on the realm |
+| `DELETE /api/dev/charsaves/{name}/{label}` | `farsight charsave delete NAME LABEL` | delete a save |
+| `GET /api/client/sessions/{id}/auras?spawn=` | `farsight client auras ID [--spawn N]` | auras the session has seen (SMSG_AURA_UPDATE): its own (default), on a creature spawn, or `spawn=0` for the units it has aura data for |
+| `POST /api/dev/audit` `{character, spells, casts}` | `farsight audit run CHAR [--spell ID]... [--casts 3]` | spell audit: cast the character's damage and heal spells at the Stormwind dummy and compare each hit or tick with the client data (see `TOOLKIT2.md`); runs in the background like a test |
+| `GET /api/dev/audits` / `GET /api/dev/audits/{id}?flagged=` | `farsight audit list` / `farsight audit show ID [--flagged]` | audits, and one audit with each spell's expected range, observed values, ratio, cooldown check and `verdict` (`ok`, `low`, `high`, `no_effect`, `cast_failed`, `cooldown`) |
+| `GET /api/dev/questgen/{quest}?save=` | `farsight questgen quest ID [--save]` | a generated test scenario for one quest; `save` stores it as `qgen-<id>` (in `data_dir/scenarios/`, never in git) |
+| `POST /api/dev/questgen/zone/{zone}?limit=` | `farsight questgen zone ZONE` | generate and save one for every quest of a zone (`quest_template.ZoneOrSort`); quests not in the game (deprecated, nobody ends them) are listed in `not_in_game`, not counted |
+| `POST /api/dev/tests/build-check` | `farsight test build-check` | test the DEV build now: scenarios tagged `smoke` plus every scenario whose `prs` names an open fork PR in the build. Also starts by itself a few minutes after the DEV build changes (`[runner] build_check`) |
+| `GET /api/tests/prs/{number}` | `farsight test pr N` | the latest result of each scenario of a fork PR, counting only runs on builds that contain the PR's head commit |
+
+`farsight charsave list`:
+```json
+{"realm":"dev","t":1797212005081,"saves":[{"name":"Fsquest","label":"clean","guid":67,"account":66,"username":"FARSIGHT2","level":3,"race":1,"class":1,"map":0,"pos":[-8910.5,-136.0,80.6],"t":1797210153751,"actor":"admin:token","note":"level 3 baseline","size":23032}]}
+```
+`farsight charsave restore Fsquest clean`:
+```json
+{"realm":"dev","t":1797211562700,"restored":true,"name":"Fsquest","label":"clean","guid":67,"level":3,"map":0,"pos":[-8910.5,-136.0,80.6],"seconds":2.4}
+```
+`farsight client auras 1` (`mine`: cast by this character; `left_ms` for timed auras):
+```json
+{"id":1,"character":"Fsquest","auras":[{"flags":3,"caster_level":3,"spell":2457,"stacks":0,"effect_mask":1,"amounts":[],"slot":0,"caster":67,"mine":true,"name":"Battle Stance"}]}
+```
+`farsight client auras 1 --spawn 0` (cut at "…"):
+```json
+{"id":1,"units":[{"unit":17379605169221833047,"self":false,"spawn":168279,"entry":49874,"auras":1},"…"]}
+```
+`farsight test build-check`:
+```json
+{"t":1797210582356,"realm":"dev","sweep":5,"rev":"c9b3cf411556","branch":"port/pdump-fixes","prs":[{"number":635,"title":"mod-farsight: combat log capture for test characters (OnCombatLog hook)","branch":"port/farsight-combatlog","head":"2b549d3953"},{"number":644,"title":"Character dumps: same-guid restore works, keeps quest progress and transmog","branch":"port/pdump-fixes","head":"c9b3cf4115"}],"scenarios":["aura-self-buff","charsave-roundtrip","class-deathknight","…","smoke-login"]}
+```
+`farsight test pr 644`:
+```json
+{"t":1797212006075,"pr":644,"head":"c9b3cf4115","scenarios":[{"scenario":"charsave-roundtrip","description":"A saved test character comes back exactly as saved: …","run":157,"status":"pass","rev":"c9b3cf411556","branch":"port/pdump-fixes","t":1797210587421,"error":null}],"note":"results only from builds that contain the PR's head commit"}
+```
+`farsight questgen zone 12` (shortened):
+```json
+{"realm":"dev","t":1797211896294,"zone":12,"generated":[{"quest":2158,"scenario":"qgen-2158","assisted":0},{"quest":54,"scenario":"qgen-54","assisted":3},"…"],"skipped":[{"quest":37,"title":"Find the Lost Guards","error":"quest 37 has no spawned creature to hand it in to (enders: none)"}],"not_in_game":[7,15,21],"note":"not_in_game: deprecated, or no creature or object ends it (removed before 5.4.8)"}
+```
+A generated scenario (`farsight questgen quest 28766`, steps cut at "…"):
+```json
+{"realm":"dev","scenario":{"name":"qgen-28766","description":"Generated quest test: Beating Them Back! (28766): accept at 197, objectives, hand in at 197.","tags":["quest","generated","zone-12"],"covers":[{"kind":"quest","id":28766},{"kind":"npc","id":197}],"nightly":false,"generated":{"quest":28766,"title":"Beating Them Back!","zone":12,"assisted":[]},"character":{"name":"Fsquest","race":1,"class":1,"level":1},"steps":[{"do":"gm","command":"quest remove 28766"},{"do":"gm","command":"quest remove 28774"},{"do":"gm","command":"save"},{"do":"gm","command":"go xyz -8913.1 -137.4 81.4 0","wait":3},{"do":"interact","entry":197,"approach":true},{"do":"quest","action":"accept","quest":28766,"allow_fail":true},"…",{"do":"gm","command":"respawn","wait":1.5},{"do":"gm","command":"die","target_spawn":168312,"wait":1},"…",{"do":"check","quest":{"id":28766,"status":"rewarded"}}]}}
+```
+
 ## 3D character viewer (Phase 9)
 
 Design: `docs/PHASE9.md`. The models and textures come from the PC's client, converted by
