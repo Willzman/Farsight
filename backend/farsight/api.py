@@ -167,7 +167,7 @@ def create_app(ctx) -> FastAPI:
              "apple-touch-icon.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png",
              "manifest.webmanifest": "application/manifest+json"}
 
-    @app.get("/icons/{name}")
+    @app.get("/site-icon/{name}")
     async def icon(name: str):
         if name not in icons:
             raise HTTPException(404, "not found")
