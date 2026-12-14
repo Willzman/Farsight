@@ -45,7 +45,13 @@ NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "c
                 "no_combo_points": "combo points", "only_stealthed": "stealth",
                 "not_behind": "standing behind the target", "no_power": "a resource .fstest power can't give"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
 STEALTH = {4: 1784, 11: 5215}             # Stealth, Prowl
-DUMMY_SPAWN = 30886                      # Stormwind level 85 training dummy, as the class tests
+DUMMY_SPAWN = 30886
+DUMMY_ARMOR = 10419                      # Training Dummy 46647: level 85 warrior basearmor x Armor_mod 1
+DUMMY_LEVEL = 85
+SCHOOL_MASK_NORMAL = 1
+# ItemDamage stores, as ObjectMgr's FillItemDamageFields picks them (inventory type, caster flag, subclass)
+ITEM_DAMAGE_FILES = ("OneHand", "OneHandCaster", "TwoHand", "TwoHandCaster", "Ranged", "Thrown", "Wand")
+NORMALIZED_SPEED = {"ranged": 2.8, "two_hand": 3.3, "dagger": 1.7, "one_hand": 2.4}                      # Stormwind level 85 training dummy, as the class tests
 RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
 MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
 
@@ -69,7 +75,7 @@ class SpellData:
                 continue
             self.effects.setdefault(r[27], []).append({
                 "id": r[0], "effect": r[2], "aura": r[4], "period": r[5], "bp": r[6] - (1 << 32) if r[6] >= 1 << 31 else r[6],
-                "coef": f(r[7]), "die": r[10] - (1 << 32) if r[10] >= 1 << 31 else r[10], "per_level": f(r[18]),
+                "coef": f(r[7]), "per_combo": f(r[15]), "die": r[10] - (1 << 32) if r[10] >= 1 << 31 else r[10], "per_level": f(r[18]),
                 "index": r[28]})
         self.eff_scaling = {r[5]: (f(r[1]), f(r[2]), f(r[3])) for r in Dbc(d / "SpellEffectScaling.dbc").rows()}
         self.scaling = {r[0]: {"cast_min": _i(r[1]), "cast_max": _i(r[2]), "cast_max_level": _i(r[3]),
@@ -81,7 +87,14 @@ class SpellData:
         self.levels = {r[0]: {"base": r[3], "max": r[4], "spell": r[5]} for r in Dbc(d / "SpellLevels.dbc").rows()}
         misc = list(Dbc(d / "SpellMisc.dbc").rows())
         self.misc_attr = {r[0]: r[3] for r in misc}
+        self.misc_attr1 = {r[0]: r[4] for r in misc}
         self.misc_attr2 = {r[0]: r[5] for r in misc}
+        self.school = {r[0]: r[25] for r in misc}
+        self.item_damage = {}
+        for name in ITEM_DAMAGE_FILES:
+            fp = d / f"ItemDamage{name}.dbc"
+            if fp.is_file():
+                self.item_damage[name] = {r[0]: [f(x) for x in r[1:8]] for r in Dbc(fp).rows()}
 
     def relevant(self, sid: int) -> list[dict]:
         out = []
@@ -100,7 +113,75 @@ class SpellData:
         sp = self.spell.get(sid)
         return bool(sp and self.misc_attr2.get(sp["misc"], 0) & ATTR2_AUTOREPEAT)
 
-    def expected(self, sid: int, e: dict, level: int, sp_power: float, ap: float) -> dict:
+    def dmg_class(self, sid: int) -> int:
+        """SpellCategories damage class: 0 none, 1 magic, 2 melee, 3 ranged."""
+        return (self.categories.get((self.spell.get(sid) or {}).get("categories")) or {}).get("dmg_class", 1)
+
+    def needs_combo(self, sid: int) -> bool:
+        """SpellInfo::NeedsComboPoints: finishers (SPELL_ATTR1_REQ_COMBO_POINTS1/2)."""
+        sp = self.spell.get(sid)
+        return bool(sp and self.misc_attr1.get(sp["misc"], 0) & 0x00500000)
+
+    def physical(self, sid: int) -> bool:
+        sp = self.spell.get(sid)
+        return bool(sp and self.school.get(sp["misc"], 0) == SCHOOL_MASK_NORMAL)
+
+    @staticmethod
+    def armor_factor(level: int) -> float:
+        """Damage left after the dummy's armor, as Unit::CalcArmorReducedDamage (attacker level)."""
+        lm = float(level)
+        if lm > 85:
+            lm = lm + 4.5 * (lm - 59) + 20 * (lm - 80) + 22 * (lm - 85)
+        elif lm > 80:
+            lm = lm + 4.5 * (lm - 59) + 20 * (lm - 80)
+        elif lm > 59:
+            lm = lm + 4.5 * (lm - 59)
+        t = 0.1 * DUMMY_ARMOR / (8.5 * lm + 40)
+        return 1 - min(max(t / (1 + t), 0.0), 0.75)
+
+    def weapon_damage(self, item: dict) -> tuple[float, float]:
+        """An item's weapon damage from its level and quality (ObjectMgr's FillItemDamageFields)."""
+        inv, sub, caster = item["InventoryType"], item["subclass"], bool(item["FlagsExtra"] & 0x200)
+        if inv == 17:
+            store = "TwoHandCaster" if caster else "TwoHand"
+        elif inv in (15, 25, 26):
+            store = {19: "Wand", 16: "Thrown"}.get(sub, "Ranged" if sub in (2, 3, 18) else None)
+        elif inv in (13, 21, 22):
+            store = "OneHandCaster" if caster else "OneHand"
+        else:
+            return 0.0, 0.0
+        row = (self.item_damage.get(store) or {}).get(item["ItemLevel"])
+        if not row or item["Quality"] > 6:
+            return 0.0, 0.0
+        avg = row[item["Quality"]] * item["delay"] / 1000
+        k = float(item["StatScalingFactor"] or 0)
+        return (k * -0.5 + 1) * avg, float(int(avg * (k * 0.5 + 1) + 0.5))
+
+    def weapon_expected(self, sid: int, weapon: dict, level: int, sp_power: float, ap: float) -> dict | None:
+        """One hit of a weapon spell, as Spell::EffectWeaponDmg: the weapon roll + attack power / 14 x speed
+        (the normalized speed with a normalized effect), with the fixed bonus and percent effects applied in
+        effect order; then the dummy's armor for physical spells."""
+        effs = sorted(self.effects.get(sid, []), key=lambda e: e["index"])
+        if not weapon or not weapon.get("max"):
+            return None
+        normalized = any(e["effect"] == 121 for e in effs)
+        speed = NORMALIZED_SPEED[weapon["kind"]] if normalized else weapon["delay"] / 1000
+        lo, hi = weapon["min"] + ap / 14 * speed, weapon["max"] + ap / 14 * speed
+        fixed = sum(sum(self.expected(sid, e, level, 0, 0, armor=False)["base"]) / 2 for e in effs if e["effect"] in (17, 58, 121))
+        pct = 1.0
+        for e in effs:
+            if e["effect"] in (17, 58, 121):
+                lo, hi = lo + fixed, hi + fixed
+            elif e["effect"] == 31:
+                v = sum(self.expected(sid, e, level, 0, 0, armor=False)["base"]) / 2
+                lo, hi, pct = lo * v / 100, hi * v / 100, pct * v / 100
+        arm = self.armor_factor(level) if self.physical(sid) else 1.0
+        return {"min": round(lo * arm, 1), "max": round(hi * arm, 1), "coef": 0.0, "from": "weapon",
+                "power": "attack power", "physical": self.physical(sid), "weapon_pct": round(pct, 3),
+                "normalized": normalized, "armor": round(arm, 3), "base": [round(lo, 1), round(hi, 1)]}
+
+    def expected(self, sid: int, e: dict, level: int, sp_power: float, ap: float, combo: int = 0,
+                 armor: bool = True) -> dict:
         """Expected value of one hit/tick of effect e (no crit), as a range."""
         sp = self.spell[sid]
         sc = self.scaling.get(sp["scaling"])
@@ -116,7 +197,7 @@ class SpellData:
                 mult *= (sc["cast_min"] + (level - 1) * (sc["cast_max"] - sc["cast_min"]) / (sc["cast_max_level"] - 1)) / sc["cast_max"]
             if sc["coef_level_base"] > level:
                 mult *= (1 - sc["coef_base"]) * (level - 1) / (sc["coef_level_base"] - 1) + sc["coef_base"]
-            mid = es[0] * mult
+            mid = es[0] * mult + (es[2] * mult * combo if es[2] else e["per_combo"] * combo)
             delta = es[1] * es[0] * mult * 0.5 if es[1] else 0.0
             lo, hi = mid - delta, mid + delta
             how = "spell scaling"
@@ -127,15 +208,21 @@ class SpellData:
                 L = lv["max"]
             elif L < lv["base"]:
                 L = lv["base"]
-            base = e["bp"] + int((L - lv["spell"]) * e["per_level"])
+            base = e["bp"] + int((L - lv["spell"]) * e["per_level"]) + int(e["per_combo"] * combo)
             die = e["die"]
             lo, hi = (base + 1, base + die) if die >= 1 else (base + die, base + 1) if die < 0 else (base, base)
         dmg_class = (self.categories.get(sp["categories"]) or {}).get("dmg_class", 1)
         power = ap if dmg_class in (2, 3) else sp_power
         bonus = e["coef"] * power
-        return {"min": round(lo + bonus, 1), "max": round(hi + bonus, 1), "base": [round(lo, 1), round(hi, 1)],
-                "coef": round(e["coef"], 4), "power": "attack power" if dmg_class in (2, 3) else "spell power",
-                "from": how, "physical": dmg_class in (2, 3)}
+        arm = self.armor_factor(level) if armor and self.physical(sid) else 1.0
+        out = {"min": round((lo + bonus) * arm, 1), "max": round((hi + bonus) * arm, 1), "base": [round(lo, 1), round(hi, 1)],
+               "coef": round(e["coef"], 4), "power": "attack power" if dmg_class in (2, 3) else "spell power",
+               "from": how, "physical": dmg_class in (2, 3) or self.physical(sid)}
+        if arm != 1.0:
+            out["armor"] = round(arm, 3)
+        if combo:
+            out["combo_points"] = combo
+        return out
 
     def cooldown_ms(self, sid: int) -> int:
         c = self.cooldowns.get(self.spell.get(sid, {}).get("cooldowns"), {})
@@ -231,10 +318,12 @@ class SpellAudit:
                 sp_power = float(st[0]["spellPower"]) + (max(0.0, float(st[0]["intellect"]) - 10)
                                                          if ch.class_id in MANA_CLASSES else 0.0)
                 ap = float(st[0]["attackPower"])
+                rap = float(st[0]["rangedAttackPower"])
                 fp = self.fs.feeds[realm].players_by_name.get(a["character"].lower()) or {}
                 a["stats"] = {"max_hp": fp.get("max_hp"), "spell_power": sp_power, "spell_power_gear": float(st[0]["spellPower"]),
-                              "intellect": float(st[0]["intellect"]), "attack_power_base": ap,
+                              "intellect": float(st[0]["intellect"]), "attack_power_base": ap, "ranged_attack_power_base": rap,
                               "note": "attack power is the saved base value (no buffs or multipliers)"}
+                a["weapons"] = await self._weapons(realm, ch.guid & 0xFFFFFFFF)
                 data = self.data
                 fam = {v: k for k, v in self.fs.lookups.FAMILY_CLASS.items()}.get(ch.class_id)
                 known = sorted(getattr(w, "known_spells", set()))
@@ -249,7 +338,7 @@ class SpellAudit:
                 for gm in ("cheat power on", "cheat casttime on", "combatstop"):
                     await hc.gm(realm, actor, gm, 0, a["character"], 1)
                 for spid in todo:
-                    rec = await self._audit_spell(a, sid, actor, spid, sp_power, ap)
+                    rec = await self._audit_spell(a, sid, actor, spid, sp_power, rap if data.dmg_class(spid) == 3 else ap)
                     a["spells"].append(rec)
                     self._write(a)
                 a["status"] = "done"
@@ -270,6 +359,30 @@ class SpellAudit:
                 self._write(a)
                 self.current = None
                 rn.current = None
+
+    async def _weapons(self, realm: str, guid: int) -> dict:
+        """The character's main and off hand weapons with their damage, from the item level (as the server)."""
+        rc, data = self.cfg.realms[realm], self.data
+        rows = await asyncio.to_thread(self.fs.names.query, rc.characters_db,
+                                       "SELECT ci.slot, ii.itemEntry FROM character_inventory ci JOIN item_instance ii "
+                                       "ON ii.guid = ci.item WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot IN (15, 16)",
+                                       (guid,))
+        out = {}
+        for r in rows:
+            it = await asyncio.to_thread(self.fs.names.query, rc.world_db,
+                                         "SELECT entry, name, class, subclass, Quality, ItemLevel, InventoryType, FlagsExtra, "
+                                         "delay, StatScalingFactor FROM item_template WHERE entry = %s", (r["itemEntry"],))
+            if not it or it[0]["class"] != 2:
+                continue
+            it = it[0]
+            lo, hi = data.weapon_damage(it)
+            sub, inv = it["subclass"], it["InventoryType"]
+            kind = ("ranged" if inv in (15, 25, 26) else "two_hand" if inv == 17 else
+                    "dagger" if sub == 15 else "one_hand")
+            out["main" if r["slot"] == 15 else "off"] = {
+                "item": it["entry"], "name": it["name"], "item_level": it["ItemLevel"], "kind": kind,
+                "delay": it["delay"], "min": round(lo, 1), "max": round(hi, 1)}
+        return out
 
     def _spec(self, class_id: int, want: str | int) -> dict:
         """A spec of the class by tab index (0-3), ChrSpecialization id or name."""
@@ -299,8 +412,15 @@ class SpellAudit:
         heal = all(e["effect"] == HEAL or e["aura"] == PERIODIC_HEAL for e in effs)
         periodic = any(e["effect"] == APPLY_AURA for e in effs)
         weapon = any(e["effect"] in WEAPON_EFFECTS for e in effs)
-        exp = [dict(data.expected(spid, e, a["level"], sp_power, ap), effect=e["index"],
+        combo = 5 if data.needs_combo(spid) else 0
+        exp = [dict(data.expected(spid, e, a["level"], sp_power, ap, combo), effect=e["index"],
                     kind="periodic" if e["effect"] == APPLY_AURA else "direct") for e in effs if e["effect"] not in WEAPON_EFFECTS]
+        if weapon:
+            # weapon attacks: ranged spells use the ranged weapon (in the main hand slot in 5.4.8)
+            wexp = data.weapon_expected(spid, (a.get("weapons") or {}).get("main"), a["level"], sp_power, ap)
+            if wexp:
+                exp.append(dict(wexp, effect=min(e["index"] for e in effs if e["effect"] in WEAPON_EFFECTS),
+                                kind="direct"))
         # the server uses the world DB's spell_bonus_data coefficient when it has a row (>= 0) instead of the
         # client's: work out that value too, so a difference is reported as data, not as a server bug
         try:
@@ -329,6 +449,8 @@ class SpellAudit:
         rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
                "max_hp": (a.get("stats") or {}).get("max_hp"), "scripted": scripted,
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
+        if combo:
+            rec["needs_combo"] = True
         for i in range(a["casts"]):
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
             await self.fs.combat.start(realm, [a["character"]])
@@ -520,16 +642,17 @@ class SpellAudit:
             if "spell_bonus_data" in best[1] and best[0] == 0:
                 rec["note"] = (f"{kind}: the server uses the world DB's {best[1]}; the hit matches that, "
                                f"not the client data")
-            if any(e["physical"] for e in effs) or rec["weapon"]:
-                continue        # armor and weapon damage aren't modelled: reported, not flagged
-            if rec.get("scripted") and not 0.8 <= best[2] <= 2.0:
+            # physical and weapon hits: the weapon roll, the dummy's armor and the saved attack power (no buffs or
+            # multipliers) are modelled, but less exactly than spell power, so the band is wider
+            lo_b, hi_b = (0.5, 2.5) if any(e["physical"] for e in effs) or rec["weapon"] else (0.8, 2.0)
+            if rec.get("scripted") and not lo_b <= best[2] <= hi_b:
                 rec["verdict"] = "scripted"
                 rec["note"] = (f"{kind} hit {avg:.0f}: {best[2]:.2f}x ({best[1]}); the server computes it in a spell "
                                f"script (spell_script_names), check the script")
                 continue
-            if best[2] < 0.8:
+            if best[2] < lo_b:
                 rec["verdict"], rec["flag"] = "low", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
-            elif best[2] > 2.0:
+            elif best[2] > hi_b:
                 rec["verdict"], rec["flag"] = "high", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
         if rec["verdict"] == "ok" and not rec.get("ratio"):
             rec["verdict"] = "no_data"    # it did damage/healing, but no clean hit to compare (all crits, AoE, mixed)
