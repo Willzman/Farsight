@@ -340,6 +340,13 @@ class SpellAudit:
         """Shift into a druid form and check its aura is on the character (retry once)."""
         hc = self.fs.headless
         w = hc._acting(sid)["world"]
+        if any(x.get("spell") == form for x in w.auras_on(w.character.guid)):
+            return True
+        # the real client cancels the current form before casting another (the server refuses a form spell
+        # in a form: not_shapeshift)
+        for other in DRUID_FORMS:
+            if other != form:
+                await hc.gm(a["realm"], actor, f"unaura {other}", 0, a["character"], 0.5)
         for _ in range(2):
             r = await hc.cast(sid, actor, form, None, True, face=False, wait=1.5)
             rec.setdefault("form_casts", []).append({"form": form, "result": r.get("result")})
