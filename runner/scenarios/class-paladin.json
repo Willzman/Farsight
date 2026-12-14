@@ -42,10 +42,14 @@
     {
       "do": "wait",
       "state": {
-        "in_combat": "false",
-        "power_above": 50
+        "in_combat": "false"
       },
       "timeout": 90
+    },
+    {
+      "do": "gm",
+      "command": "modify mana 60000",
+      "target": "Farsightpal"
     },
     {
       "do": "sleep",
