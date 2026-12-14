@@ -43,6 +43,7 @@ NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "c
                 "bad_targets": "another target (e.g. a friendly player)", "only_shapeshift": "a form",
                 "not_shapeshift": "leaving a form", "requires_spell_focus": "an object nearby",
                 "no_combo_points": "combo points", "only_stealthed": "stealth",
+                "equipped_item_class": "another weapon type", "replaced": "its spec replacement",
                 "not_behind": "standing behind the target", "no_power": "a resource .fstest power can't give"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
 STEALTH = {4: 1784, 11: 5215}             # Stealth, Prowl
 DUMMY_SPAWN = 30886
@@ -89,6 +90,7 @@ class SpellData:
         self.misc_attr = {r[0]: r[3] for r in misc}
         self.misc_attr1 = {r[0]: r[4] for r in misc}
         self.misc_attr2 = {r[0]: r[5] for r in misc}
+        self.misc_attr3 = {r[0]: r[6] for r in misc}
         self.school = {r[0]: r[25] for r in misc}
         self.item_damage = {}
         for name in ITEM_DAMAGE_FILES:
@@ -116,6 +118,11 @@ class SpellData:
     def dmg_class(self, sid: int) -> int:
         """SpellCategories damage class: 0 none, 1 magic, 2 melee, 3 ranged."""
         return (self.categories.get((self.spell.get(sid) or {}).get("categories")) or {}).get("dmg_class", 1)
+
+    def offhand(self, sid: int) -> bool:
+        """SPELL_ATTR3_REQ_OFFHAND: the spell hits with the off-hand weapon (Shiv)."""
+        sp = self.spell.get(sid)
+        return bool(sp and self.misc_attr3.get(sp["misc"], 0) & 0x01000000)
 
     def needs_combo(self, sid: int) -> bool:
         """SpellInfo::NeedsComboPoints: finishers (SPELL_ATTR1_REQ_COMBO_POINTS1/2)."""
@@ -167,6 +174,8 @@ class SpellData:
         normalized = any(e["effect"] == 121 for e in effs)
         speed = NORMALIZED_SPEED[weapon["kind"]] if normalized else weapon["delay"] / 1000
         lo, hi = weapon["min"] + ap / 14 * speed, weapon["max"] + ap / 14 * speed
+        if weapon.get("hand") == "off":     # off-hand damage is halved (UNIT_MOD_DAMAGE_OFFHAND base 50%)
+            lo, hi = lo * 0.5, hi * 0.5
         fixed = sum(sum(self.expected(sid, e, level, 0, 0, armor=False)["base"]) / 2 for e in effs if e["effect"] in (17, 58, 121))
         pct = 1.0
         for e in effs:
@@ -417,7 +426,9 @@ class SpellAudit:
                     kind="periodic" if e["effect"] == APPLY_AURA else "direct") for e in effs if e["effect"] not in WEAPON_EFFECTS]
         if weapon:
             # weapon attacks: ranged spells use the ranged weapon (in the main hand slot in 5.4.8)
-            wexp = data.weapon_expected(spid, (a.get("weapons") or {}).get("main"), a["level"], sp_power, ap)
+            hand = "off" if data.offhand(spid) else "main"
+            wpn = (a.get("weapons") or {}).get(hand)
+            wexp = data.weapon_expected(spid, dict(wpn, hand=hand) if wpn else None, a["level"], sp_power, ap)
             if wexp:
                 exp.append(dict(wexp, effect=min(e["index"] for e in effs if e["effect"] in WEAPON_EFFECTS),
                                 kind="direct"))
@@ -434,8 +445,12 @@ class SpellAudit:
             for e in exp:
                 c = float(r0["dot_bonus"] if e["kind"] == "periodic" else r0["direct_bonus"])
                 apc = float(r0["ap_dot_bonus"] if e["kind"] == "periodic" else r0["ap_bonus"])
-                if (c >= 0 or apc > 0) and not e["physical"]:
-                    add = ((c if c >= 0 else e["coef"]) - e["coef"]) * sp_power + max(apc, 0) * ap
+                if (c >= 0 or apc > 0) and e.get("from") != "weapon":
+                    # an attack power coefficient replaces the client's for physical spells (their coef is AP)
+                    if e["physical"]:
+                        add = ((apc if apc >= 0 else e["coef"]) - e["coef"]) * ap * e.get("armor", 1.0)
+                    else:
+                        add = ((c if c >= 0 else e["coef"]) - e["coef"]) * sp_power + max(apc, 0) * ap
                     e["server_coef"] = round(c if c >= 0 else e["coef"], 4)
                     if apc > 0:
                         e["server_ap_coef"] = round(apc, 4)
@@ -462,6 +477,8 @@ class SpellAudit:
             me = (summ.get("characters") or [{}])[0]
             lines = [x for x in me.get("spells", []) if not x["pet"]]
             c = {"result": res.get("result"), "ok": res.get("ok")}
+            if res.get("cast_as") and res["cast_as"] != spid:
+                c["cast_as"] = res["cast_as"]
             for x in lines:
                 c.setdefault("lines", []).append({k: x[k] for k in ("spell", "kind", "count", "hits", "crits", "amount",
                                                                       "over", "periodic", "max", "misses")})
@@ -548,7 +565,7 @@ class SpellAudit:
             elif r == "no_combo_points" and dummy:
                 rec["needs_combo"] = True
                 await self._fill(a, actor, dummy, combo=True)
-            elif r == "only_stealthed":
+            elif r == "only_stealthed" or (r == "only_shapeshift" and a["class"] == 4):
                 # stealth openers: out of combat, Stealth (Prowl for druids), then the opener
                 await hc.gm(realm, actor, "combatstop", 0, a["character"], 0.5)
                 await asyncio.sleep(1)
@@ -580,6 +597,10 @@ class SpellAudit:
     @staticmethod
     def _verdict(rec: dict) -> None:
         casts = rec["casts"]
+        if casts and casts[0].get("cast_as"):
+            # the spec (or a talent or glyph) replaces the spell: the server cast another one, audited on its own
+            rec["verdict"], rec["note"] = "not_testable", f"replaced: the server cast {casts[0]['cast_as']} instead"
+            return
         if casts and not casts[0]["ok"] and casts[0]["result"] in NOT_TESTABLE:
             # the spell needs a state the dummy test can't give (target below 20%, another friendly target,
             # a form or proc): reported, not flagged
