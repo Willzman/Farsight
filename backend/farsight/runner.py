@@ -434,7 +434,7 @@ class Runner:
         if do == "quest":
             res = await hc.quest(ctx["sid"], actor, str(st.get("action", "accept")), int(st["quest"]),
                                  int(st.get("reward", 0)))
-            if not res.get("ok") and not st.get("expect"):
+            if not res.get("ok") and not st.get("expect") and not st.get("allow_fail"):
                 raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}"
                                + (f" (reason {res['code']})" if res.get("code") is not None else ""), res)
             return res

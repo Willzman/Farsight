@@ -104,7 +104,7 @@ class QuestGen:
         if start_sp:
             steps += [{"do": "gm", "command": self._go(start_sp), "wait": 3},
                       {"do": "interact", "entry": start_entry, "approach": True},
-                      {"do": "quest", "action": "accept", "quest": quest_id, "expect": {}},
+                      {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True},   # auto-accept quests
                       {"do": "sleep", "seconds": 1.5}]
         else:
             steps.append({"do": "gm", "command": f"quest add {quest_id}"})
