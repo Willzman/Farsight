@@ -104,6 +104,20 @@ class Runner:
         self.current: dict | None = None
         self.issues = None  # set by main: issues.Issues
         self.combat = None  # set by main: combat log collector
+        self._close_interrupted()
+
+    def _close_interrupted(self) -> None:
+        """Runs and sweeps still 'running' from before a backend restart can't finish: close them."""
+        t = now_ms()
+        try:
+            self.store.exec("UPDATE test_runs SET status = 'error', t_end = ?, error = 'interrupted: the Farsight "
+                            "backend restarted during the run' WHERE status IN ('running', 'queued')", (t,))
+            for sw in self.store.q("SELECT id FROM sweeps WHERE status = 'running'"):
+                rows = self.store.q("SELECT status, COUNT(*) n FROM test_runs WHERE sweep = ? GROUP BY status", (sw["id"],))
+                self.store.exec("UPDATE sweeps SET status = 'interrupted', t_end = ?, summary = ? WHERE id = ?",
+                                (t, json.dumps({r["status"]: r["n"] for r in rows}), sw["id"]))
+        except Exception:  # noqa: BLE001
+            log.exception("closing interrupted runs")
 
     # ------------------------------------------------------------------ scenarios
     @property
