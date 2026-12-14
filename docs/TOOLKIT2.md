@@ -56,6 +56,13 @@ refused.
 
 Casts use `.cheat power` and `.cheat casttime` (turned off afterwards).
 
+Spell power is `character_stats.spellPower` (gear only: SkyFire saves `GetBaseSpellPowerBonus()`) plus
+intellect − 10 for classes with mana, as `Unit::SpellBaseDamageBonusDone` does. Only the spell's own
+combat-log lines are compared, and only clean ones (all ticks without crits, or one non-crit direct hit);
+a spell with nothing clean to compare is `no_data`. Casts wait out the global cooldown. Checked on
+2026-12-13: the level 90 mage's Cone of Cold, Fire Blast and Frostfire Bolt hit exactly the client-data
+value (ratio 1.00), Ice Lance 1.20.
+
 DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout = 0` (set on
 2026-12-13), so that `character_stats` has the character's spell power and attack power after `.save`.
 
