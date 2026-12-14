@@ -126,6 +126,17 @@ class QuestGen:
             if p > 0:
                 steps += [{"do": "gm", "command": f"quest complete {p}"}, {"do": "gm", "command": f"quest reward {p}"}]
             assisted.append(f"earlier quest {abs(p)} given by GM")
+        # quests that name this one as their NextQuestId must be done first (often one per class or race):
+        # the one this character can take, rewarded by GM
+        pre = [r for r in self._q("SELECT Id, RequiredRaces, RequiredClasses FROM quest_template "
+                                  "WHERE NextQuestId = %s AND Id <> %s", (quest_id, quest_id))
+               if (not int(r["RequiredClasses"] or 0) or int(r["RequiredClasses"]) & (1 << (ch["class"] - 1)))
+               and (not int(r["RequiredRaces"] or 0) or int(r["RequiredRaces"]) & (1 << (ch["race"] - 1)))]
+        if pre and int(pre[0]["Id"]) not in seen:
+            pid = int(pre[0]["Id"])
+            steps += self._add_quest(pid) + [{"do": "gm", "command": f"quest complete {pid}"},
+                                             {"do": "gm", "command": f"quest reward {pid}"}]
+            assisted.append(f"earlier quest {pid} (its NextQuestId is this quest) given by GM")
         # accept
         starters = [r["id"] for r in self._q("SELECT id FROM creature_queststarter WHERE quest = %s", (quest_id,))]
         start_sp = next((s for e in starters for s in self._spawns(e, limit=1)), None)
