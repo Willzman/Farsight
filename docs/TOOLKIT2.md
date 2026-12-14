@@ -115,6 +115,16 @@ nothing in its script changes damage); rogue Assassination: Garrote 1.22 and Fan
 the DB's AP coefficient), Shiv 1.37, Ambush 1.39, Throw 0.99, Rupture and Envenom `scripted`. The audit
 found fork #640 again in a new form: Rupture's aura was removed the moment it landed; fixed by fork PR #665
 (training dummies don't evade while players' auras are on them), after which `dummy-dot-ticks` passes.
+Hunter BM and SV, rogue Combat and Subtlety, druid Feral and Guardian: no flags.
+
+Mage rerun with all checks (#2, 2026-12-14): Fire 13 spells and Frost 8, no flags, direct hits 0.99-1.00
+of the client data (Ice Lance 1.20, its Frost bonus); Arcane 9 spells, no flags, every direct hit a flat
+1.24 (Mastery: Mana Adept on a full mana bar), Arcane Blast 1.85 (charges stacking over the three casts).
+No mage spell matches only the DB's `spell_bonus_data` coefficient, so nothing new for fork #649. All
+cooldown-end probes pass; aura durations within 0.3 s. Flamestrike counts 10 ticks against 4 and Pyroblast 8
+against 6 (overlapping casts; only too few is flagged). The first Arcane run flagged Arcane Blast's cost
+(27193 against 5001): Arcane Charges from the earlier casts; the audit now removes the auras a spell's own
+casts left on the character before each cast and before the cost check.
 
 ## Nightly regression
 
@@ -220,6 +230,12 @@ saved (farsight: charsave-roundtrip)`.
 `python tools/tick_testing.py --testing ".../TESTING.md"` (on the PC, over SSH) ticks each such line in a
 `## … PR #N` section whose scenarios all passed on a build with the PR, and adds the run and build.
 Failing ones are listed, not ticked. Lines without a marker stay for the owner.
+
+First real use (#3, 2026-12-14): after `dungeon-jade-serpent`, `dummy-dot-ticks` and `dummy-dot-aura` ran on
+09ad2b98d0, it ticked exactly the three marked lines (#644 charsave-roundtrip, #647 dungeon-jade-serpent,
+#665 dummy-dot-ticks) and left every unmarked box alone. Before those runs it listed #665 as `never_run`:
+the earlier passes were on 768e318104, and the PR's head had since become the merge commit 09ad2b98d0, so
+they rightly didn't count.
 
 ## Other runner changes
 
