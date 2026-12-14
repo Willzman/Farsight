@@ -22,3 +22,4 @@ table.grid th { color: #9aa3b2; font-weight: 600; }
 table.grid tr.muted td { opacity: .55; }
 .scroll { overflow-x: auto; max-height: 480px; overflow-y: auto; }
 .card .row h2 { margin: 0; }
+.shot { max-height: 64px; max-width: 110px; margin: 2px; border: 1px solid var(--line, #333); border-radius: 3px; vertical-align: middle; }

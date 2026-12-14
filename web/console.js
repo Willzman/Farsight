@@ -378,9 +378,21 @@ async function testsPage(qs) {
     const d = await api("/api/feedback?days=30");
     const tbl = (rows, cols) => `<div class="scroll"><table class="grid"><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map((r) =>
       `<tr>${cols.map((c) => `<td class="small">${/_at$|_seen$/.test(c) && r[c] ? when(r[c] * 1000) : esc(r[c])}</td>`).join("")}</tr>`).join("")}</table></div>`;
-    tv.innerHTML = `<div class="card"><h3>Bug reports (30 days)</h3>${tbl(d.bug_reports, ["id", "realm", "created_at", "character_name", "category", "description", "status", "github_issue"])}</div>
-      <div class="card"><h3>Crash groups</h3>${tbl(d.crash_groups, ["id", "title", "build", "last_seen", "occurrences", "accounts", "github_issue"])}</div>
+    const shots = (r) => (r.screenshots || []).map((a) => `<a href="/api/feedback/screenshots/${a.id}" target="_blank" rel="noopener"><img class="shot" loading="lazy" src="/api/feedback/screenshots/${a.id}" alt="${esc(a.file_name)}"></a>`).join("");
+    const logs = (g) => (g.crashes || []).map((c) => `<button class="chip" data-crash="${c.id}">${when(c.crashed_at * 1000)}</button>`).join(" ");
+    tv.innerHTML = `<div class="card"><h3>Bug reports (30 days)</h3><div class="scroll"><table class="grid"><tr><th>id</th><th>realm</th><th>sent</th><th>character</th><th>category</th><th>description</th><th>status</th><th>GitHub</th><th>screenshots</th></tr>${d.bug_reports.map((r) =>
+      `<tr><td>${r.id}</td><td>${esc(r.realm)}</td><td class="small">${when(r.created_at * 1000)}</td><td>${esc(r.character_name)}</td><td>${esc(r.category)}</td><td class="small">${esc(r.description)}</td><td>${esc(r.status)}</td><td>${r.github_issue ? "#" + r.github_issue : "–"}</td><td>${shots(r)}</td></tr>`).join("")}</table></div></div>
+      <div class="card"><h3>Crash groups</h3><div class="scroll"><table class="grid"><tr><th>id</th><th>title</th><th>build</th><th>last seen</th><th>count</th><th>accounts</th><th>GitHub</th><th>logs</th></tr>${d.crash_groups.map((g) =>
+      `<tr><td>${g.id}</td><td class="small">${esc(g.title)}</td><td>${esc(g.build)}</td><td class="small">${when(g.last_seen * 1000)}</td><td>${g.occurrences}</td><td>${g.accounts}</td><td>${g.github_issue ? "#" + g.github_issue : "–"}</td><td>${logs(g)}</td></tr>`).join("")}</table></div>
+      <div id="crashlog"></div></div>
       <div class="card"><h3>Lua error groups (30 days)</h3>${tbl(d.lua_error_groups, ["id", "message", "file", "line", "last_seen", "occurrences", "accounts", "github_issue"])}</div>`;
+    tv.querySelectorAll("[data-crash]").forEach((b) => b.onclick = async () => {
+      const box = tv.querySelector("#crashlog");
+      try {
+        const c = await api(`/api/feedback/crashes/${b.dataset.crash}`);
+        box.innerHTML = `<h3>Crash ${c.id}: ${esc(c.file_name)}</h3><p class="small muted">${esc(c.title)} · build ${esc(c.build)} · ${c.size} bytes${c.truncated ? " (first 200 KB)" : ""}</p><div class="out">${esc(c.text)}</div>`;
+      } catch (e) { box.innerHTML = fail(e); }
+    });
   }
 }
 

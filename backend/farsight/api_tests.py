@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+from fastapi.responses import FileResponse
 from fastapi import Depends, HTTPException, Request
 
 from .combat import CombatError
@@ -127,6 +128,15 @@ def register(app, ctx, require_admin) -> None:
     async def feedback(days: int = 30, limit: int = 50, _: str = Depends(require_admin)):
         res = await guard(asyncio.to_thread(iss.feedback, max(1, min(days, 365)), max(1, min(limit, 500))))
         return env(res)
+
+    @app.get("/api/feedback/screenshots/{aid}")
+    async def feedback_screenshot(aid: int, _: str = Depends(require_admin)):
+        p = await guard(asyncio.to_thread(iss.screenshot, aid))
+        return FileResponse(p, headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/feedback/crashes/{cid}")
+    async def feedback_crash(cid: int, _: str = Depends(require_admin)):
+        return env(await guard(asyncio.to_thread(iss.crash_log, cid)))
 
     # ---------------- combat log capture ----------------
     @app.post("/api/{realm}/combat/start")

@@ -198,4 +198,38 @@ class Issues:
         realm_keys = {r.id: k for k, r in self.cfg.realms.items()}
         for r in reports:
             r["realm"] = realm_keys.get(r.pop("realm_id"))
+            r["screenshots"] = []
+        if reports:
+            ids = [r["id"] for r in reports]
+            by = {r["id"]: r for r in reports}
+            for a in q(db, "SELECT id, report_id, file_name, size, taken_at, image_url FROM bug_report_attachment "
+                           "WHERE report_id IN (" + ",".join(["%s"] * len(ids)) + ") ORDER BY id", tuple(ids)):
+                by[a.pop("report_id")]["screenshots"].append(a)
+        for g in crashes:
+            g["crashes"] = q(db, "SELECT id, file_name, crashed_at, dump_path IS NOT NULL AS has_dump FROM feedback_crash "
+                                 "WHERE group_id = %s ORDER BY crashed_at DESC LIMIT 5", (g["id"],))
         return {"days": days, "bug_reports": reports, "crash_groups": crashes, "lua_error_groups": lua}
+
+    def _feedback_file(self, path: str) -> Path:
+        """A stored feedback file, only from inside the feedback files folder."""
+        root = Path(self.cfg.feedback_files_dir).resolve()
+        p = Path(path).resolve()
+        if root not in p.parents or not p.is_file():
+            raise LookupError("file not found")
+        return p
+
+    def screenshot(self, aid: int) -> Path:
+        rows = self.names.query(self.cfg.auth_db, "SELECT stored_path FROM bug_report_attachment WHERE id = %s", (aid,))
+        if not rows:
+            raise LookupError(f"no screenshot {aid}")
+        return self._feedback_file(rows[0]["stored_path"])
+
+    def crash_log(self, cid: int, max_bytes: int = 200_000) -> dict:
+        rows = self.names.query(self.cfg.auth_db, "SELECT c.id, c.group_id, c.file_name, c.crashed_at, g.title, g.build "
+                                "FROM feedback_crash c JOIN feedback_crash_group g ON g.id = c.group_id WHERE c.id = %s", (cid,))
+        if not rows:
+            raise LookupError(f"no crash {cid}")
+        path = self.names.query(self.cfg.auth_db, "SELECT log_path FROM feedback_crash WHERE id = %s", (cid,))[0]["log_path"]
+        data = self._feedback_file(path).read_bytes()
+        return {**rows[0], "size": len(data), "truncated": len(data) > max_bytes,
+                "text": data[:max_bytes].decode("utf-8", "replace")}

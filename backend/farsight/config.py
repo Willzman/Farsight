@@ -89,6 +89,7 @@ class Config:
     issues_label: str = "farsight-test"
     issues_min_failures: int = 2      # open an issue once a signature failed this many times
     feedback_conf: str = ""           # the feedback API's config (its [mysql] and [realms]), read-only
+    feedback_files_dir: str = ""      # the feedback API's stored screenshots and crash logs (read-only)
     combat_max_seconds: int = 900
 
     @property
@@ -195,5 +196,6 @@ def load(path: str | None = None) -> Config:
         issues_label=str(raw.get("issues", {}).get("label", "farsight-test")),
         issues_min_failures=int(raw.get("issues", {}).get("min_failures", 2)),
         feedback_conf=str(Path(raw.get("feedback", {}).get("conf", "")).expanduser()) if raw.get("feedback", {}).get("conf") else "",
+        feedback_files_dir=str(Path(raw.get("feedback", {}).get("files_dir", "~/skyfire/feedback/files")).expanduser()),
         combat_max_seconds=int(raw.get("runner", {}).get("combat_max_seconds", 900)),
     )

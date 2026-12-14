@@ -298,7 +298,11 @@ def main(argv=None) -> None:
     p.add_argument("action", choices=["start", "show", "stop"])
     p.add_argument("characters", nargs="*")
     p.add_argument("--max-seconds", type=int)
-    p = sub.add_parser("feedback", help="player feedback: launcher bug reports, crash and Lua error groups (read-only)")
+    p = sub.add_parser("feedback", help="player feedback: launcher bug reports (with screenshots), crash and Lua error groups (read-only); "
+                                         "`feedback crash ID` prints a crash log, `feedback screenshot ID OUT` saves a screenshot")
+    p.add_argument("what", nargs="?", choices=["crash", "screenshot"])
+    p.add_argument("id", nargs="?", type=int)
+    p.add_argument("out", nargs="?", help="screenshot: file to write")
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--limit", type=int, default=50)
     p = sub.add_parser("revive", help="revive a DEV character")
@@ -624,7 +628,18 @@ def main(argv=None) -> None:
         else:
             out = call("/api/dev/combat")
     elif a.cmd == "feedback":
-        out = call("/api/feedback", {"days": a.days, "limit": a.limit})
+        if a.what and a.id is None:
+            raise SystemExit(f"feedback {a.what} needs an id")
+        if a.what == "crash":
+            out = call(f"/api/feedback/crashes/{a.id}")
+        elif a.what == "screenshot":
+            if not a.out:
+                raise SystemExit("feedback screenshot ID OUT: give a file to write")
+            data = call(f"/api/feedback/screenshots/{a.id}", raw=True)
+            Path(a.out).write_bytes(data)
+            out = {"screenshot": a.id, "written": a.out, "bytes": len(data)}
+        else:
+            out = call("/api/feedback", {"days": a.days, "limit": a.limit})
     elif a.cmd == "revive":
         out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
     elif a.cmd == "datacheck":
