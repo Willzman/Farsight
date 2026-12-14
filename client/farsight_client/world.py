@@ -126,6 +126,7 @@ class WorldSession:
         self._ping_task: asyncio.Task | None = None
         self.started = time.monotonic()
         self.events: list[Event] = []
+        self.events_trimmed = 0     # events dropped from the front of the list (it is capped)
         self.max_events = max_events
         self.counts: dict[str, int] = {}
         self.unknown_opcodes: dict[int, int] = {}
@@ -154,11 +155,23 @@ class WorldSession:
             elif len(d) < 20000:
                 d[i] = [1, opcode]
 
+    @property
+    def event_count(self) -> int:
+        """Events seen since the session started (keeps counting when old ones are trimmed)."""
+        return self.events_trimmed + len(self.events)
+
+    def events_since(self, count: int) -> list[Event]:
+        """Events that came after event_count was `count` (use instead of len(events) / events[n:],
+        which break once the capped list is full)."""
+        return self.events[max(0, count - self.events_trimmed):]
+
     def _event(self, kind: str, **data) -> None:
         ev = Event(time.time(), kind, data)
         self.events.append(ev)
         if len(self.events) > self.max_events:
-            del self.events[: len(self.events) - self.max_events]
+            drop = len(self.events) - self.max_events
+            del self.events[:drop]
+            self.events_trimmed += drop
         if self.on_event:
             try:
                 self.on_event(self, ev)

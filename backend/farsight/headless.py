@@ -1004,7 +1004,7 @@ class HeadlessClients:
         db = self.cfg.realms[realm].characters_db
         inv_sql = ("SELECT ci.slot, ii.itemEntry AS item FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
                    "WHERE ci.guid = %s AND ci.bag = 0 AND ci.slot {} ORDER BY ci.slot")
-        n0 = len(w.events)
+        n0 = w.event_count
         if items:
             bag = await asyncio.to_thread(self.names.query, db, inv_sql.format("BETWEEN 23 AND 38"), (guid,))
             itypes = {r["entry"]: r["InventoryType"] for r in await asyncio.to_thread(
@@ -1030,7 +1030,7 @@ class HeadlessClients:
                 await asyncio.sleep(0.3)
         await self.gm(realm, actor, "save", 0, None, wait=1.5)
         eq = await asyncio.to_thread(self.names.query, db, inv_sql.format("< 19"), (guid,))
-        errs = sorted({str(e.data["result"]) for e in w.events[n0:] if e.kind == "equip_error"})
+        errs = sorted({str(e.data["result"]) for e in w.events_since(n0) if e.kind == "equip_error"})
         return {"character": w.character.name, "errors": errs, "equipped_slots": {r["slot"]: r["item"] for r in eq}}
 
     # ------------------------------------------------------------------ guild chat, calendar (7c)

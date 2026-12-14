@@ -118,11 +118,11 @@ async def gm(s: WorldSession, command: str, wait: float = 1.5) -> list[str]:
     system messages the server sent back within `wait` seconds."""
     if s.state != "in_world":
         raise WorldError("not in the world")
-    n = len(s.events)
+    n = s.event_count
     await s.chat("say", "." + command.lstrip("."))
     await asyncio.sleep(wait)
     out = []
-    for e in s.events[n:]:
+    for e in s.events_since(n):
         if e.kind == "chat" and e.data.get("type") == "system":
             out.append(re.sub(r"\|c[0-9a-fA-F]{8}|\|r|\|H[^|]*\|h|\|h", "", e.data.get("text", "")))
     return out
@@ -161,7 +161,7 @@ def swap_inv(s: WorldSession, src_slot: int, dst_slot: int) -> None:
 async def equip(s: WorldSession, bag: int, slot: int, to: int | None = None, wait: float = 1.0) -> dict:
     """Equip an item from the bags: autoequip (the server picks the slot), or into equipment slot `to`
     (backpack items only). Returns ok, or the server's equip error."""
-    n = len(s.events)
+    n = s.event_count
     if to is None:
         autoequip(s, bag, slot)
     else:
@@ -169,7 +169,7 @@ async def equip(s: WorldSession, bag: int, slot: int, to: int | None = None, wai
             raise WorldError("an explicit target slot needs an item in the backpack (bag 255)")
         swap_inv(s, slot, to)
     await asyncio.sleep(wait)
-    errs = [e.data for e in s.events[n:] if e.kind == "equip_error"]
+    errs = [e.data for e in s.events_since(n) if e.kind == "equip_error"]
     return {"ok": not errs, **({"error": errs[0]["result"]} if errs else {"result": "sent"})}
 
 
@@ -469,14 +469,14 @@ async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) 
         if tb[i]:
             w.u8(tb[i] ^ 1)
     w.u8(n).u32(spell)
-    seen_from = len(s.events)
+    seen_from = s.event_count
     t0 = time.monotonic()
     s.send("CMSG_CAST_SPELL", w.bytes())
     await s._w.drain()
     deadline = t0 + wait
     while time.monotonic() < deadline:
         await asyncio.sleep(0.05)
-        for e in s.events[seen_from:]:
+        for e in s.events_since(seen_from):
             if e.kind == "cast_failed" and (e.data.get("cast_count") == n or e.data.get("spell") == spell):
                 return {"spell": spell, "ok": False, "result": e.data["result"]}
             if e.kind == "spell_go" and e.data.get("cast_count") == n:
