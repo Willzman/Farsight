@@ -61,6 +61,30 @@ class QuestGen:
     def _go(sp: dict) -> str:
         return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
 
+    def _fits(self, r: dict, ch: dict) -> bool:
+        return ((not int(r["RequiredClasses"] or 0) or int(r["RequiredClasses"]) & (1 << (ch["class"] - 1)))
+                and (not int(r["RequiredRaces"] or 0) or int(r["RequiredRaces"]) & (1 << (ch["race"] - 1))))
+
+    def _prereqs(self, quest_id: int, ch: dict, order: list, seen: set, depth: int) -> None:
+        """Append (quest, must_reward) for everything quest_id needs, deepest first."""
+        if depth > 12 or len(order) > 30:
+            return
+        r = self._q("SELECT PrevQuestId FROM quest_template WHERE Id = %s", (quest_id,))
+        prev = int(r[0]["PrevQuestId"] or 0) if r else 0
+        needs: list[tuple[int, bool]] = []
+        if prev:
+            needs.append((abs(prev), prev > 0))
+        pre = [x for x in self._q("SELECT Id, RequiredRaces, RequiredClasses FROM quest_template "
+                                  "WHERE NextQuestId = %s AND Id <> %s", (quest_id, quest_id)) if self._fits(x, ch)]
+        if pre:
+            needs.append((int(pre[0]["Id"]), True))
+        for pid, reward in needs:
+            if pid in seen:
+                continue
+            seen.add(pid)
+            self._prereqs(pid, ch, order, seen, depth + 1)   # .quest add needs its prerequisites too
+            order.append((pid, reward))
+
     def _add_quest(self, quest_id: int) -> list[dict]:
         """.quest add; a quest started from an item is only added when the item is in the bags."""
         it = self._q("SELECT entry FROM item_template WHERE startquest = %s LIMIT 1", (quest_id,))
@@ -114,29 +138,17 @@ class QuestGen:
         if ch["class"] == 6:
             steps.insert(0, {"do": "gm", "command": "learn 50977"})   # Death Gate: lets a new DK leave Acherus
         steps.append({"do": "gm", "command": "save"})
-        # earlier quests of the chain (PrevQuestId > 0: rewarded first; < 0: active at the same time)
-        chain, prev, seen = [], int(q["PrevQuestId"] or 0), {quest_id}
-        while prev and abs(prev) not in seen and len(chain) < 15:
-            seen.add(abs(prev))
-            chain.append(prev)
-            r = self._q("SELECT PrevQuestId FROM quest_template WHERE Id = %s", (abs(prev),))
-            prev = int(r[0]["PrevQuestId"] or 0) if r and prev > 0 else 0
-        for p in reversed(chain):
-            steps += self._add_quest(abs(p))
-            if p > 0:
-                steps += [{"do": "gm", "command": f"quest complete {p}"}, {"do": "gm", "command": f"quest reward {p}"}]
-            assisted.append(f"earlier quest {abs(p)} given by GM")
-        # quests that name this one as their NextQuestId must be done first (often one per class or race):
-        # the one this character can take, rewarded by GM
-        pre = [r for r in self._q("SELECT Id, RequiredRaces, RequiredClasses FROM quest_template "
-                                  "WHERE NextQuestId = %s AND Id <> %s", (quest_id, quest_id))
-               if (not int(r["RequiredClasses"] or 0) or int(r["RequiredClasses"]) & (1 << (ch["class"] - 1)))
-               and (not int(r["RequiredRaces"] or 0) or int(r["RequiredRaces"]) & (1 << (ch["race"] - 1)))]
-        if pre and int(pre[0]["Id"]) not in seen:
-            pid = int(pre[0]["Id"])
-            steps += self._add_quest(pid) + [{"do": "gm", "command": f"quest complete {pid}"},
-                                             {"do": "gm", "command": f"quest reward {pid}"}]
-            assisted.append(f"earlier quest {pid} (its NextQuestId is this quest) given by GM")
+        # earlier quests, found recursively and given in order (GM-made, "assisted"): PrevQuestId > 0 must be
+        # rewarded, < 0 must be active; and a quest whose NextQuestId is this one must be rewarded (often one per
+        # class or race: the version this character can take). .quest add refuses a quest whose own
+        # prerequisites are missing, so each one's prerequisites come first.
+        order: list[tuple[int, bool]] = []
+        self._prereqs(quest_id, ch, order, {quest_id}, 0)
+        for pid, reward in order:
+            steps += self._add_quest(pid)
+            if reward:
+                steps += [{"do": "gm", "command": f"quest complete {pid}"}, {"do": "gm", "command": f"quest reward {pid}"}]
+            assisted.append(f"earlier quest {pid} given by GM")
         # accept
         starters = [r["id"] for r in self._q("SELECT id FROM creature_queststarter WHERE quest = %s", (quest_id,))]
         start_sp = next((s for e in starters for s in self._spawns(e, limit=1)), None)
