@@ -363,6 +363,8 @@ class Runner:
                     break
             if st.get("target_entry"):
                 res["target_spawn"] = spawn
+            if spawn:
+                ctx["target_spawn"] = spawn          # "target" in later aura checks
             if not res.get("ok") and not st.get("expect"):
                 raise StepFail(f"cast {st['spell']}: {res.get('result')}")
             return res
@@ -388,6 +390,46 @@ class Runner:
             return summary
         raise StepError(f"unknown step {do!r}")
 
+    def _aura(self, ctx: dict, a: dict) -> dict:
+        """One aura check on the headless client's view (SMSG_AURA_UPDATE):
+        {"on": "self"|"target"|spawn id, "entry": N (nearest live one instead of on), "spell": id,
+         "present": true, "mine": bool, "stacks_at_least": n, "stacks": n, "left_at_least_s": s}"""
+        on = a.get("on", "self")
+        if a.get("entry"):
+            spawn = self._nearest_live(ctx, int(a["entry"]), float(a.get("range", 60)))["spawn"]
+        elif on == "self":
+            spawn = None
+        elif on == "target":
+            spawn = ctx.get("target_spawn")
+            if not spawn:
+                raise StepError("aura on target: cast at a creature first (or give on: <spawn id>)")
+        else:
+            spawn = int(on)
+        self._world(ctx)
+        lst = self.fs.headless.unit_auras(ctx["sid"], spawn)
+        spell = int(a["spell"])
+        hits = [x for x in lst if x["spell"] == spell and (a.get("mine") is None or x["mine"] == bool(a["mine"]))]
+        want = a.get("present", True)
+        where = "on " + ("the character" if spawn is None else f"spawn {spawn}")
+        seen = sorted({x["spell"] for x in lst})
+        if not want:
+            if hits:
+                raise StepFail(f"aura {spell} is still {where}", {"auras": seen})
+            return {"spell": spell, "present": False}
+        if not hits:
+            raise StepFail(f"no aura {spell} {where} (seen: {seen[:20]})", {"auras": seen})
+        x = max(hits, key=lambda h: (h.get("stacks", 0), h.get("left_ms", 0)))
+        got = {"spell": spell, "stacks": x.get("stacks"), "left_s": round(x["left_ms"] / 1000, 1) if "left_ms" in x else None,
+               "max_s": round(x["max_ms"] / 1000, 1) if "max_ms" in x else None, "mine": x["mine"],
+               "amounts": x.get("amounts", [])}
+        if "stacks" in a and x.get("stacks") != int(a["stacks"]):
+            raise StepFail(f"aura {spell} has {x.get('stacks')} stacks, expected {a['stacks']}", got)
+        if "stacks_at_least" in a and (x.get("stacks") or 0) < int(a["stacks_at_least"]):
+            raise StepFail(f"aura {spell} has {x.get('stacks')} stacks, expected at least {a['stacks_at_least']}", got)
+        if "left_at_least_s" in a and (got["left_s"] is None or got["left_s"] < float(a["left_at_least_s"])):
+            raise StepFail(f"aura {spell} has {got['left_s']} s left, expected at least {a['left_at_least_s']}", got)
+        return got
+
     def _nearest_live(self, ctx: dict, entry: int, max_dist: float) -> dict:
         """The nearest living creature of an entry around the test character, from the live feed."""
         f = self.fs.feeds[ctx["realm"]]
@@ -408,6 +450,18 @@ class Runner:
         realm = ctx["realm"]
         f = self.fs.feeds[realm]
         timeout = max(0.0, min(float(st.get("timeout", 30)), 600))
+        if "aura" in st:
+            t0 = time.monotonic()
+            last = None
+            while True:
+                try:
+                    res = self._aura(ctx, st["aura"])
+                    return {"matched": True, "waited_s": round(time.monotonic() - t0, 1), "aura": res}
+                except StepFail as e:
+                    last = e
+                if time.monotonic() - t0 >= timeout:
+                    raise StepFail(f"after {timeout:.0f} s: {last}", getattr(last, "result", None))
+                await asyncio.sleep(0.25)
         if "state" in st:
             cond = {k: v for k, v in st["state"].items() if k in STATE_KEYS}
             char = st.get("char") or ctx["char"]
@@ -446,6 +500,8 @@ class Runner:
                 raise StepFail(f"{char} does not match {cond} (feed: level {p and p.get('level')}, "
                                f"life {p and p.get('life')}, map {p and p.get('map')})")
             out["player"] = "ok"
+        if "aura" in st:
+            out["aura"] = self._aura(ctx, st["aura"])
         if "knows" in st:
             w = self._world(ctx)
             known = getattr(w, "known_spells", set())
@@ -514,7 +570,7 @@ class Runner:
             if "deaths" in c and got["deaths"] != int(c["deaths"]):
                 raise StepFail(f"{who['name']} died {got['deaths']} times, expected {c['deaths']}")
         if not out:
-            raise StepError("check needs player, quest, item, event or combat")
+            raise StepError("check needs player, knows, aura, quest, item, event or combat")
         return out
 
     # ------------------------------------------------------------------ build compare and coverage

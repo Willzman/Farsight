@@ -226,6 +226,10 @@ def register(app, ctx, require_admin) -> None:
     async def spells(sid: int, _: str = Depends(require_admin)):
         return sync(hc.spells, sid, ctx.lookups.spell)
 
+    @app.get("/api/client/sessions/{sid}/auras")
+    async def auras(sid: int, spawn: int | None = None, _: str = Depends(require_admin)):
+        return sync(hc.auras, sid, spawn, ctx.lookups.spell)
+
     @app.get("/api/client/sessions/{sid}/packets")
     async def packets(sid: int, _: str = Depends(require_admin)):
         return sync(hc.packets, sid)

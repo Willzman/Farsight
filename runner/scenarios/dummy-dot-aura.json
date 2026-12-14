@@ -1,0 +1,17 @@
+{
+  "name": "dummy-dot-aura",
+  "description": "Shadow Word: Pain stays on a training dummy for its whole duration (aura checks from the client's SMSG_AURA_UPDATE). Fails while the dummy drops DoTs early (fork issue #640).",
+  "tags": ["combat", "dummy", "priest", "aura"],
+  "covers": [{"kind": "spell", "id": 589}, {"kind": "npc", "id": 46647}],
+  "character": "Fspriest",
+  "steps": [
+    {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 3},
+    {"do": "gm", "command": "cooldown"},
+    {"do": "gm", "command": "combatstop"},
+    {"do": "sleep", "seconds": 6},
+    {"do": "cast", "spell": 589, "target_spawn": 30886},
+    {"do": "wait", "aura": {"on": "target", "spell": 589, "mine": true, "left_at_least_s": 12}, "timeout": 3},
+    {"do": "sleep", "seconds": 8},
+    {"do": "check", "aura": {"on": "target", "spell": 589, "mine": true, "left_at_least_s": 4}}
+  ]
+}

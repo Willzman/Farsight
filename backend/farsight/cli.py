@@ -355,6 +355,9 @@ def main(argv=None) -> None:
     c.add_argument("--limit", type=int, default=100)
     c = csub.add_parser("spells", help="spells the character knows (ids and names)")
     c.add_argument("session", type=int)
+    c = csub.add_parser("auras", help="buffs/debuffs on the character, a creature (--spawn N) or every unit seen (--spawn 0)")
+    c.add_argument("session", type=int)
+    c.add_argument("--spawn", type=int)
     c = csub.add_parser("packets", help="server packet counts, unknown opcodes")
     c.add_argument("session", type=int)
     c = csub.add_parser("logout", help="log out to the character list")
@@ -739,6 +742,8 @@ def main(argv=None) -> None:
             out = call(f"{b}/spells")
         elif a.action == "packets":
             out = call(f"{b}/packets")
+        elif a.action == "auras":
+            out = call(f"{b}/auras", {"spawn": a.spawn})
         elif a.action == "logout":
             out = call(f"{b}/logout", method="POST", timeout=60)
         else:

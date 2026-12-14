@@ -139,6 +139,9 @@ class WorldSession:
         self.closed = asyncio.Event()
         self._ping_serial = 0
         self.last_rx = time.time()
+        # buffs/debuffs on units we can see (SMSG_AURA_UPDATE): {unit guid: {slot: aura}}, aura["t"] =
+        # monotonic time it was received (remaining = ms - elapsed)
+        self.auras: dict[int, dict[int, dict]] = {}
 
     # ------------------------------------------------------------------ plumbing
     def _seen(self, kind: str, opcode: str, *ids: int) -> None:
@@ -321,11 +324,60 @@ class WorldSession:
                 self._seen("spell", name, go["spell"])
                 self._event("spell_go", spell=go["spell"], cast_count=go["cast_count"], hits=go["hits"],
                             misses=go["misses"])
+        elif name == "SMSG_AURA_UPDATE" and self.character:
+            from .auras import parse_aura_update
+            try:
+                up = parse_aura_update(data)
+            except (ValueError, IndexError) as e:
+                self._aura_errors = getattr(self, "_aura_errors", 0) + 1
+                if self._aura_errors <= 3:
+                    log.warning("SMSG_AURA_UPDATE parse: %s", e)
+                return
+            self._apply_auras(up)
         elif name == "SMSG_RECEIVED_MAIL":
             self._event("new_mail")
         elif name == "SMSG_LOGOUT_COMPLETE":
             self._event("logged_out")
             self.state = "char_select"
+
+    def _apply_auras(self, up: dict) -> None:
+        unit = up["target"]
+        slots = {} if up["all"] else self.auras.setdefault(unit, {})
+        me = self.character.guid
+        now = time.monotonic()
+        for a in up["auras"]:
+            old = slots.get(a["slot"])
+            if a["remove"]:
+                slots.pop(a["slot"], None)
+                if old and (unit == me or old.get("caster") == me):
+                    self._event("aura_removed", unit=unit, spell=old["spell"], caster=old.get("caster"))
+                continue
+            a = {k: v for k, v in a.items() if k != "remove"}
+            a.setdefault("caster", unit)            # no caster guid: the unit cast it on itself
+            a["t"] = now
+            slots[a["slot"]] = a
+            self._seen("spell", "SMSG_AURA_UPDATE", a["spell"])
+            if (unit == me or a["caster"] == me) and (not old or old["spell"] != a["spell"]):
+                self._event("aura_applied", unit=unit, spell=a["spell"], caster=a["caster"], stacks=a["stacks"],
+                            ms=a.get("ms"))
+        if up["all"]:
+            self.auras[unit] = slots
+        if len(self.auras) > 2000:
+            for g in list(self.auras)[:500]:
+                if g != me:
+                    del self.auras[g]
+
+    def auras_on(self, unit: int) -> list[dict]:
+        """Auras on a unit as last seen, with the time left now (ms) for timed ones."""
+        now = time.monotonic()
+        out = []
+        for slot, a in sorted((self.auras.get(unit) or {}).items()):
+            x = {k: v for k, v in a.items() if k != "t"}
+            if "ms" in a:
+                x["left_ms"] = max(0, int(a["ms"] - (now - a["t"]) * 1000))
+            x["mine"] = a.get("caster") == (self.character.guid if self.character else None)
+            out.append(x)
+        return out
 
     async def _pinger(self) -> None:
         # the server counts pings closer than 27 s apart as "over speed" and kicks after a few

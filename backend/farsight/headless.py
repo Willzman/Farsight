@@ -397,6 +397,38 @@ class HeadlessClients:
         out = [{"id": i, "name": names(i)["name"]} if names else {"id": i} for i in ids]
         return {"id": sid, "character": w.character.name, "count": len(ids), "spells": out}
 
+    def auras(self, sid: int, spawn: int | None = None, names=None) -> dict:
+        """Buffs/debuffs as the client last saw them (SMSG_AURA_UPDATE): on the character itself, on a
+        creature spawn, or (spawn=0) a list of every unit it has auras for."""
+        from farsight_client.auras import spawn_of
+        s = self._get(sid)
+        w = s["world"]
+        if w.state != "in_world" or not w.character:
+            raise ClientError("not in the world")
+
+        def named(lst):
+            return [{**a, "name": names(a["spell"])["name"]} if names else a for a in lst]
+        if spawn == 0:
+            units = []
+            for g in w.auras:
+                sp = spawn_of(g)
+                units.append({"unit": g, "self": g == w.character.guid,
+                              **({"spawn": sp[0], "entry": sp[1]} if sp else {}), "auras": len(w.auras[g])})
+            return {"id": sid, "units": units}
+        if spawn:
+            g = next((g for g in w.auras if (spawn_of(g) or (None,))[0] == spawn), None)
+            return {"id": sid, "spawn": spawn, "seen": g is not None, "auras": named(w.auras_on(g)) if g else []}
+        return {"id": sid, "character": w.character.name, "auras": named(w.auras_on(w.character.guid))}
+
+    def unit_auras(self, sid: int, spawn: int | None) -> list[dict]:
+        """Raw auras on the character (spawn None) or a creature spawn, for the test runner."""
+        from farsight_client.auras import spawn_of
+        w = self._get(sid)["world"]
+        if not spawn:
+            return w.auras_on(w.character.guid) if w.character else []
+        g = next((g for g in w.auras if (spawn_of(g) or (None,))[0] == spawn), None)
+        return w.auras_on(g) if g else []
+
     def id_checks(self, realm: str, w) -> dict:
         """Spell, item and map ids seen in incoming packets, checked against the client's own files:
         an id the server sends that the client doesn't have is a broken spell/item/map in game. Items the
