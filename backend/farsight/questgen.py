@@ -196,12 +196,30 @@ class QuestGen:
         r = self._q("SELECT PrevQuestId FROM quest_template WHERE Id = %s", (quest_id,))
         prev = int(r[0]["PrevQuestId"] or 0) if r else 0
         needs: list[tuple[int, bool]] = []
+
+        def group(eg: int) -> list[int]:
+            """A negative ExclusiveGroup: every quest in it (that this character can take) must be done."""
+            return [int(x["Id"]) for x in self._q("SELECT Id, RequiredRaces, RequiredClasses FROM quest_template "
+                                                  "WHERE ExclusiveGroup = %s", (eg,)) if self._fits(x, ch)]
         if prev:
             needs.append((abs(prev), prev > 0))
-        pre = [x for x in self._q("SELECT Id, RequiredRaces, RequiredClasses FROM quest_template "
+            if prev > 0:
+                g = self._q("SELECT ExclusiveGroup FROM quest_template WHERE Id = %s", (prev,))
+                if g and int(g[0]["ExclusiveGroup"] or 0) < 0:
+                    needs += [(x, True) for x in group(int(g[0]["ExclusiveGroup"]))]
+        pre = [x for x in self._q("SELECT Id, RequiredRaces, RequiredClasses, ExclusiveGroup FROM quest_template "
                                   "WHERE NextQuestId = %s AND Id <> %s", (quest_id, quest_id)) if self._fits(x, ch)]
         if pre:
             needs.append((int(pre[0]["Id"]), True))
+            for x in pre:
+                if int(x["ExclusiveGroup"] or 0) < 0:
+                    needs += [(y, True) for y in group(int(x["ExclusiveGroup"]))]
+        # the quest's availability conditions (conditions source 19/20): quest rewarded (8) or taken (9),
+        # first else-group only
+        for c in self._q("SELECT ConditionTypeOrReference t, ConditionValue1 v FROM conditions "
+                         "WHERE SourceTypeOrReferenceId IN (19, 20) AND SourceEntry = %s AND ElseGroup = 0 "
+                         "AND NegativeCondition = 0 AND ConditionTypeOrReference IN (8, 9)", (quest_id,)):
+            needs.append((int(c["v"]), int(c["t"]) == 8))
         for pid, reward in needs:
             if pid in seen:
                 continue
