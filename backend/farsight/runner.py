@@ -620,6 +620,10 @@ class Runner:
                 raise StepFail(f"group has {len(names)} members, expected {want['size']}: {names}")
             if "size_at_least" in want and len(names) < int(want["size_at_least"]):
                 raise StepFail(f"group has {len(names)} members, expected at least {want['size_at_least']}")
+            if "map" in want:
+                away = [m["name"] for m in g["members"] if m.get("map") != int(want["map"])]
+                if away:
+                    raise StepFail(f"not on map {want['map']}: {away}")
             missing = [n for n in want.get("members", []) if n.lower() not in names]
             if missing:
                 raise StepFail(f"not in the group: {missing} (members: {names})")
@@ -636,6 +640,8 @@ class Runner:
         if "event" in st:
             flt = dict(st["event"])
             flt.setdefault("char", char)
+            if flt.get("char") == "*":      # world events (encounter, boss) have no character
+                flt.pop("char")
             since = ctx.get("ev0", 0)
             evs = [e for e in self.store.events(realm, since=since, limit=5000) if event_matches(e, flt)]
             out["events"] = len(evs)
