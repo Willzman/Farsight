@@ -61,6 +61,13 @@ class QuestGen:
     def _go(sp: dict) -> str:
         return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
 
+    def _talk(self, sp: dict, entry: int) -> list[dict]:
+        """Teleport next to an NPC (waiting until the map has loaded), stop combat, talk to it."""
+        return [{"do": "gm", "command": self._go(sp), "wait": 3},
+                {"do": "wait", "state": {"map": int(sp["map"])}, "timeout": 20},
+                {"do": "gm", "command": "combatstop", "wait": 1},
+                {"do": "interact", "entry": entry, "approach": True}]
+
     def _character(self, q: dict) -> dict | str:
         races, classes = int(q["RequiredRaces"] or 0), int(q["RequiredClasses"] or 0)
         level = max(int(q["MinLevel"] or 1), 1)
@@ -75,6 +82,8 @@ class QuestGen:
         if race in (24, 25, 26) and cls not in (1, 3, 4, 5, 7, 8, 10):
             cls = 1
         name = ("Fq" + RACES[race][:5] + CLASSES[cls][:4]).capitalize()[:12]
+        if cls == 6:
+            level = max(level, 55)        # death knights start at 55
         return {"name": name, "race": race, "class": cls, "level": level}
 
     def generate(self, quest_id: int) -> dict:
@@ -108,8 +117,7 @@ class QuestGen:
         start_sp = next((s for e in starters for s in self._spawns(e, limit=1)), None)
         start_entry = next((e for e in starters if self._spawns(e, limit=1)), None)
         if start_sp:
-            steps += [{"do": "gm", "command": self._go(start_sp), "wait": 3},
-                      {"do": "interact", "entry": start_entry, "approach": True},
+            steps += self._talk(start_sp, start_entry) + [
                       {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True},   # auto-accept quests
                       {"do": "sleep", "seconds": 1.5}]
         else:
@@ -156,8 +164,7 @@ class QuestGen:
                 break
         if not end_sp:
             raise GenError(f"quest {quest_id} has no spawned creature to hand it in to (enders: {enders or 'none'})")
-        steps += [{"do": "gm", "command": self._go(end_sp), "wait": 3},
-                  {"do": "interact", "entry": end_entry, "approach": True},
+        steps += self._talk(end_sp, end_entry) + [
                   {"do": "quest", "action": "complete", "quest": quest_id,
                    "reward": int(q["RewardChoiceItemId1"] or 0)},   # a quest with choices needs one picked
                   {"do": "sleep", "seconds": 2},
