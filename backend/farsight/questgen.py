@@ -218,7 +218,9 @@ class QuestGen:
                       + ([{"kind": "npc", "id": end_entry}] if end_entry != start_entry else []),
             "nightly": False,
             "generated": {"quest": quest_id, "title": title, "zone": q["ZoneOrSort"], "assisted": assisted},
-            "character": ch,
+            # every run starts from the character's baseline save (empty bags and quest log; made the first
+            # time): bags filled by earlier runs' rewards made item-giving quests fail
+            "character": {**ch, "restore": "qbase", "baseline": True},
             "steps": steps,
         }
 

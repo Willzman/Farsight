@@ -262,9 +262,21 @@ class Runner:
         ch = sc.get("character")
         hc = self.fs.headless
         if isinstance(ch, dict) and ch.get("restore"):
-            # start from a saved state of the character (charsaves): exactly as saved, every run
-            await self._step(ctx, {"do": "restore", "name": ch["name"], "label": ch["restore"]})
-            sid, s = await hc._gm_session(ctx["realm"], ctx["actor"], str(ch["name"]))
+            # start from a saved state of the character (charsaves): exactly as saved, every run.
+            # "baseline": true makes the save the first time (a new character, before anything happens to it)
+            name, label = str(ch["name"]).capitalize(), str(ch["restore"])
+            labels = {x["label"] for x in self.fs.charsaves.list(name)}
+            if ch.get("baseline") and label not in labels:
+                if "clean" in labels:     # an existing character's hand-made clean save is the better start
+                    await self._step(ctx, {"do": "restore", "name": name, "label": "clean"})
+                else:
+                    await self._step(ctx, {"do": "testchar",
+                                           **{k: v for k, v in ch.items() if k not in ("restore", "baseline")}})
+                await self._step(ctx, {"do": "save", "name": name, "label": label})
+            await self._step(ctx, {"do": "restore", "name": name, "label": label})
+            if ch.get("level"):     # then the level the test wants (the save keeps its own)
+                await self._step(ctx, {"do": "testchar", "name": name, "level": ch["level"]})
+            sid, s = await hc._gm_session(ctx["realm"], ctx["actor"], name)
             ctx["sid"], ctx["char"] = sid, s["world"].character.name
         elif isinstance(ch, dict):
             await self._step(ctx, {"do": "testchar", **ch})
