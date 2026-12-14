@@ -837,10 +837,13 @@ class Runner:
 
     # ------------------------------------------------------------------ sweeps
     def sweep_scenarios(self, tags: list[str] | None = None) -> list[dict]:
+        """The nightly scenarios (with one of tags, if given). Tags asked for explicitly also take generated
+        scenarios, which are not nightly: --tag zone-12 runs every generated quest test of Elwynn Forest."""
+        explicit = bool(tags)
         tags = tags if tags is not None else self.cfg.sweep_tags
         out = []
         for meta in self.scenarios():
-            if "error" in meta or not meta.get("nightly", True):
+            if "error" in meta or not (meta.get("nightly", True) or (explicit and meta.get("generated"))):
                 continue
             if tags and not set(tags) & set(meta["tags"]):
                 continue
