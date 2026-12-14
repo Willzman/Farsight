@@ -226,6 +226,12 @@ def main(argv=None) -> None:
     p.add_argument("name", nargs="?")
     p.add_argument("--note", default="")
     p.add_argument("--confirm", action="store_true", help="restore: really replace the DEV characters DB")
+    p = sub.add_parser("charsave", help="saved states of one test character (DEV, Farsight's own characters): "
+                       "charsave list [NAME] | save NAME LABEL | restore NAME LABEL | delete NAME LABEL")
+    p.add_argument("action", choices=["list", "save", "restore", "delete"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("label", nargs="?")
+    p.add_argument("--note", default="")
     p = sub.add_parser("testchar", help="create or prepare a DEV character: level, gear set, gold "
                        "(Farsight's own characters in game and equipped; others by mail)")
     p.add_argument("name")
@@ -554,6 +560,17 @@ def main(argv=None) -> None:
             out = call(f"{base}/{q(a.name)}/restore", method="POST", body={"confirm": a.confirm}, timeout=1800)
         else:
             out = call(f"{base}/{q(a.name)}", method="DELETE")
+    elif a.cmd == "charsave":
+        if a.action == "list":
+            out = call("/api/dev/charsaves", {"name": a.name})
+        elif not (a.name and a.label):
+            die("needs NAME and LABEL")
+        elif a.action == "save":
+            out = call(f"/api/dev/charsaves/{q(a.name)}", method="POST", body={"label": a.label, "note": a.note}, timeout=120)
+        elif a.action == "restore":
+            out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}/restore", method="POST", timeout=120)
+        else:
+            out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}", method="DELETE")
     elif a.cmd == "testchar":
         out = call("/api/dev/testchar", method="POST",
                    body={"name": a.name, "level": a.level, "ilvl": a.gear, "spec": a.spec, "gold": a.gold,

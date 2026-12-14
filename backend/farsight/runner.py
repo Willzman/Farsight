@@ -36,7 +36,7 @@ log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "gossip", "quest", "cast", "equip",
-              "wait", "check", "sleep", "combatlog")
+              "wait", "check", "sleep", "combatlog", "save", "restore")
 MAX_STEPS = 200
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
@@ -252,7 +252,12 @@ class Runner:
     async def _setup(self, ctx: dict, sc: dict) -> None:
         ch = sc.get("character")
         hc = self.fs.headless
-        if isinstance(ch, dict):
+        if isinstance(ch, dict) and ch.get("restore"):
+            # start from a saved state of the character (charsaves): exactly as saved, every run
+            await self._step(ctx, {"do": "restore", "name": ch["name"], "label": ch["restore"]})
+            sid, s = await hc._gm_session(ctx["realm"], ctx["actor"], str(ch["name"]))
+            ctx["sid"], ctx["char"] = sid, s["world"].character.name
+        elif isinstance(ch, dict):
             await self._step(ctx, {"do": "testchar", **ch})
         elif ch:
             sid, s = await hc._gm_session(ctx["realm"], ctx["actor"], str(ch))
@@ -295,6 +300,22 @@ class Runner:
             eq = res.get("equipped") or {}
             return {"character": name, "created": res.get("created"), "missing": eq.get("missing", []),
                     "errors": eq.get("errors", [])}
+        if do in ("save", "restore"):
+            from .charsaves import SaveError
+            name = str(st.get("name") or ctx["char"] or "")
+            if not name:
+                raise StepError(f"{do} needs name (or a character entered first)")
+            try:
+                if do == "save":
+                    res = await self.fs.charsaves.save(actor, realm, name, str(st["label"]), "test step")
+                else:
+                    res = await self.fs.charsaves.restore(actor, realm, name, str(st["label"]))
+            except SaveError as e:
+                raise StepError(str(e)) from e
+            if ctx.get("char") and name.lower() == ctx["char"].lower() and st.get("reenter", True):
+                sid, s = await hc._gm_session(realm, actor, name)
+                ctx["sid"], ctx["char"] = sid, s["world"].character.name
+            return res
         if do == "gm":
             target = 0
             if st.get("target"):

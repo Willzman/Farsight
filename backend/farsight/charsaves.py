@@ -1,0 +1,193 @@
+"""Saved states of single test characters (DEV only, Farsight's own GM-account characters only).
+
+A save is the server's own character dump (`.pdump write`), kept under `<data_dir>/charsaves/<name>/`.
+A restore erases the character (`.character erase`) and loads the dump back with the same guid and
+account (`.pdump load`), so the character is exactly as saved: level, gear, bags, spells, talents,
+quests (with objective progress), reputation, currencies, position. Farsight itself writes nothing to
+the game databases: the worldserver does both through its GM commands, on the DEV realm, for
+characters of Farsight's own GM test accounts only. Needs fork PR "Character dumps" (pdump fixes).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import time
+import uuid
+from pathlib import Path
+
+from .store import now_ms
+
+LABEL_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+
+
+class SaveError(Exception):
+    pass
+
+
+class CharSaves:
+    def __init__(self, fs):
+        self.fs = fs
+        self.cfg = fs.cfg
+        self.dir = Path(self.cfg.data_dir) / "charsaves"
+        self.lock = asyncio.Lock()
+
+    # ------------------------------------------------------------------ guards
+    def _realm(self, realm: str):
+        if realm != self.cfg.devtools_realm or realm not in self.cfg.realms:
+            raise SaveError(f"character saves are DEV only ({self.cfg.devtools_realm}); {realm!r} refused")
+        return self.cfg.realms[realm]
+
+    def _row(self, realm: str, name: str) -> dict | None:
+        rows = self.fs.names.query(
+            self.cfg.realms[realm].characters_db,
+            "SELECT c.guid, c.name, c.account, a.username, c.online, c.level, c.race, c.class, c.map, "
+            "c.position_x, c.position_y, c.position_z FROM characters c LEFT JOIN " + self.cfg.auth_db +
+            ".account a ON a.id = c.account WHERE c.name = %s AND c.deleteDate IS NULL", (name,))
+        return rows[0] if rows else None
+
+    def _own(self, username: str | None) -> bool:
+        return (username or "").upper() in self.fs.headless._gm_files()
+
+    @staticmethod
+    def _label(label: str) -> str:
+        label = str(label or "").strip().lower()
+        if not LABEL_RX.match(label):
+            raise SaveError("label: lowercase letters, digits, - and _ (up to 48)")
+        return label
+
+    def _path(self, name: str, label: str) -> Path:
+        return self.dir / name.lower() / f"{label}.dump"
+
+    def _bin(self) -> Path:
+        p = Path(self.cfg.world_bin_dir)
+        if not p.is_dir():
+            raise SaveError(f"[devtools] world_bin_dir {p} is not a folder (the DEV worldserver's working folder)")
+        return p
+
+    def _ra(self, actor: str, realm: str, command: str) -> str:
+        res = self.fs.commands.run(actor, realm, command, True, "charsave")
+        if not res.get("ok"):
+            raise SaveError(f"{command.split()[0]} {command.split()[1]}: {res.get('error') or 'failed'}")
+        return res.get("output") or ""
+
+    async def _offline(self, realm: str, actor: str, name: str) -> None:
+        """Log the character out of Farsight's own session if it's in, then wait until it is offline."""
+        hc = self.fs.headless
+        for sid, s in list(hc.sessions.items()):
+            w = s["world"]
+            if s["realm"] == realm and w.state == "in_world" and w.character and w.character.name.lower() == name.lower():
+                await hc.logout(sid, actor)
+        for _ in range(30):
+            r = await asyncio.to_thread(self._row, realm, name)
+            if not r or not r["online"]:
+                return
+            await asyncio.sleep(0.5)
+        raise SaveError(f"{name} is still online (someone else is playing it?)")
+
+    # ------------------------------------------------------------------ API
+    def list(self, name: str | None = None) -> list[dict]:
+        out = []
+        for meta in sorted(self.dir.glob("*/*.json")):
+            if name and meta.parent.name != name.lower():
+                continue
+            try:
+                m = json.loads(meta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            m["size"] = meta.with_suffix(".dump").stat().st_size if meta.with_suffix(".dump").is_file() else None
+            out.append(m)
+        return sorted(out, key=lambda m: (m["name"], m["label"]))
+
+    async def save(self, actor: str, realm: str, name: str, label: str, note: str = "") -> dict:
+        self._realm(realm)
+        label = self._label(label)
+        async with self.lock:
+            r = await asyncio.to_thread(self._row, realm, name)
+            if not r:
+                raise SaveError(f"no character {name!r} on {realm}")
+            if not self._own(r["username"]):
+                raise SaveError(f"{r['name']} is not on one of Farsight's GM test accounts; only those are saved")
+            await self._offline(realm, actor, r["name"])
+            t0 = time.monotonic()
+            tmp = f"farsight-save-{uuid.uuid4().hex[:12]}.dump"
+            out = await asyncio.to_thread(self._ra, actor, realm, f"pdump write {tmp} {r['name']}")
+            src = self._bin() / tmp
+            if "success" not in out.lower() or not src.is_file():
+                raise SaveError(f"pdump write failed: {out.strip()[:200]}")
+            dst = self._path(r["name"], label)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), dst)
+            meta = {"name": r["name"], "label": label, "guid": r["guid"], "account": r["account"],
+                    "username": r["username"], "level": r["level"], "race": r["race"], "class": r["class"],
+                    "map": r["map"], "pos": [round(r["position_x"], 1), round(r["position_y"], 1), round(r["position_z"], 1)],
+                    "t": now_ms(), "actor": actor, "note": note[:200]}
+            dst.with_suffix(".json").write_text(json.dumps(meta), encoding="utf-8")
+            self.fs.store.audit(actor, "charsave_save", {"realm": realm, "name": r["name"], "label": label})
+            return {**meta, "size": dst.stat().st_size, "seconds": round(time.monotonic() - t0, 1)}
+
+    async def restore(self, actor: str, realm: str, name: str, label: str) -> dict:
+        self._realm(realm)
+        label = self._label(label)
+        dump = self._path(name, label)
+        if not dump.is_file():
+            raise SaveError(f"no save {label!r} for {name}")
+        meta = json.loads(dump.with_suffix(".json").read_text(encoding="utf-8"))
+        async with self.lock:
+            r = await asyncio.to_thread(self._row, realm, meta["name"])
+            if r and r["guid"] != meta["guid"]:
+                raise SaveError(f"{meta['name']} now has guid {r['guid']}, the save has {meta['guid']}; not touching it")
+            if r and not self._own(r["username"]):
+                raise SaveError(f"{meta['name']} is no longer on Farsight's GM test accounts")
+            if not self._own(meta["username"]):
+                raise SaveError(f"the save belongs to account {meta['username']}, not one of Farsight's")
+            t0 = time.monotonic()
+            hc = self.fs.headless
+            if r:
+                await self._offline(realm, actor, meta["name"])
+            # an open GM session at character select keeps the old character list; close Farsight's GM
+            # sessions so the next one sees the restored character
+            for sid, s in list(hc.sessions.items()):
+                if s["realm"] == realm and not s["owner"] and not s["remote"]:
+                    await hc._close(sid, "character restore")
+            tmp = f"farsight-restore-{uuid.uuid4().hex[:12]}.dump"
+            shutil.copy(dump, self._bin() / tmp)
+            try:
+                if r:
+                    out = await asyncio.to_thread(self._ra, actor, realm, f"character erase {meta['name']}")
+                    if "deleted" not in out.lower():
+                        raise SaveError(f"character erase: {out.strip()[:200]}")
+                account = meta["account"]
+                out = await asyncio.to_thread(self._ra, actor, realm,
+                                              f"pdump load {tmp} {account} {meta['name']} {meta['guid']}")
+                if "max amount" in out.lower():
+                    raise SaveError(f"account {meta['username']} is full: {out.strip()[:200]}")
+                if "success" not in out.lower():
+                    raise SaveError(f"pdump load: {out.strip()[:200]}")
+                # the load is committed in the background and can still fail: check it really came back
+                for _ in range(30):
+                    r2 = await asyncio.to_thread(self._row, realm, meta["name"])
+                    if r2 and r2["guid"] == meta["guid"]:
+                        break
+                    await asyncio.sleep(0.5)
+                else:
+                    raise SaveError(f"{meta['name']} did not come back after pdump load (the worldserver's "
+                                    "DBErrors.log has the reason); the dump is kept, restore again once fixed")
+            finally:
+                (self._bin() / tmp).unlink(missing_ok=True)
+            self.fs.store.audit(actor, "charsave_restore", {"realm": realm, "name": meta["name"], "label": label})
+            return {"restored": True, "name": meta["name"], "label": label, "guid": meta["guid"],
+                    "level": r2["level"], "map": r2["map"],
+                    "pos": [round(r2["position_x"], 1), round(r2["position_y"], 1), round(r2["position_z"], 1)],
+                    "seconds": round(time.monotonic() - t0, 1)}
+
+    def delete(self, actor: str, name: str, label: str) -> dict:
+        label = self._label(label)
+        p = self._path(name, label)
+        if not p.is_file():
+            raise SaveError(f"no save {label!r} for {name}")
+        p.unlink()
+        p.with_suffix(".json").unlink(missing_ok=True)
+        self.fs.store.audit(actor, "charsave_delete", {"name": name, "label": label})
+        return {"deleted": True, "name": name, "label": label}

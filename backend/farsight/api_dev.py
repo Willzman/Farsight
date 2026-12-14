@@ -81,6 +81,41 @@ def register(app, ctx, require_admin) -> None:
             raise HTTPException(404, res["error"])
         return {**env(realm), **res}
 
+    # ---------------- single test characters: saved states (DEV, Farsight's own characters) ----------------
+    from .charsaves import SaveError
+
+    async def saves_call(coro):
+        try:
+            return await coro
+        except SaveError as e:
+            raise HTTPException(400, str(e)) from e
+        except ClientError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.get("/api/dev/charsaves")
+    async def charsaves(name: str | None = None, _: str = Depends(require_admin)):
+        return {**env(ctx.cfg.devtools_realm), "saves": await asyncio.to_thread(ctx.charsaves.list, name)}
+
+    @app.post("/api/dev/charsaves/{name}")
+    async def charsave_save(name: str, request: Request, actor: str = Depends(require_admin)):
+        b = await body(request)
+        return {**env(ctx.cfg.devtools_realm), **await saves_call(
+            ctx.charsaves.save(actor, ctx.cfg.devtools_realm, name, b.get("label", ""), str(b.get("note", ""))))}
+
+    @app.post("/api/dev/charsaves/{name}/{label}/restore")
+    async def charsave_restore(name: str, label: str, actor: str = Depends(require_admin)):
+        if ctx.runner.lock.locked() and not (ctx.runner.current or {}).get("restoring"):
+            raise HTTPException(409, "a test is running; try again when it's done")
+        return {**env(ctx.cfg.devtools_realm), **await saves_call(
+            ctx.charsaves.restore(actor, ctx.cfg.devtools_realm, name, label))}
+
+    @app.delete("/api/dev/charsaves/{name}/{label}")
+    async def charsave_delete(name: str, label: str, actor: str = Depends(require_admin)):
+        try:
+            return {**env(ctx.cfg.devtools_realm), **await asyncio.to_thread(ctx.charsaves.delete, actor, name, label)}
+        except SaveError as e:
+            raise HTTPException(404, str(e)) from e
+
     # ---------------- DEV snapshots ----------------
     @app.get("/api/{realm}/snapshots")
     async def snapshots(realm: str, _: str = Depends(require_admin)):
