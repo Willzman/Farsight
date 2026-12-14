@@ -98,6 +98,7 @@ class QuestGen:
         return [{"do": "gm", "command": self._go(sp), "wait": 3},
                 {"do": "wait", "state": {"map": int(sp["map"])}, "timeout": 20},
                 {"do": "gm", "command": "combatstop", "wait": 1},
+                {"do": "gm", "command": "respawn", "wait": 1.5},     # the NPC may have been killed meanwhile
                 {"do": "interact", "entry": entry, "approach": True}]
 
     def _character(self, q: dict) -> dict | str:
