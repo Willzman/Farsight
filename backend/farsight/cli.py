@@ -232,6 +232,11 @@ def main(argv=None) -> None:
     p.add_argument("name", nargs="?")
     p.add_argument("label", nargs="?")
     p.add_argument("--note", default="")
+    p = sub.add_parser("units", help="live creatures around an online DEV character (alive, hp, in combat, "
+                       "in-map guid; works in instances)")
+    p.add_argument("name")
+    p.add_argument("--entry", type=int)
+    p.add_argument("--radius", type=float, default=50)
     p = sub.add_parser("questgen", help="generate quest test scenarios from the world DB (DEV): questgen quest ID "
                        "[--save] | questgen zone ZONE (saves qgen-<id> for each quest; run with farsight test run)")
     p.add_argument("what", choices=["quest", "zone"])
@@ -591,6 +596,8 @@ def main(argv=None) -> None:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}/restore", method="POST", timeout=120)
         else:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}", method="DELETE")
+    elif a.cmd == "units":
+        out = call(f"/api/dev/units/{q(a.name)}", {"entry": a.entry, "radius": a.radius})
     elif a.cmd == "questgen":
         if a.what == "quest":
             out = call(f"/api/dev/questgen/{a.id}", {"save": "true" if a.save else None})
