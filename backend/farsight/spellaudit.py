@@ -36,7 +36,11 @@ WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58:
 ATTR0_PASSIVE = 0x40
 MAX_CLASSES = 12
 GCD_S = 1.6                              # wait out the global cooldown between casts
-MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
+MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}
+NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "caster_aurastate": "a caster state or proc",
+                "bad_targets": "another target (e.g. a friendly player)", "only_shapeshift": "a form",
+                "not_shapeshift": "leaving a form", "requires_spell_focus": "an object nearby",
+                "no_combo_points": "combo points", "no_power": "a secondary resource"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
 DUMMY_SPAWN = 30886                      # Stormwind level 85 training dummy, as the class tests
 RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
 MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
@@ -300,6 +304,11 @@ class SpellAudit:
     @staticmethod
     def _verdict(rec: dict) -> None:
         casts = rec["casts"]
+        if casts and not casts[0]["ok"] and casts[0]["result"] in NOT_TESTABLE:
+            # the spell needs a state the dummy test can't give (target below 20%, another friendly target,
+            # a form or proc): reported, not flagged
+            rec["verdict"], rec["note"] = "not_testable", f"needs {NOT_TESTABLE[casts[0]['result']]}"
+            return
         if not casts or not casts[0]["ok"]:
             rec["verdict"], rec["flag"] = "cast_failed", f"cast failed: {casts[0]['result'] if casts else 'not cast'}"
             return
