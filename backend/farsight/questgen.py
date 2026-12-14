@@ -187,12 +187,19 @@ class QuestGen:
         return str(p)
 
     def generate_zone(self, zone: int, limit: int = 200) -> dict:
-        made, failed = [], []
+        made, failed, removed = [], [], []
         for row in self.zone_quests(zone, limit):
+            title = str(row["title"] or "")
+            if re.match(r"\s*\[(DEPRECATED|UNUSED|PH|NYI)", title, re.I) or not self._q(
+                    "SELECT 1 FROM creature_questender WHERE quest = %s UNION SELECT 1 FROM gameobject_questender "
+                    "WHERE quest = %s LIMIT 1", (row["id"], row["id"])):
+                removed.append(row["id"])     # not in the 5.4.8 game (no one ends it): not a gap
+                continue
             try:
                 sc = self.generate(int(row["id"]))
                 self.save(sc)
                 made.append({"quest": row["id"], "scenario": sc["name"], "assisted": len(sc["generated"]["assisted"])})
             except (GenError, LookupError) as e:
                 failed.append({"quest": row["id"], "title": row["title"], "error": str(e)})
-        return {"zone": zone, "generated": made, "skipped": failed}
+        return {"zone": zone, "generated": made, "skipped": failed, "not_in_game": removed,
+                "note": "not_in_game: deprecated, or no creature or object ends it (removed before 5.4.8)"}
