@@ -36,6 +36,35 @@ def norm(path: str) -> str:
     return p[:-4] + ".m2" if p.endswith((".mdx", ".mdl")) else p
 
 
+def blp_image(raw: bytes) -> Image.Image:
+    """BLP2 -> RGBA. Palettized BLPs are decoded here: Pillow drops their 8-bit alpha (all zero)."""
+    import struct
+    magic, _typ, comp, adepth, _atype, _mips, w, h = struct.unpack_from("<4sIBBBBII", raw, 0)
+    if magic != b"BLP2" or comp != 1:
+        return Image.open(io.BytesIO(raw)).convert("RGBA")
+    off = struct.unpack_from("<I", raw, 20)[0]
+    pal = struct.unpack_from("<256I", raw, 148)
+    n = w * h
+    idx = raw[off:off + n]
+    a = raw[off + n:]
+    rgba = bytearray(n * 4)
+    for i in range(n):
+        c = pal[idx[i]]
+        rgba[4 * i] = (c >> 16) & 0xFF
+        rgba[4 * i + 1] = (c >> 8) & 0xFF
+        rgba[4 * i + 2] = c & 0xFF
+        if adepth == 8:
+            al = a[i]
+        elif adepth == 4:
+            al = ((a[i >> 1] >> (4 * (i & 1))) & 0xF) * 17
+        elif adepth == 1:
+            al = 255 if (a[i >> 3] >> (i & 7)) & 1 else 0
+        else:
+            al = 255
+        rgba[4 * i + 3] = al
+    return Image.frombytes("RGBA", (w, h), bytes(rgba))
+
+
 def convert_one(client: mpq.Client, path: str, out: Path) -> str:
     """'ok', 'absent' or 'error: ...'"""
     key = norm(path)
@@ -54,8 +83,7 @@ def convert_one(client: mpq.Client, path: str, out: Path) -> str:
         raw = client.read(path.replace("/", "\\"))
         if raw is None:
             return "absent"
-        img = Image.open(io.BytesIO(raw))
-        img = img.convert("RGBA")
+        img = blp_image(raw)
         dst = out / (key + ".png")
         dst.parent.mkdir(parents=True, exist_ok=True)
         img.save(dst, optimize=True)

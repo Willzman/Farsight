@@ -156,7 +156,8 @@ class M2:
                 if t:
                     local = _mul(local, _trans(*t))
                 if r:
-                    local = _mul(local, _quat(*(_cq(v) for v in r)))
+                    qx, qy, qz, qw = (_cq(v) for v in r)
+                    local = _mul(local, _quat(qx, qy, qz, qw))   # as stored (checked: the conjugate crosses legs)
                 if s:
                     local = _mul(local, _scale(*s))
                 m = _mul(local, _trans(-px, -py, -pz))

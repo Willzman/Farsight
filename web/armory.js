@@ -216,7 +216,9 @@ function profileTab(t, c) {
     <div class="card"><div class="gear"><div>${left.map(cell).join("")}</div><div>${right.map(cell).join("")}</div></div>
       <div class="gear" style="margin-top:6px">${weap.map(cell).join("")}</div></div>
     <div>
-      <div class="card"><b>Stats</b> <span class="muted small">(saved at last logout)</span>
+      <div class="card m3dcard"><div id="m3d" class="m3d"><p class="muted small">Loading the 3D model…</p></div>
+        <div class="muted small">Drag to turn, scroll to zoom.</div></div>
+      <div class="card" style="margin-top:12px"><b>Stats</b> <span class="muted small">(saved at last logout)</span>
         ${stats.length ? `<table>${stats.map(([k, v]) => `<tr><td>${k}</td><td class="num">${esc(typeof v === "number" ? v.toLocaleString() : v)}</td></tr>`).join("")}</table>` : `<p class="muted">Not saved yet.</p>`}</div>
       <div class="card" style="margin-top:12px"><b>Professions</b>
         ${c.professions.length ? `<table>${c.professions.map((p) => `<tr><td>${esc(p.name)} <span class="muted small">${p.kind}</span></td><td class="num">${p.value} / ${p.max}</td></tr>`).join("")}</table>` : `<p class="muted">None.</p>`}</div>
@@ -227,6 +229,24 @@ function profileTab(t, c) {
         <tr><td>Achievements</td><td class="num">${c.achievements_earned}</td></tr></table></div>
     </div></div>`;
   if (innerWidth < 700) t.firstElementChild.style.gridTemplateColumns = "1fr";
+  model3d(S.realm, c.name);
+}
+
+async function model3d(realm, name) {
+  const el = $("m3d");
+  if (!el) return;
+  try {
+    const rec = await api(`/api/${enc(realm)}/character/${enc(name)}/model`);
+    if (!rec.model) {
+      el.innerHTML = `<p class="muted small">The 3D model is not converted yet${S.me.role === "admin" ? " (run data/extract_models.py on the PC with the client)" : ""}.</p>`;
+      return;
+    }
+    await window.Farsight3D.mount(el, rec);
+    if (rec.missing.length && S.me.role === "admin")
+      el.insertAdjacentHTML("beforeend", `<p class="muted small">${rec.missing.length} file(s) not converted yet: run data/extract_models.py.</p>`);
+  } catch (e) {
+    el.innerHTML = `<p class="muted small">No 3D model: ${esc(e.message)}</p>`;
+  }
 }
 
 function talentsTab(t, c) {

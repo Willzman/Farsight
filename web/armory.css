@@ -93,3 +93,6 @@ form.weights { display: grid; grid-template-columns: repeat(auto-fill, minmax(17
 form.weights label { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
 form.weights input { width: 70px; }
 form.weights > div { grid-column: 1 / -1; margin-top: 6px; }
+
+.m3d canvas.model3d { width: 100%; height: 440px; display: block; border-radius: 6px; cursor: grab; touch-action: none; }
+.m3d canvas.model3d:active { cursor: grabbing; }
