@@ -474,7 +474,7 @@ class Runner:
                     except Exception:  # noqa: BLE001
                         pass
                     await asyncio.sleep(1)
-                    res = await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+                    res = await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), False)
                     return {**res, "retried": True}
             except ClientError as e:
                 # say why the NPC didn't answer: its live state (dead, fighting, gone) from mod-farsight
