@@ -41,7 +41,7 @@ MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}
 NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "caster_aurastate": "a caster state or proc",
                 "bad_targets": "another target (e.g. a friendly player)", "only_shapeshift": "a form",
                 "not_shapeshift": "leaving a form", "requires_spell_focus": "an object nearby",
-                "no_combo_points": "combo points", "no_power": "a secondary resource"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
+                "no_combo_points": "combo points", "no_power": "a resource .fstest power can't give"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
 DUMMY_SPAWN = 30886                      # Stormwind level 85 training dummy, as the class tests
 RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
 MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
@@ -294,34 +294,11 @@ class SpellAudit:
         rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
                "max_hp": (a.get("stats") or {}).get("max_hp"), "scripted": scripted,
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
-        moved = False
         for i in range(a["casts"]):
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
             await self.fs.combat.start(realm, [a["character"]])
             try:
-                res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
-                if not heal and res.get("result") in ("out_of_range", "too_close") and not moved:
-                    await hc.gm(realm, actor, MELEE_SPOT if res["result"] == "out_of_range" else RANGED_SPOT,
-                                0, a["character"], 2)
-                    moved = True
-                    res = await hc.cast(sid, actor, spid, DUMMY_SPAWN, False, face=True, wait=4)
-                if res.get("result") == "no_power" and a["class"] in MANA_CLASSES:
-                    # .cheat power skips taking the cost, but the server still checks it (Spell::CheckPower)
-                    await hc.gm(realm, actor, "modify mana 300000", 0, a["character"], 1)
-                    res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
-                if res.get("result") == "not_shapeshift":
-                    for form in DRUID_FORMS:      # a caster spell after a form spell: leave the form
-                        await hc.gm(realm, actor, f"unaura {form}", 0, a["character"], 0.5)
-                    res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
-                if res.get("result") == "only_shapeshift" and a["class"] == 11:
-                    # druid form spells: try cat, then bear form (the form stays for the next spells)
-                    for form in DRUID_FORMS:
-                        await hc.cast(sid, actor, form, None, True, face=False, wait=1.5)
-                        await asyncio.sleep(GCD_S)
-                        res = await hc.cast(sid, actor, spid, DUMMY_SPAWN, False, face=True, wait=4)
-                        if res.get("result") != "only_shapeshift":
-                            rec["form"] = form
-                            break
+                res = await self._cast(a, sid, actor, spid, heal, rec)
                 await asyncio.sleep(7 if periodic else 2.5)
             finally:
                 summ = await self.fs.combat.stop(realm)
@@ -337,14 +314,82 @@ class SpellAudit:
         # cooldown: an immediate second cast must be refused when the client data has a cooldown >= 2 s
         if rec["cooldown_ms"] >= 2000 and rec["casts"] and rec["casts"][0]["ok"]:
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
-            r1 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            r1 = await self._cast(a, sid, actor, spid, heal, rec)
             await asyncio.sleep(GCD_S)     # past the global cooldown: a refusal now is the spell's own cooldown
+            w = hc._acting(sid)["world"]
+            dummy = 0 if heal else (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
+            await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))   # a refusal is not for power
             r2 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
             rec["cooldown_check"] = {"first": r1.get("result"), "second": r2.get("result"),
                                      "ok": bool(r1.get("ok")) and not r2.get("ok")}
         self._verdict(rec)
         await asyncio.sleep(GCD_S)
         return rec
+
+    async def _fill(self, a: dict, actor: str, target: int = 0, combo: bool = False) -> None:
+        """Fill the character's power (.fstest power, mod-farsight-remote, DEV) and, with combo, put 5 combo
+        points on target. .cheat power skips taking a cost, but Spell::CheckPower still wants the resource."""
+        hc, realm = self.fs.headless, a["realm"]
+        out = (await hc.gm(realm, actor, "fstest power all", 0, a["character"], 0.5)).get("output") or []
+        if a["class"] in MANA_CLASSES and not any("fstest power" in str(x) for x in out):
+            await hc.gm(realm, actor, "modify mana 300000", 0, a["character"], 0.5)   # module off: mana only
+        if combo and target:
+            await hc.gm(realm, actor, "fstest combo 5", target, a["character"], 0.5)
+
+    async def _form(self, a: dict, sid: int, actor: str, form: int, rec: dict) -> bool:
+        """Shift into a druid form and check its aura is on the character (retry once)."""
+        hc = self.fs.headless
+        w = hc._acting(sid)["world"]
+        for _ in range(2):
+            r = await hc.cast(sid, actor, form, None, True, face=False, wait=1.5)
+            rec.setdefault("form_casts", []).append({"form": form, "result": r.get("result")})
+            await asyncio.sleep(GCD_S)
+            if any(x.get("spell") == form for x in w.auras_on(w.character.guid)):
+                return True
+        return False
+
+    async def _cast(self, a: dict, sid: int, actor: str, spid: int, heal: bool, rec: dict) -> dict:
+        """One cast at the dummy (or self), fixing what the dummy test can fix and casting again: range,
+        resources, combo points, druid forms."""
+        hc, realm = self.fs.headless, a["realm"]
+        target = None if heal else DUMMY_SPAWN
+        w = hc._acting(sid)["world"]
+        dummy = 0 if heal else (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
+        if rec.get("needs_combo"):
+            await self._fill(a, actor, dummy, combo=True)
+        res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
+        tried: set[str] = set()
+        for _ in range(5):
+            r = res.get("result")
+            if res.get("ok") or r in tried:
+                break
+            tried.add(r)
+            if r in ("out_of_range", "too_close") and target:
+                await hc.gm(realm, actor, MELEE_SPOT if r == "out_of_range" else RANGED_SPOT, 0, a["character"], 2)
+            elif r == "no_power":
+                await self._fill(a, actor)
+            elif r == "no_combo_points" and dummy:
+                rec["needs_combo"] = True
+                await self._fill(a, actor, dummy, combo=True)
+            elif r == "not_shapeshift":
+                for form in DRUID_FORMS:      # a caster spell after a form spell: leave the form
+                    await hc.gm(realm, actor, f"unaura {form}", 0, a["character"], 0.5)
+            elif r == "only_shapeshift" and a["class"] == 11:
+                # druid form spells: cat, then bear form (the form stays for the next spells); the new form
+                # starts with no energy or rage, so fill it
+                for form in ([rec["form"]] if rec.get("form") else list(DRUID_FORMS)):
+                    if not await self._form(a, sid, actor, form, rec):
+                        continue
+                    await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))
+                    res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
+                    if res.get("result") != "only_shapeshift":
+                        rec["form"] = form
+                        break
+                continue
+            else:
+                break
+            res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
+        return res
 
     @staticmethod
     def _verdict(rec: dict) -> None:
