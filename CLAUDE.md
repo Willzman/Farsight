@@ -4,6 +4,10 @@ Farsight is a headless client + live world viewer for a WoW Mists of Pandaria 5.
 (SkyFire_548 fork). Its main user is an AI agent doing in-game testing, so **JSON-first**: every
 feature must be usable through the API/CLI, with the web UI as a view on top.
 
+**Priority (owner, 2026-12-13): Farsight is first of all the agent's testing tool on the DEV realm.** The
+player-facing Stable side (Armory, talent calculator, 3D viewer) is kept working but gets no new features
+unless the owner asks; new work goes to testing (runner, scenarios, generators, audits, PR test runs).
+
 **Read `docs/PLAN.md` first.** It has the full context, architecture, phases and the first task.
 
 ## Repos
