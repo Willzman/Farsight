@@ -1146,7 +1146,9 @@ class Runner:
                 self.fs.alerts.raise_("test_sweep", realm, "warning", "nightly sweep skipped: the DEV realm was down "
                                       f"for {self.cfg.nightly_wait_minutes} minutes (build or restart?)", {})
                 continue
-            while self.lock.locked():          # a test or audit is running: let it finish
+            # a test, audit or another sweep is running: let it finish (a sweep only holds the lock during
+            # each run, and the nightly restore would stop the worldserver in the middle of it)
+            while self.lock.locked() or self.store.q("SELECT id FROM sweeps WHERE status = 'running' LIMIT 1"):
                 await asyncio.sleep(60)
             try:
                 await self.sweep("nightly", realm, baseline, None, scheduled=True)
