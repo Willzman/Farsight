@@ -79,12 +79,18 @@ class QuestGen:
 
     def generate(self, quest_id: int) -> dict:
         qs = self._q("SELECT Id, Title, Level, MinLevel, RequiredRaces, RequiredClasses, PrevQuestId, ZoneOrSort, "
-                     "Flags, RewardChoiceItemId1 FROM quest_template WHERE Id = %s", (quest_id,))
+                     "Flags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain FROM quest_template WHERE Id = %s", (quest_id,))
         if not qs:
             raise LookupError(f"no quest {quest_id}")
         q = qs[0]
         assisted: list[str] = []
-        steps: list[dict] = [{"do": "gm", "command": f"quest remove {quest_id}"}]
+        # start clean: this quest and the quests that follow it (a later chain quest in the log or
+        # rewarded blocks taking this one again); .save so the DB (read by the checks) agrees
+        follow = self._q("SELECT Id FROM quest_template WHERE PrevQuestId = %s OR Id IN (%s, %s) LIMIT 20",
+                         (quest_id, int(q.get("NextQuestId") or 0), int(q.get("NextQuestIdChain") or 0)))
+        steps: list[dict] = [{"do": "gm", "command": f"quest remove {x}"}
+                             for x in [quest_id] + [int(r["Id"]) for r in follow if int(r["Id"]) not in (0, quest_id)]]
+        steps.append({"do": "gm", "command": "save"})
         # earlier quests of the chain (PrevQuestId > 0: rewarded first; < 0: active at the same time)
         chain, prev, seen = [], int(q["PrevQuestId"] or 0), {quest_id}
         while prev and abs(prev) not in seen and len(chain) < 15:
