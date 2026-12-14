@@ -110,6 +110,17 @@ class QuestGen:
             raise GenError(f"no race/class can take quest {q['Id']} (races {races}, classes {classes})")
         if 1 in ok_race and 1 in ok_class:
             return {"name": "Fsquest", "race": 1, "class": 1, "level": level}
+        # an existing quest test character that fits (accounts hold 11 characters each), lowest level first
+        try:
+            have = self.fs.names.query(self.cfg.realms[self.realm].characters_db,
+                                       "SELECT name, race, class, level FROM characters WHERE name LIKE 'Fq%%' "
+                                       "AND deleteDate IS NULL ORDER BY level", ())
+        except Exception:  # noqa: BLE001
+            have = []
+        for h in have:
+            if int(h["race"]) in ok_race and int(h["class"]) in ok_class and int(h["level"]) <= max(level, 55 if int(h["class"]) == 6 else 1):
+                lv = max(level, 55) if int(h["class"]) == 6 else level
+                return {"name": h["name"], "race": int(h["race"]), "class": int(h["class"]), "level": lv}
         race = next((r for r in ok_race if r in ALLIANCE), ok_race[0])
         cls = next((c for c in ok_class if c in (1, 2, 3, 8, 5)), ok_class[0])
         if race in (24, 25, 26) and cls not in (1, 3, 4, 5, 7, 8, 10):
