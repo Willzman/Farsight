@@ -433,6 +433,10 @@ Do them in order; each must be useful on its own.
    (extracted locally, never committed), on the profile page. **Done 2026-12-13** (`docs/PHASE9.md`):
    M2/skin/BLP converted on the PC by `data/extract_models.py`, a recipe per character from the
    DBCs and its gear (transmog included), and a WebGL viewer on the Armory profile.
+10. **Testing toolkit 2** (owner approved, 2026-12-13; `docs/TOOLKIT2.md`): test character save/restore,
+   aura checks, spell audit against the client data, quest tests generated from the world DB, parties
+   and dungeons with playerbots, and build checks that run each open fork PR's scenarios and tick
+   `TESTING.md` lines (`tools/tick_testing.py`). Fork PRs #644 (pdump) and #647 (`/v1/units`).
 
 ## Rules
 
