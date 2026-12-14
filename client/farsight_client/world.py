@@ -280,6 +280,13 @@ class WorldSession:
             self.known_spells = getattr(self, "known_spells", set()) | set(ids)
             self._seen("spell", name, *ids)
             self._event("learned_spell", spells=ids)
+        elif name == "SMSG_REMOVED_SPELL":
+            # Player::removeSpell: 22-bit count, then u32 spell ids (a spec or talent reset)
+            r = Reader(data)
+            n = r.bits(22)
+            ids = [r.u32() for _ in range(n)]
+            self.known_spells = getattr(self, "known_spells", set()) - set(ids)
+            self._event("removed_spell", spells=ids)
         elif name == "SMSG_ITEM_PUSH_RESULT":
             from .actions import parse_item_push
             ip = parse_item_push(data)

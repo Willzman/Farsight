@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import struct
 import re
 import time
 
@@ -326,6 +327,13 @@ async def face(s: WorldSession, o: float) -> dict:
     await s._w.drain()
     s.position["o"] = round(o, 3)
     return {"o": round(o, 3)}
+
+
+async def set_spec(s: WorldSession, tab: int) -> None:
+    """Choose the specialization (CMSG_SET_PRIMARY_TALENT_TREE: its tab index 0-3 in ChrSpecialization order).
+    The server takes it only while the character has no specialization (.reset talents clears it)."""
+    s.send("CMSG_SET_PRIMARY_TALENT_TREE", struct.pack("<I", tab))
+    await s._w.drain()
 
 
 def set_selection(s: WorldSession, guid: int) -> None:

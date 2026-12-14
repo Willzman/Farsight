@@ -34,6 +34,7 @@ PERIODIC_DAMAGE, PERIODIC_HEAL = 3, 8
 WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58: "weapon_damage",
                   121: "normalized_weapon_damage"}
 ATTR0_PASSIVE = 0x40
+ATTR2_AUTOREPEAT = 0x20
 MAX_CLASSES = 12
 GCD_S = 1.6                              # wait out the global cooldown between casts
 DRUID_FORMS = (768, 5487)               # Cat Form, Bear Form
@@ -78,7 +79,9 @@ class SpellData:
         self.categories = {r[0]: {"dmg_class": r[4]} for r in Dbc(d / "SpellCategories.dbc").rows()}
         self.cooldowns = {r[0]: {"category_ms": r[3], "ms": r[4], "gcd_ms": r[5]} for r in Dbc(d / "SpellCooldowns.dbc").rows()}
         self.levels = {r[0]: {"base": r[3], "max": r[4], "spell": r[5]} for r in Dbc(d / "SpellLevels.dbc").rows()}
-        self.misc_attr = {r[0]: r[3] for r in Dbc(d / "SpellMisc.dbc").rows()}
+        misc = list(Dbc(d / "SpellMisc.dbc").rows())
+        self.misc_attr = {r[0]: r[3] for r in misc}
+        self.misc_attr2 = {r[0]: r[5] for r in misc}
 
     def relevant(self, sid: int) -> list[dict]:
         out = []
@@ -91,6 +94,11 @@ class SpellData:
     def passive(self, sid: int) -> bool:
         sp = self.spell.get(sid)
         return bool(sp and self.misc_attr.get(sp["misc"], 0) & ATTR0_PASSIVE)
+
+    def autorepeat(self, sid: int) -> bool:
+        """Auto Shot, Shoot, Throw: started and repeated by the client, no single cast to measure."""
+        sp = self.spell.get(sid)
+        return bool(sp and self.misc_attr2.get(sp["misc"], 0) & ATTR2_AUTOREPEAT)
 
     def expected(self, sid: int, e: dict, level: int, sp_power: float, ap: float) -> dict:
         """Expected value of one hit/tick of effect e (no crit), as a range."""
@@ -159,7 +167,7 @@ class SpellAudit:
                 a = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            out.append({k: a.get(k) for k in ("id", "character", "class", "level", "rev", "branch", "t_start",
+            out.append({k: a.get(k) for k in ("id", "character", "class", "spec", "level", "rev", "branch", "t_start",
                                               "t_end", "status", "summary")})
         return out
 
@@ -174,7 +182,7 @@ class SpellAudit:
         (self.dir / f"{a['id']}.json").write_text(json.dumps(a), encoding="utf-8")
 
     async def start(self, actor: str, realm: str, character: str, spells: list[int] | None = None,
-                    casts: int = 3, wait: bool = False) -> dict:
+                    casts: int = 3, wait: bool = False, spec: str | int | None = None) -> dict:
         rn = self.fs.runner
         rn._dev(realm)
         if self.current:
@@ -184,7 +192,8 @@ class SpellAudit:
         aid = max([int(p.stem) for p in self.dir.glob("*.json")] or [0]) + 1
         rev, branch = rn._build(realm)
         a = {"id": aid, "character": character, "realm": realm, "actor": actor, "rev": rev, "branch": branch,
-             "t_start": now_ms(), "status": "queued", "casts": max(1, min(int(casts), 5)), "spells": []}
+             "t_start": now_ms(), "status": "queued", "casts": max(1, min(int(casts), 5)), "spells": [],
+             "spec_wanted": spec}
         self._write(a)
         task = asyncio.create_task(self._run(a, spells), name=f"audit-{aid}")
         if wait:
@@ -206,6 +215,8 @@ class SpellAudit:
                 w = s["world"]
                 ch = w.character
                 a.update({"class": ch.class_id, "level": ch.level})
+                if a.get("spec_wanted") is not None:
+                    a["spec"] = await self._set_spec(a, s, actor, a["spec_wanted"])
                 await hc.gm(realm, actor, RANGED_SPOT, 0, a["character"], 3)
                 await hc.gm(realm, actor, "save", 0, a["character"], 1.5)
                 st = await asyncio.to_thread(
@@ -229,7 +240,7 @@ class SpellAudit:
                 known = sorted(getattr(w, "known_spells", set()))
                 todo = []
                 for spid in (only or known):
-                    if spid not in data.spell or data.passive(spid) or not data.relevant(spid):
+                    if spid not in data.spell or data.passive(spid) or data.autorepeat(spid) or not data.relevant(spid):
                         continue
                     if not only and self.fs.lookups.spell_family.get(spid) != fam:
                         continue
@@ -259,6 +270,28 @@ class SpellAudit:
                 self._write(a)
                 self.current = None
                 rn.current = None
+
+    def _spec(self, class_id: int, want: str | int) -> dict:
+        """A spec of the class by tab index (0-3), ChrSpecialization id or name."""
+        specs = sorted((x for x in self.fs.lookups.specs.values() if x["class"] == class_id and not x["pet"]),
+                       key=lambda x: x["order"])
+        w = str(want).strip().lower()
+        for tab, x in enumerate(specs):
+            if w in (str(tab), str(x["id"]), x["name"].lower()):
+                return {"id": x["id"], "name": x["name"], "tab": tab}
+        raise AuditError(f"no spec {want!r} for class {class_id}: " + ", ".join(
+            f"{t} {x['name']} ({x['id']})" for t, x in enumerate(specs)))
+
+    async def _set_spec(self, a: dict, s: dict, actor: str, want: str | int) -> dict:
+        """Give the character the spec: .reset talents (clears talents and spec, removes its spells), then
+        choose it as a player does (CMSG_SET_PRIMARY_TALENT_TREE); the server teaches its spells."""
+        from farsight_client import actions
+        w = s["world"]
+        sp = self._spec(w.character.class_id, want)
+        await self.fs.headless.gm(a["realm"], actor, "reset talents", 0, a["character"], 2)
+        await actions.set_spec(w, sp["tab"])
+        await asyncio.sleep(3)
+        return sp
 
     async def _audit_spell(self, a: dict, sid: int, actor: str, spid: int, sp_power: float, ap: float) -> dict:
         hc, realm, data = self.fs.headless, a["realm"], self.data

@@ -249,6 +249,7 @@ def main(argv=None) -> None:
     p.add_argument("what", nargs="?", help="character (run) or audit id (show)")
     p.add_argument("--spell", type=int, action="append")
     p.add_argument("--casts", type=int, default=3)
+    p.add_argument("--spec", help="run: set this spec first (tab 0-3, spec id or name, e.g. Fire)")
     p.add_argument("--flagged", action="store_true", help="show: only flagged spells")
     p = sub.add_parser("testchar", help="create or prepare a DEV character: level, gear set, gold "
                        "(Farsight's own characters in game and equipped; others by mail)")
@@ -609,7 +610,8 @@ def main(argv=None) -> None:
         elif not a.what:
             die("needs a character (run) or an audit id (show)")
         elif a.action == "run":
-            out = call("/api/dev/audit", method="POST", body={"character": a.what, "spells": a.spell, "casts": a.casts})
+            out = call("/api/dev/audit", method="POST", body={"character": a.what, "spells": a.spell, "casts": a.casts,
+                                                               "spec": a.spec})
         else:
             out = call(f"/api/dev/audits/{int(a.what)}", {"flagged": "true" if a.flagged else None}, timeout=60)
     elif a.cmd == "testchar":

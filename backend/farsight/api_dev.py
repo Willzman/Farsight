@@ -111,14 +111,15 @@ def register(app, ctx, require_admin) -> None:
 
     @app.post("/api/dev/audit")
     async def audit_start(request: Request, actor: str = Depends(require_admin)):
-        """Body: {"character": "Fsmage", "spells": [ids] (default: all its class damage/heal spells), "casts": 3}."""
+        """Body: {"character": "Fsmage", "spells": [ids] (default: all its class damage/heal spells), "casts": 3,
+        "spec": tab index 0-3, spec id or name (optional: set that spec first)}."""
         b = await request.json()
         if not b.get("character"):
             raise HTTPException(400, "character is required")
         try:
             return {**env(ctx.cfg.devtools_realm), **await ctx.audit.start(
                 actor, ctx.cfg.devtools_realm, str(b["character"]), [int(x) for x in b.get("spells") or []] or None,
-                int(b.get("casts", 3)))}
+                int(b.get("casts", 3)), spec=b.get("spec"))}
         except (AuditError, PermissionError) as e:
             raise HTTPException(409, str(e)) from e
 
