@@ -145,7 +145,7 @@ class QuestGen:
                         # respawn first: an earlier run (or another player) may have left it dead
                         steps += [{"do": "gm", "command": self._go(sp), "wait": 2},
                                   {"do": "gm", "command": "respawn", "wait": 1.5},
-                                  {"do": "gm", "command": "die", "target_spawn": int(sp["guid"]), "wait": 1}]
+                                  {"do": "gm", "command": "die", "target_entry": obj, "radius": 40, "wait": 1}]
                     continue
                 assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): "
                                 + ("no spawns" if not sps else f"{n} kills is over {MAX_KILLS}") + ", completed by GM")

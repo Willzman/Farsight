@@ -402,14 +402,28 @@ class Runner:
                 w = self._world(ctx)
                 u = await hc.units(realm, w.character.guid, int(st["target_entry"]), float(st.get("radius", 80)))
                 alive = [x for x in u.get("units", []) if x["alive"]] or u.get("units", [])
-                if not alive:
-                    raise StepFail(f"no creature {st['target_entry']} within {st.get('radius', 80)} yards")
+                if not alive or (not alive[0]["alive"] and str(st["command"]).split()[0] in ("die", "damage")):
+                    raise StepFail(f"no live creature {st['target_entry']} within {st.get('radius', 80)} yards")
                 target = int(alive[0]["guid"])
                 ctx["target_unit"] = alive[0]
             elif st.get("target_spawn") or (st.get("on_target") and ctx.get("target_spawn")):
                 # select a creature spawn (or the last one cast at) for commands like .list auras, .die
                 spawn = int(st.get("target_spawn") or ctx["target_spawn"])
-                target, _info = await asyncio.to_thread(hc._npc, realm, self._world(ctx), spawn, None)
+                target, info = await asyncio.to_thread(hc._npc, realm, self._world(ctx), spawn, None)
+                # the creature must really be there: with a selection that isn't, the server's commands
+                # fall back to the GM's own character (.die would kill the test character)
+                try:
+                    u = await hc.units(realm, self._world(ctx).character.guid, int(info["entry"]), 200)
+                    live = [x for x in u.get("units", []) if x["spawn"] == spawn]
+                except ClientError:
+                    live = None      # an older mod-farsight without /v1/units: trust the spawn guid
+                if live is not None:
+                    if not live:
+                        raise StepFail(f"creature spawn {spawn} (entry {info['entry']}) is not there (despawned or "
+                                       f"out of range)")
+                    if not live[0]["alive"] and str(st["command"]).split()[0] in ("die", "damage"):
+                        raise StepFail(f"creature spawn {spawn} (entry {info['entry']}) is already dead")
+                    target = int(live[0]["guid"])
             res = await hc.gm(realm, actor, str(st["command"]), target, ctx["char"], float(st.get("wait", 1.5)))
             out = {"output": res["output"]}
             if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
