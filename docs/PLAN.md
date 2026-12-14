@@ -426,10 +426,13 @@ Do them in order; each must be useful on its own.
    and combat log capture. **Done 2026-12-13** (`docs/PHASE8.md`): JSON scenarios in `runner/scenarios`
    run on DEV with build tags, logs and crashes; compare, coverage, known issues filed in the fork's
    Issues by the server; nightly 02:40 sweep after restoring snapshot `sweep-baseline`; feedback tables
-   read-only; combat capture through the `OnCombatLog` hook (fork PR #635). Later: an in-game addon and the launcher sending Lua errors,
-   screenshots and crash logs into Farsight.
+   read-only; combat capture through the `OnCombatLog` hook (fork PR #635). The in-game add-on and launcher reports (Lua errors,
+   screenshots, crash logs) already reach the feedback tables; since 2026-12-13 Farsight shows the
+   screenshots and crash logs too (Tests page, `farsight feedback screenshot|crash`).
 9. **3D character viewer:** characters rendered in their actual gear from client models/textures
-   (extracted locally, never committed), on the profile page.
+   (extracted locally, never committed), on the profile page. **Done 2026-12-13** (`docs/PHASE9.md`):
+   M2/skin/BLP converted on the PC by `data/extract_models.py`, a recipe per character from the
+   DBCs and its gear (transmog included), and a WebGL viewer on the Armory profile.
 
 ## Rules
 

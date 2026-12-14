@@ -713,7 +713,9 @@ the `[devtools]` one with 403. Answers carry `t` (ms).
 | `GET /api/tests/coverage?kind=` | `farsight test coverage [--kind quest]` | per kind (`quest`, `spell`, `boss`, `dungeon`, `npc`, `item`, `zone`, `feature`): every covered id with its last result, build, when and run count |
 | `GET /api/tests/issues?status=open\|resolved\|ignored\|all` | `farsight test issues [--status all]` | known issues (failures grouped by signature) and `github` settings (repo, token set or not; never the token) |
 | `GET /api/tests/issues/{id}`, `POST` `{status}` | `farsight test issue ID [--status ignored]` | one known issue and its last 20 runs; set it `open`, `resolved` or `ignored` |
-| `GET /api/feedback?days=&limit=` | `farsight feedback [--days 30]` | player feedback, read-only: launcher `bug_reports`, `crash_groups`, `lua_error_groups` with their GitHub issue numbers |
+| `GET /api/feedback?days=&limit=` | `farsight feedback [--days 30]` | player feedback, read-only: launcher `bug_reports` (each with its `screenshots`: id, file_name, size, taken_at, image_url), `crash_groups` (each with its last 5 `crashes`: id, file_name, crashed_at, has_dump), `lua_error_groups`, with their GitHub issue numbers |
+| `GET /api/feedback/screenshots/{id}` | `farsight feedback screenshot ID OUT.jpg` | one report screenshot (the image itself); 404 when it is gone or outside `feedback_files_dir` |
+| `GET /api/feedback/crashes/{id}` | `farsight feedback crash ID` | one crash log as text (first 200 KB) in `text`, with `title`, `build`, `crashed_at`, `size`, `truncated` |
 | `POST /api/dev/combat/start` `{characters, max_seconds}` | `farsight combat start NAME... [--max-seconds 900]` | capture the combat log of up to 20 characters (mod-farsight, `Farsight.CombatLog.Enable = 1`); 409 while a test runs |
 | `GET /api/dev/combat` / `POST /api/dev/combat/stop` | `farsight combat show` / `farsight combat stop` | the capture so far / stop it: per character DPS, HPS, damage taken, crit %, misses, deaths, spells (by amount, with share), kills with time to kill |
 
@@ -783,3 +785,28 @@ A kill (one Shadow Bolt on a worg; `over` is the overkill):
 {"kills":[{"by":"Fswarlock","by_pet":false,"entry":49871,"creature":168253,"player":false,"time_to_kill_s":0.0,"damage":23267}],"targets_hit":1}
 ```
 `409` while a test runs; `403` from the module when `Farsight.CombatLog.Enable = 0`.
+
+`farsight feedback crash 4` (log cut at "…"):
+```json
+{"t":1797208897600,"id":4,"group_id":4,"file_name":"2026-12-11 19.40.01 Crash - 5972.txt","crashed_at":1797039601,"title":"ERROR #132 ACCESS_VIOLATION read of memory in Wow-64.exe+A3CB","build":"5.4.8.18414 X64","size":62766,"truncated":false,"text":"=====…"}
+```
+
+## 3D character viewer (Phase 9)
+
+Design: `docs/PHASE9.md`. The models and textures come from the PC's client, converted by
+`data/extract_models.py` (never committed) into `[paths] models_dir` (default `var/models`).
+
+| Endpoint | CLI | Who | What |
+|---|---|---|---|
+| `GET /api/{realm}/character/{name}/model` | `farsight model REALM NAME` | anyone who may see the character (players: STABLE only) | the recipe: body `model`, its fixed textures (`files`), the body texture `layout` and its `body` layers (skin, face, facial hair, underwear, then each item's texture regions), `textures` for hair (6), cape (2) and fur (8), the shown `geosets`, `items` (helm, shoulders, weapons, shield) with their `attach` point, `missing` files not converted yet and `ready` |
+| `GET /api/models/file/{path}` | | signed in | one converted file (`.json` model, `.bin` buffers, `.png` texture), only from `models_dir` |
+| `GET /api/models/needed` | `farsight models-needed` | admin | every file all characters need that is not converted (and not known to be absent from the client); `extract_models.py --server` uses it |
+
+`farsight model dev Fswarrior` (cut at "…"):
+```json
+{"realm":"dev","source":"db","character":"Fswarrior","race":1,"gender":0,"model":"/api/models/file/character/human/male/humanmale.m2.json","files":{},"layout":{"w":512,"h":512,"sections":{"0":[0,0,256,128],"…":[]}},"body":[{"region":null,"file":"/api/models/file/character/human/male/humanmaleskin00_00.blp.png"},{"region":5,"file":"/api/models/file/item/texturecomponents/leguppertexture/plate_dungeonplate_c_07_pant_lu_u.blp.png"},"…"],"textures":{"2":"/api/models/file/item/objectcomponents/cape/….blp.png"},"geosets":[0,101,201,301,404,505,701,1104,1301,1502],"items":[{"slot":0,"attach":11,"model":"/api/models/file/item/objectcomponents/head/….m2.json","texture":"…","files":{}},"…"],"missing":[],"ready":true}
+```
+`farsight models-needed` when everything is converted:
+```json
+{"t":1797208850277,"characters":45,"skipped":0,"needed":[]}
+```

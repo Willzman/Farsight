@@ -157,7 +157,10 @@ DoTs often tick under another spell id (Corruption 172 ticks as 146739).
 groups (auth DB tables of the fork's `tools/feedback`), read with Farsight's SELECT-only user, with
 their GitHub issue numbers. The upload API and its GitHub worker stay as they are.
 
-## Later
+## Screenshots and crash logs (done 2026-12-13)
 
-An in-game add-on and the launcher sending Lua errors, screenshots and crash logs into Farsight
-(the feedback system already collects them; Farsight shows them).
+The in-game add-on and the launcher already send Lua errors, screenshots and crash logs to the
+feedback system; the owner kept its upload API and launcher as they are. Farsight now shows them:
+the Tests page's feedback tab has each report's screenshots as thumbnails and a button per crash that
+opens its log; `farsight feedback screenshot ID OUT` and `farsight feedback crash ID` do the same from
+the CLI. Files are only served from `feedback_files_dir` (default `~/skyfire/feedback/files`).

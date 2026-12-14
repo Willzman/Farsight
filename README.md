@@ -151,7 +151,15 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
    tar -C data/out -cf - icons | ssh william@192.168.1.205 "tar -C ~/farsight/var -xf -"
    ```
 
-9. **Commands and dev tools** (Phase 5): in `config.toml`, set `ra_port` per realm, `[commands]
+9. **3D models** for the Armory character viewer (Phase 9), also made on the PC, never committed.
+   The script asks the server which models and textures its characters need, converts them from the
+   client (M2 + skin to JSON/binary, BLP to PNG) and uploads them; run it again after new gear shows up:
+
+   ```
+   .venv/Scripts/python -I data/extract_models.py --client "C:/WoW-5.4.8-18414-enUS" --server william@192.168.1.205
+   ```
+
+10. **Commands and dev tools** (Phase 5): in `config.toml`, set `ra_port` per realm, `[commands]
    ra_credentials_file` (a file with `user=` and `password=` lines of a GM account whose level reaches
    `Ra.MinLevel`, chmod 600) and `[devtools] mysql_defaults_file` (a mysql option file that can dump and
    restore the DEV characters DB). For snapshot **restore**, the service must be allowed to stop and
@@ -170,7 +178,7 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
    });
    ```
 
-10. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
+11. **Backups**: add `~/farsight/venv/bin/farsight-backend --dump-sql "$D/farsight_$ts.sql.gz"` to the
    nightly backup script (restore: `zcat FILE | sqlite3 farsight.db`).
 
 Updating: `~/farsight/deploy/update.sh` (pull, install, restart, health check, rolls back to the
