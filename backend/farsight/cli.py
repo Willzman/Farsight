@@ -607,7 +607,7 @@ def main(argv=None) -> None:
         if a.what == "quest":
             out = call(f"/api/dev/questgen/{a.id}", {"save": "true" if a.save else None})
         else:
-            out = call(f"/api/dev/questgen/zone/{a.id}", {"limit": a.limit}, method="POST", timeout=120)
+            out = call(f"/api/dev/questgen/zone/{a.id}", {"limit": a.limit}, method="POST", timeout=900)  # big zones take minutes
     elif a.cmd == "audit":
         if a.action == "list":
             out = call("/api/dev/audits")
