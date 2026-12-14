@@ -1,15 +1,60 @@
 {
   "name": "group-bots",
   "description": "A priest invites two playerbots (Fswarrior, Fsdruid): both log in, accept the invite and are in the party; the party disbands and the bots log out again.",
-  "tags": ["group", "playerbots", "smoke"],
-  "covers": [{"kind": "feature", "id": 5}],
+  "tags": [
+    "group",
+    "playerbots",
+    "smoke"
+  ],
+  "covers": [
+    {
+      "kind": "feature",
+      "id": 5
+    }
+  ],
   "character": "Fspriest",
   "steps": [
-    {"do": "group", "action": "leave", "timeout": 10},
-    {"do": "group", "action": "bots", "names": ["Fswarrior", "Fsdruid"], "timeout": 40},
-    {"do": "check", "group": {"size": 3, "members": ["Fswarrior", "Fsdruid"]}},
-    {"do": "group", "action": "leave"},
-    {"do": "check", "group": {"in_group": false}},
-    {"do": "group", "action": "remove_bots", "names": ["Fswarrior", "Fsdruid"]}
+    {
+      "do": "group",
+      "action": "leave",
+      "timeout": 10
+    },
+    {
+      "do": "group",
+      "action": "bots",
+      "names": [
+        "Fswarrior",
+        "Fsdruid"
+      ],
+      "timeout": 40
+    },
+    {
+      "do": "check",
+      "group": {
+        "size": 3,
+        "members": [
+          "Fswarrior",
+          "Fsdruid"
+        ]
+      }
+    },
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "check",
+      "group": {
+        "in_group": false
+      }
+    },
+    {
+      "do": "group",
+      "action": "remove_bots",
+      "names": [
+        "Fswarrior",
+        "Fsdruid"
+      ]
+    }
   ]
 }
