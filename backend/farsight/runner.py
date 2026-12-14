@@ -460,8 +460,20 @@ class Runner:
                 except ClientError as e0:
                     if "no answer" not in str(e0):
                         raise
-                    # right after a teleport the server may not answer yet: one more try, noted in the result
-                    await asyncio.sleep(2)
+                    # right after a teleport the server may not answer yet, or the NPC walks around (the step
+                    # goes to its spawn point): go to where it is now, then one more try, noted in the result
+                    try:
+                        w = self._world(ctx)
+                        u = await hc.units(realm, w.character.guid, int(st["entry"]) if st.get("entry") else None, 60)
+                        live = [x for x in u.get("units", []) if x["alive"]
+                                and (not st.get("spawn") or x["spawn"] == int(st["spawn"]))]
+                        if live and live[0]["dist"] > 2:
+                            x, y, z = live[0]["pos"]
+                            await hc.gm(realm, actor, f"go xyz {x:.1f} {y:.1f} {z + 0.5:.1f} {w.position['map']}",
+                                        0, ctx["char"], 1.5)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    await asyncio.sleep(1)
                     res = await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
                     return {**res, "retried": True}
             except ClientError as e:
