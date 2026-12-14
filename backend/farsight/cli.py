@@ -232,6 +232,13 @@ def main(argv=None) -> None:
     p.add_argument("name", nargs="?")
     p.add_argument("label", nargs="?")
     p.add_argument("--note", default="")
+    p = sub.add_parser("audit", help="spell audit (DEV): cast a test character's damage/heal spells at the dummy "
+                       "and compare with the client data: audit run CHAR [--spell ID ...] | list | show ID [--flagged]")
+    p.add_argument("action", choices=["run", "list", "show"])
+    p.add_argument("what", nargs="?", help="character (run) or audit id (show)")
+    p.add_argument("--spell", type=int, action="append")
+    p.add_argument("--casts", type=int, default=3)
+    p.add_argument("--flagged", action="store_true", help="show: only flagged spells")
     p = sub.add_parser("testchar", help="create or prepare a DEV character: level, gear set, gold "
                        "(Farsight's own characters in game and equipped; others by mail)")
     p.add_argument("name")
@@ -578,6 +585,15 @@ def main(argv=None) -> None:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}/restore", method="POST", timeout=120)
         else:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}", method="DELETE")
+    elif a.cmd == "audit":
+        if a.action == "list":
+            out = call("/api/dev/audits")
+        elif not a.what:
+            die("needs a character (run) or an audit id (show)")
+        elif a.action == "run":
+            out = call("/api/dev/audit", method="POST", body={"character": a.what, "spells": a.spell, "casts": a.casts})
+        else:
+            out = call(f"/api/dev/audits/{int(a.what)}", {"flagged": "true" if a.flagged else None}, timeout=60)
     elif a.cmd == "testchar":
         out = call("/api/dev/testchar", method="POST",
                    body={"name": a.name, "level": a.level, "ilvl": a.gear, "spec": a.spec, "gold": a.gold,

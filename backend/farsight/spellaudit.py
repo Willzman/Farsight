@@ -1,0 +1,331 @@
+"""Spell audit (DEV): cast a test character's damage and healing spells at the training dummy and compare
+what they did with what the client's spell data says they should do.
+
+For each spell with a damage or heal effect (direct or periodic) the character knows:
+  - expected per hit or tick, from the client DBCs: the base value (gtSpellScaling x the effect's scaling
+    coefficient with its variance, or base points + level points + dice) plus the effect's bonus
+    coefficient x spell power (magic) or attack power (physical), at the character's level and with its
+    saved stats (character_stats, saved by .save on DEV);
+  - observed: each cast gets its own combat log capture (one hit per cast, so each value and its crit
+    flag are exact); crits are left out of the ratio;
+  - ratio = observed non-crit average / expected middle. Talents, mastery, spec passives and buffs raise
+    damage, so ~1.0-1.6 is normal; below 0.8 or above 2.0 is flagged, and so is a cast that fails or
+    does nothing. Weapon-based effects (and physical damage, which the dummy's armor lowers) are reported
+    without a flag unless they do nothing;
+  - cooldown: with a cooldown of 2 s or more in the client data, an immediate second cast must be refused.
+Casts use .cheat power and .cheat casttime (no costs, instant casts), turned off again afterwards.
+Formulas follow the server's SpellEffectInfo::CalcValue (SpellInfo.cpp), which follows the client data.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+
+from .dbc import Dbc
+from .store import now_ms
+
+log = logging.getLogger("farsight.audit")
+
+SCHOOL_DAMAGE, HEAL, APPLY_AURA = 2, 10, 6
+PERIODIC_DAMAGE, PERIODIC_HEAL = 3, 8
+WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58: "weapon_damage",
+                  121: "normalized_weapon_damage"}
+ATTR0_PASSIVE = 0x40
+MAX_CLASSES = 12
+DUMMY_SPAWN = 30886                      # Stormwind level 85 training dummy, as the class tests
+RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
+MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
+
+
+class AuditError(Exception):
+    pass
+
+
+class SpellData:
+    """The client DBC fields the audit needs, loaded once."""
+
+    def __init__(self, dbc_dir: str):
+        d = Path(dbc_dir).expanduser()
+        f = Dbc.f
+        s = Dbc(d / "Spell.dbc")
+        self.spell = {r[0]: {"name": s.string(r[1]), "scaling": r[9], "categories": r[13], "class_opt": r[14],
+                             "cooldowns": r[15], "levels": r[18], "misc": r[24]} for r in s.rows()}
+        self.effects: dict[int, list[dict]] = {}
+        for r in Dbc(d / "SpellEffect.dbc").rows():
+            if r[1]:   # other difficulties
+                continue
+            self.effects.setdefault(r[27], []).append({
+                "id": r[0], "effect": r[2], "aura": r[4], "period": r[5], "bp": r[6] - (1 << 32) if r[6] >= 1 << 31 else r[6],
+                "coef": f(r[7]), "die": r[10] - (1 << 32) if r[10] >= 1 << 31 else r[10], "per_level": f(r[18]),
+                "index": r[28]})
+        self.eff_scaling = {r[5]: (f(r[1]), f(r[2]), f(r[3])) for r in Dbc(d / "SpellEffectScaling.dbc").rows()}
+        self.scaling = {r[0]: {"cast_min": _i(r[1]), "cast_max": _i(r[2]), "cast_max_level": _i(r[3]),
+                               "class": _i(r[4]), "coef_base": f(r[5]), "coef_level_base": _i(r[6]), "max_level": r[7]}
+                        for r in Dbc(d / "SpellScaling.dbc").rows()}
+        self.gt = [f(r[1]) for r in Dbc(d / "gtSpellScaling.dbc").rows()]
+        self.categories = {r[0]: {"dmg_class": r[4]} for r in Dbc(d / "SpellCategories.dbc").rows()}
+        self.cooldowns = {r[0]: {"category_ms": r[3], "ms": r[4], "gcd_ms": r[5]} for r in Dbc(d / "SpellCooldowns.dbc").rows()}
+        self.levels = {r[0]: {"base": r[3], "max": r[4], "spell": r[5]} for r in Dbc(d / "SpellLevels.dbc").rows()}
+        self.misc_attr = {r[0]: r[3] for r in Dbc(d / "SpellMisc.dbc").rows()}
+
+    def relevant(self, sid: int) -> list[dict]:
+        out = []
+        for e in self.effects.get(sid, []):
+            if e["effect"] in (SCHOOL_DAMAGE, HEAL) or e["effect"] in WEAPON_EFFECTS or (
+                    e["effect"] == APPLY_AURA and e["aura"] in (PERIODIC_DAMAGE, PERIODIC_HEAL)):
+                out.append(e)
+        return out
+
+    def passive(self, sid: int) -> bool:
+        sp = self.spell.get(sid)
+        return bool(sp and self.misc_attr.get(sp["misc"], 0) & ATTR0_PASSIVE)
+
+    def expected(self, sid: int, e: dict, level: int, sp_power: float, ap: float) -> dict:
+        """Expected value of one hit/tick of effect e (no crit), as a range."""
+        sp = self.spell[sid]
+        sc = self.scaling.get(sp["scaling"])
+        es = self.eff_scaling.get(e["id"])
+        how = "base points"
+        if sc and es and es[0]:
+            cls = sc["class"]
+            key_base = MAX_CLASSES - 2 - cls if cls <= -1 else cls - 1
+            lvl = min(sc["max_level"], level) if sc["max_level"] else level
+            idx = key_base * 100 + lvl - 1
+            mult = self.gt[idx] if 0 <= idx < len(self.gt) else 0.0
+            if sc["cast_max"] > 0 and sc["cast_max_level"] > level:
+                mult *= (sc["cast_min"] + (level - 1) * (sc["cast_max"] - sc["cast_min"]) / (sc["cast_max_level"] - 1)) / sc["cast_max"]
+            if sc["coef_level_base"] > level:
+                mult *= (1 - sc["coef_base"]) * (level - 1) / (sc["coef_level_base"] - 1) + sc["coef_base"]
+            mid = es[0] * mult
+            delta = es[1] * es[0] * mult * 0.5 if es[1] else 0.0
+            lo, hi = mid - delta, mid + delta
+            how = "spell scaling"
+        else:
+            lv = self.levels.get(sp["levels"]) or {"base": 0, "max": 0, "spell": 0}
+            L = level
+            if lv["max"] and L > lv["max"]:
+                L = lv["max"]
+            elif L < lv["base"]:
+                L = lv["base"]
+            base = e["bp"] + int((L - lv["spell"]) * e["per_level"])
+            die = e["die"]
+            lo, hi = (base + 1, base + die) if die >= 1 else (base + die, base + 1) if die < 0 else (base, base)
+        dmg_class = (self.categories.get(sp["categories"]) or {}).get("dmg_class", 1)
+        power = ap if dmg_class in (2, 3) else sp_power
+        bonus = e["coef"] * power
+        return {"min": round(lo + bonus, 1), "max": round(hi + bonus, 1), "base": [round(lo, 1), round(hi, 1)],
+                "coef": round(e["coef"], 4), "power": "attack power" if dmg_class in (2, 3) else "spell power",
+                "from": how, "physical": dmg_class in (2, 3)}
+
+    def cooldown_ms(self, sid: int) -> int:
+        c = self.cooldowns.get(self.spell.get(sid, {}).get("cooldowns"), {})
+        return max(c.get("ms", 0), c.get("category_ms", 0))
+
+
+def _i(v: int) -> int:
+    return v - (1 << 32) if v >= 1 << 31 else v
+
+
+class SpellAudit:
+    def __init__(self, fs):
+        self.fs = fs
+        self.cfg = fs.cfg
+        self.dir = Path(self.cfg.data_dir) / "audits"
+        self._data: SpellData | None = None
+        self.current: dict | None = None
+
+    @property
+    def data(self) -> SpellData:
+        if self._data is None:
+            self._data = SpellData(self.cfg.dbc_dir)
+        return self._data
+
+    def list(self, limit: int = 30) -> list[dict]:
+        out = []
+        for p in sorted(self.dir.glob("*.json"), key=lambda p: -int(p.stem))[:limit]:
+            try:
+                a = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            out.append({k: a.get(k) for k in ("id", "character", "class", "level", "rev", "branch", "t_start",
+                                              "t_end", "status", "summary")})
+        return out
+
+    def get(self, aid: int) -> dict:
+        p = self.dir / f"{aid}.json"
+        if not p.is_file():
+            raise LookupError(f"no audit {aid}")
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    def _write(self, a: dict) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / f"{a['id']}.json").write_text(json.dumps(a), encoding="utf-8")
+
+    async def start(self, actor: str, realm: str, character: str, spells: list[int] | None = None,
+                    casts: int = 3, wait: bool = False) -> dict:
+        rn = self.fs.runner
+        rn._dev(realm)
+        if self.current:
+            raise AuditError(f"audit {self.current['id']} is running")
+        await asyncio.to_thread(lambda: self.data)   # load the DBCs (and fail early if they're missing)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        aid = max([int(p.stem) for p in self.dir.glob("*.json")] or [0]) + 1
+        rev, branch = rn._build(realm)
+        a = {"id": aid, "character": character, "realm": realm, "actor": actor, "rev": rev, "branch": branch,
+             "t_start": now_ms(), "status": "queued", "casts": max(1, min(int(casts), 5)), "spells": []}
+        self._write(a)
+        task = asyncio.create_task(self._run(a, spells), name=f"audit-{aid}")
+        if wait:
+            await task
+            return self.get(aid)
+        return {"audit": aid, "status": "queued"}
+
+    async def _run(self, a: dict, only: list[int] | None) -> None:
+        rn, hc, realm = self.fs.runner, self.fs.headless, a["realm"]
+        actor = f"audit:{a['actor']}"
+        async with rn.lock:
+            self.current = a
+            rn.current = {"run": None, "scenario": f"spell audit {a['id']}", "step": None, "t_start": now_ms()}
+            a["status"] = "running"
+            self._write(a)
+            sid = None
+            try:
+                sid, s = await hc._gm_session(realm, actor, a["character"])
+                w = s["world"]
+                ch = w.character
+                a.update({"class": ch.class_id, "level": ch.level})
+                await hc.gm(realm, actor, RANGED_SPOT, 0, a["character"], 3)
+                await hc.gm(realm, actor, "save", 0, a["character"], 1.5)
+                st = await asyncio.to_thread(
+                    self.fs.names.query, self.cfg.realms[realm].characters_db,
+                    "SELECT spellPower, attackPower, rangedAttackPower FROM character_stats WHERE guid = %s",
+                    (ch.guid & 0xFFFFFFFF,))
+                if not st:
+                    raise AuditError("no saved stats (character_stats): set PlayerSave.Stats.MinLevel = 1 and "
+                                     "PlayerSave.Stats.SaveOnlyOnLogout = 0 on DEV")
+                sp_power, ap = float(st[0]["spellPower"]), float(st[0]["attackPower"])
+                a["stats"] = {"spell_power": sp_power, "attack_power": ap}
+                data = self.data
+                fam = {v: k for k, v in self.fs.lookups.FAMILY_CLASS.items()}.get(ch.class_id)
+                known = sorted(getattr(w, "known_spells", set()))
+                todo = []
+                for spid in (only or known):
+                    if spid not in data.spell or data.passive(spid) or not data.relevant(spid):
+                        continue
+                    if not only and self.fs.lookups.spell_family.get(spid) != fam:
+                        continue
+                    todo.append(spid)
+                a["planned"] = len(todo)
+                for gm in ("cheat power on", "cheat casttime on", "combatstop"):
+                    await hc.gm(realm, actor, gm, 0, a["character"], 1)
+                for spid in todo:
+                    rec = await self._audit_spell(a, sid, actor, spid, sp_power, ap)
+                    a["spells"].append(rec)
+                    self._write(a)
+                a["status"] = "done"
+            except Exception as e:  # noqa: BLE001
+                log.exception("audit %s", a["id"])
+                a["status"], a["error"] = "error", f"{type(e).__name__}: {e}"
+            finally:
+                for gm in ("cheat power off", "cheat casttime off", "cooldown"):
+                    try:
+                        await hc.gm(realm, actor, gm, 0, a["character"], 1)
+                    except Exception:  # noqa: BLE001
+                        pass
+                a["t_end"] = now_ms()
+                flags = [s for s in a["spells"] if s.get("flag")]
+                a["summary"] = {"spells": len(a["spells"]), "flagged": len(flags),
+                                "ok": sum(1 for s in a["spells"] if s.get("verdict") == "ok"),
+                                "flags": {s["spell"]: s["flag"] for s in flags}}
+                self._write(a)
+                self.current = None
+                rn.current = None
+
+    async def _audit_spell(self, a: dict, sid: int, actor: str, spid: int, sp_power: float, ap: float) -> dict:
+        hc, realm, data = self.fs.headless, a["realm"], self.data
+        effs = data.relevant(spid)
+        heal = all(e["effect"] == HEAL or e["aura"] == PERIODIC_HEAL for e in effs)
+        periodic = any(e["effect"] == APPLY_AURA for e in effs)
+        weapon = any(e["effect"] in WEAPON_EFFECTS for e in effs)
+        exp = [dict(data.expected(spid, e, a["level"], sp_power, ap), effect=e["index"],
+                    kind="periodic" if e["effect"] == APPLY_AURA else "direct") for e in effs if e["effect"] not in WEAPON_EFFECTS]
+        rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
+               "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
+        moved = False
+        for i in range(a["casts"]):
+            await hc.gm(realm, actor, "cooldown", 0, a["character"], 0.6)
+            await self.fs.combat.start(realm, [a["character"]])
+            try:
+                res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
+                if not heal and res.get("result") in ("out_of_range", "too_close") and not moved:
+                    await hc.gm(realm, actor, MELEE_SPOT if res["result"] == "out_of_range" else RANGED_SPOT,
+                                0, a["character"], 2)
+                    moved = True
+                    res = await hc.cast(sid, actor, spid, DUMMY_SPAWN, False, face=True, wait=4)
+                await asyncio.sleep(7 if periodic else 2.5)
+            finally:
+                summ = await self.fs.combat.stop(realm)
+            me = (summ.get("characters") or [{}])[0]
+            lines = [x for x in me.get("spells", []) if not x["pet"]]
+            c = {"result": res.get("result"), "ok": res.get("ok")}
+            for x in lines:
+                c.setdefault("lines", []).append({k: x[k] for k in ("spell", "kind", "count", "hits", "crits", "amount",
+                                                                      "over", "periodic", "max", "misses")})
+            rec["casts"].append(c)
+            if not res.get("ok"):
+                break
+        # cooldown: an immediate second cast must be refused when the client data has a cooldown >= 2 s
+        if rec["cooldown_ms"] >= 2000 and rec["casts"] and rec["casts"][0]["ok"]:
+            await hc.gm(realm, actor, "cooldown", 0, a["character"], 0.6)
+            r1 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            r2 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            rec["cooldown_check"] = {"first": r1.get("result"), "second": r2.get("result"),
+                                     "ok": bool(r1.get("ok")) and not r2.get("ok")}
+        self._verdict(rec)
+        return rec
+
+    @staticmethod
+    def _verdict(rec: dict) -> None:
+        casts = rec["casts"]
+        if not casts or not casts[0]["ok"]:
+            rec["verdict"], rec["flag"] = "cast_failed", f"cast failed: {casts[0]['result'] if casts else 'not cast'}"
+            return
+        # non-crit values per hit/tick of the spell itself (and of spells it triggers, which have other ids)
+        direct, ticks, crits, total = [], [], 0, 0
+        for c in casts:
+            for x in c.get("lines", []):
+                total += x["amount"]
+                crits += x["crits"]
+                non_crit_hits = x["hits"] - x["crits"]
+                if x["periodic"] and non_crit_hits and not x["crits"]:
+                    ticks.append(x["amount"] / x["hits"])
+                elif not x["periodic"] and x["hits"] == 1 and not x["crits"]:
+                    direct.append(x["amount"])
+        rec["observed"] = {"direct_non_crit": [round(v) for v in direct], "tick_non_crit": [round(v) for v in ticks],
+                           "crits": crits, "total": total}
+        if total == 0:
+            rec["verdict"], rec["flag"] = "no_effect", "cast went off but did no damage/healing"
+            return
+        ratios = []
+        for e in rec["expected"]:
+            vals = ticks if e["kind"] == "periodic" else direct
+            mid = (e["min"] + e["max"]) / 2
+            if vals and mid > 0:
+                r = (sum(vals) / len(vals)) / mid
+                e["ratio"] = round(r, 2)
+                ratios.append((e, r))
+        rec["verdict"] = "ok"
+        for e, r in ratios:
+            if e["physical"] or rec["weapon"]:
+                continue        # armor and weapon damage aren't modelled: reported, not flagged
+            if r < 0.8:
+                rec["verdict"], rec["flag"] = "low", f"{e['kind']} effect {e['effect']}: {r:.2f}x the client-data value"
+            elif r > 2.0:
+                rec["verdict"], rec["flag"] = "high", f"{e['kind']} effect {e['effect']}: {r:.2f}x the client-data value"
+        cc = rec.get("cooldown_check")
+        if cc and not cc["ok"] and cc["first"] == "cast":
+            rec["verdict"], rec["flag"] = "cooldown", (f"cooldown {rec['cooldown_ms'] / 1000:.0f} s in client data, "
+                                                      f"but an immediate second cast gave {cc['second']}")

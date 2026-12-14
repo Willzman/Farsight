@@ -92,6 +92,37 @@ def register(app, ctx, require_admin) -> None:
         except ClientError as e:
             raise HTTPException(409, str(e)) from e
 
+    # ---------------- spell audit ----------------
+    from .spellaudit import AuditError
+
+    @app.post("/api/dev/audit")
+    async def audit_start(request: Request, actor: str = Depends(require_admin)):
+        """Body: {"character": "Fsmage", "spells": [ids] (default: all its class damage/heal spells), "casts": 3}."""
+        b = await request.json()
+        if not b.get("character"):
+            raise HTTPException(400, "character is required")
+        try:
+            return {**env(ctx.cfg.devtools_realm), **await ctx.audit.start(
+                actor, ctx.cfg.devtools_realm, str(b["character"]), [int(x) for x in b.get("spells") or []] or None,
+                int(b.get("casts", 3)))}
+        except (AuditError, PermissionError) as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.get("/api/dev/audits")
+    async def audits(limit: int = 30, _: str = Depends(require_admin)):
+        return {**env(ctx.cfg.devtools_realm), "current": (ctx.audit.current or {}).get("id"),
+                "audits": await asyncio.to_thread(ctx.audit.list, limit)}
+
+    @app.get("/api/dev/audits/{aid}")
+    async def audit_get(aid: int, flagged: bool = False, _: str = Depends(require_admin)):
+        try:
+            a = await asyncio.to_thread(ctx.audit.get, aid)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        if flagged:
+            a["spells"] = [s for s in a["spells"] if s.get("flag")]
+        return {**env(ctx.cfg.devtools_realm), **a}
+
     @app.get("/api/dev/charsaves")
     async def charsaves(name: str | None = None, _: str = Depends(require_admin)):
         return {**env(ctx.cfg.devtools_realm), "saves": await asyncio.to_thread(ctx.charsaves.list, name)}
