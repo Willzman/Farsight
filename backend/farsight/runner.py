@@ -443,7 +443,15 @@ class Runner:
             return await hc.face(ctx["sid"], actor, st.get("spawn"), st.get("o"))
         if do == "interact":
             try:
-                return await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+                try:
+                    return await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+                except ClientError as e0:
+                    if "no answer" not in str(e0):
+                        raise
+                    # right after a teleport the server may not answer yet: one more try, noted in the result
+                    await asyncio.sleep(2)
+                    res = await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+                    return {**res, "retried": True}
             except ClientError as e:
                 # say why the NPC didn't answer: its live state (dead, fighting, gone) from mod-farsight
                 info = ""
