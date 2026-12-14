@@ -1,0 +1,15 @@
+{
+  "name": "aura-self-buff",
+  "description": "A priest's Power Word: Fortitude lands on the priest with its full hour and goes away when cancelled with .unaura (aura checks).",
+  "tags": ["aura", "priest", "smoke"],
+  "covers": [{"kind": "spell", "id": 21562}, {"kind": "feature", "id": 2}],
+  "character": "Fspriest",
+  "steps": [
+    {"do": "gm", "command": "unaura 21562"},
+    {"do": "gm", "command": "cooldown"},
+    {"do": "cast", "spell": 21562, "self": true},
+    {"do": "wait", "aura": {"on": "self", "spell": 21562, "mine": true, "left_at_least_s": 3500}, "timeout": 3},
+    {"do": "gm", "command": "unaura 21562", "target": "Fspriest"},
+    {"do": "wait", "aura": {"on": "self", "spell": 21562, "present": false}, "timeout": 3}
+  ]
+}
