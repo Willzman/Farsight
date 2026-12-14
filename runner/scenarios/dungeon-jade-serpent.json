@@ -1,23 +1,110 @@
 {
   "name": "dungeon-jade-serpent",
   "description": "A priest and two playerbots (Fswarrior, Fsdruid) enter Temple of the Jade Serpent together; the first boss, Wise Mari, is killed (GM) and the instance records the encounter as done. Lockouts are cleared first; the party leaves and the bots log out at the end.",
-  "tags": ["dungeon", "group", "playerbots"],
-  "covers": [{"kind": "dungeon", "id": 960}, {"kind": "boss", "id": 56448}, {"kind": "feature", "id": 5}],
+  "tags": [
+    "dungeon",
+    "group",
+    "playerbots"
+  ],
+  "covers": [
+    {
+      "kind": "dungeon",
+      "id": 960
+    },
+    {
+      "kind": "boss",
+      "id": 56448
+    },
+    {
+      "kind": "feature",
+      "id": 5
+    }
+  ],
   "character": "Fspriest",
   "steps": [
-    {"do": "group", "action": "leave"},
-    {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 4},
-    {"do": "gm", "command": "instance unbind all", "target": "Fspriest"},
-    {"do": "group", "action": "bots", "names": ["Fswarrior", "Fsdruid"], "timeout": 40},
-    {"do": "gm", "command": "go xyz 953.37 -2487.5 180.5 960", "wait": 5},
-    {"do": "wait", "state": {"map": 960}, "timeout": 20},
-    {"do": "gm", "command": "playerbots summon", "wait": 6},
-    {"do": "check", "group": {"size": 3, "map": 960}},
-    {"do": "gm", "command": "go xyz 1040.0 -2556.0 174.8 960", "wait": 4},
-    {"do": "gm", "command": "die", "target_spawn": 4365, "wait": 3},
-    {"do": "check", "event": {"type": "encounter", "map": 960, "state": 3, "char": "*"}},
-    {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 5},
-    {"do": "group", "action": "leave"},
-    {"do": "group", "action": "remove_bots", "names": ["Fswarrior", "Fsdruid"]}
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fspriest"
+    },
+    {
+      "do": "group",
+      "action": "bots",
+      "names": [
+        "Fswarrior",
+        "Fsdruid"
+      ],
+      "timeout": 40
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 953.37 -2487.5 180.5 960",
+      "wait": 5
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 960
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "playerbots summon",
+      "wait": 6
+    },
+    {
+      "do": "check",
+      "group": {
+        "size": 3,
+        "map": 960
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1040.0 -2556.0 174.8 960",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "die",
+      "wait": 3,
+      "target_entry": 56448
+    },
+    {
+      "do": "check",
+      "event": {
+        "type": "encounter",
+        "map": 960,
+        "state": 3,
+        "char": "*"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 5
+    },
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "group",
+      "action": "remove_bots",
+      "names": [
+        "Fswarrior",
+        "Fsdruid"
+      ]
+    }
   ]
 }

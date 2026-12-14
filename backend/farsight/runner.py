@@ -396,6 +396,16 @@ class Runner:
             target = 0
             if st.get("target"):
                 target, own = await hc._target(realm, actor, str(st["target"]))
+            elif st.get("target_entry"):
+                # the nearest live creature with this entry (works inside instances, where the in-map
+                # guid is not the DB spawn guid)
+                w = self._world(ctx)
+                u = await hc.units(realm, w.character.guid, int(st["target_entry"]), float(st.get("radius", 80)))
+                alive = [x for x in u.get("units", []) if x["alive"]] or u.get("units", [])
+                if not alive:
+                    raise StepFail(f"no creature {st['target_entry']} within {st.get('radius', 80)} yards")
+                target = int(alive[0]["guid"])
+                ctx["target_unit"] = alive[0]
             elif st.get("target_spawn") or (st.get("on_target") and ctx.get("target_spawn")):
                 # select a creature spawn (or the last one cast at) for commands like .list auras, .die
                 spawn = int(st.get("target_spawn") or ctx["target_spawn"])

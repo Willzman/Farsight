@@ -697,6 +697,26 @@ class HeadlessClients:
             raise ClientError(f"path query: {r.status_code} {r.text[:200]}")
         return r.json()
 
+    async def units(self, realm: str, char_guid: int, entry: int | None = None, radius: float = 50) -> dict:
+        """mod-farsight GET /v1/units: live creatures near an online character, with their in-map guids
+        (inside instances these differ from the DB spawn guid)."""
+        import httpx
+        rc = self.cfg.realms[realm]
+        if not rc.feed_url or not rc.feed_token:
+            raise ClientError("no mod-farsight feed configured")
+        params = {"guid": char_guid & 0xFFFFFFFF, "radius": radius, **({"entry": entry} if entry else {})}
+        try:
+            async with httpx.AsyncClient(timeout=5) as c:
+                r = await c.get(rc.feed_url + "/v1/units", headers={"Authorization": f"Bearer {rc.feed_token}"},
+                                params=params)
+        except httpx.HTTPError as e:
+            raise ClientError(f"units query failed: {e}") from e
+        if r.status_code == 404 and "not found" in r.text:
+            raise ClientError("this worldserver's mod-farsight has no /v1/units")
+        if r.status_code != 200:
+            raise ClientError(f"units query: {r.status_code} {r.text[:200]}")
+        return r.json()
+
     async def move(self, sid: int, actor: str, x: float, y: float, z: float, path: bool = True) -> dict:
         s = self._acting(sid)
         w = s["world"]
