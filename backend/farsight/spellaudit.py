@@ -35,6 +35,8 @@ WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58:
                   121: "normalized_weapon_damage"}
 ATTR0_PASSIVE = 0x40
 MAX_CLASSES = 12
+GCD_S = 1.6                              # wait out the global cooldown between casts
+MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
 DUMMY_SPAWN = 30886                      # Stormwind level 85 training dummy, as the class tests
 RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
 MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
@@ -201,13 +203,19 @@ class SpellAudit:
                 await hc.gm(realm, actor, "save", 0, a["character"], 1.5)
                 st = await asyncio.to_thread(
                     self.fs.names.query, self.cfg.realms[realm].characters_db,
-                    "SELECT spellPower, attackPower, rangedAttackPower FROM character_stats WHERE guid = %s",
+                    "SELECT spellPower, attackPower, rangedAttackPower, intellect FROM character_stats WHERE guid = %s",
                     (ch.guid & 0xFFFFFFFF,))
                 if not st:
                     raise AuditError("no saved stats (character_stats): set PlayerSave.Stats.MinLevel = 1 and "
                                      "PlayerSave.Stats.SaveOnlyOnLogout = 0 on DEV")
-                sp_power, ap = float(st[0]["spellPower"]), float(st[0]["attackPower"])
-                a["stats"] = {"spell_power": sp_power, "attack_power": ap}
+                # character_stats.spellPower is only the bonus from gear (GetBaseSpellPowerBonus); the server
+                # adds intellect - 10 for classes with mana
+                sp_power = float(st[0]["spellPower"]) + (max(0.0, float(st[0]["intellect"]) - 10)
+                                                         if ch.class_id in MANA_CLASSES else 0.0)
+                ap = float(st[0]["attackPower"])
+                a["stats"] = {"spell_power": sp_power, "spell_power_gear": float(st[0]["spellPower"]),
+                              "intellect": float(st[0]["intellect"]), "attack_power_base": ap,
+                              "note": "attack power is the saved base value (no buffs or multipliers)"}
                 data = self.data
                 fam = {v: k for k, v in self.fs.lookups.FAMILY_CLASS.items()}.get(ch.class_id)
                 known = sorted(getattr(w, "known_spells", set()))
@@ -256,7 +264,7 @@ class SpellAudit:
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
         moved = False
         for i in range(a["casts"]):
-            await hc.gm(realm, actor, "cooldown", 0, a["character"], 0.6)
+            await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
             await self.fs.combat.start(realm, [a["character"]])
             try:
                 res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
@@ -279,12 +287,14 @@ class SpellAudit:
                 break
         # cooldown: an immediate second cast must be refused when the client data has a cooldown >= 2 s
         if rec["cooldown_ms"] >= 2000 and rec["casts"] and rec["casts"][0]["ok"]:
-            await hc.gm(realm, actor, "cooldown", 0, a["character"], 0.6)
+            await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
             r1 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            await asyncio.sleep(GCD_S)     # past the global cooldown: a refusal now is the spell's own cooldown
             r2 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
             rec["cooldown_check"] = {"first": r1.get("result"), "second": r2.get("result"),
                                      "ok": bool(r1.get("ok")) and not r2.get("ok")}
         self._verdict(rec)
+        await asyncio.sleep(GCD_S)
         return rec
 
     @staticmethod
@@ -298,11 +308,14 @@ class SpellAudit:
         for c in casts:
             for x in c.get("lines", []):
                 total += x["amount"]
+                if x["spell"] != rec["spell"]:
+                    continue        # triggered spells and procs: counted in total, not compared
                 crits += x["crits"]
-                non_crit_hits = x["hits"] - x["crits"]
-                if x["periodic"] and non_crit_hits and not x["crits"]:
+                # a combat-log line adds up one spell's hits; only clean ones can be compared: all ticks
+                # without crits, or a single direct non-crit hit
+                if x["hits"] and x["periodic"] == x["hits"] and not x["crits"]:
                     ticks.append(x["amount"] / x["hits"])
-                elif not x["periodic"] and x["hits"] == 1 and not x["crits"]:
+                elif x["periodic"] == 0 and x["hits"] == 1 and not x["crits"]:
                     direct.append(x["amount"])
         rec["observed"] = {"direct_non_crit": [round(v) for v in direct], "tick_non_crit": [round(v) for v in ticks],
                            "crits": crits, "total": total}
@@ -339,6 +352,8 @@ class SpellAudit:
                 rec["verdict"], rec["flag"] = "low", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
             elif best[2] > 2.0:
                 rec["verdict"], rec["flag"] = "high", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
+        if rec["verdict"] == "ok" and not rec.get("ratio"):
+            rec["verdict"] = "no_data"    # it did damage/healing, but no clean hit to compare (all crits, AoE, mixed)
         cc = rec.get("cooldown_check")
         if cc and not cc["ok"] and cc["first"] == "cast":
             rec["verdict"], rec["flag"] = "cooldown", (f"cooldown {rec['cooldown_ms'] / 1000:.0f} s in client data, "
