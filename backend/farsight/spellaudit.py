@@ -264,6 +264,22 @@ class SpellAudit:
         weapon = any(e["effect"] in WEAPON_EFFECTS for e in effs)
         exp = [dict(data.expected(spid, e, a["level"], sp_power, ap), effect=e["index"],
                     kind="periodic" if e["effect"] == APPLY_AURA else "direct") for e in effs if e["effect"] not in WEAPON_EFFECTS]
+        # the server uses the world DB's spell_bonus_data coefficient when it has a row (>= 0) instead of the
+        # client's: work out that value too, so a difference is reported as data, not as a server bug
+        try:
+            row = await asyncio.to_thread(
+                self.fs.names.query, self.cfg.realms[realm].world_db,
+                "SELECT direct_bonus, dot_bonus, ap_bonus, ap_dot_bonus FROM spell_bonus_data WHERE entry = %s", (spid,))
+        except Exception:  # noqa: BLE001
+            row = []
+        if row:
+            r0 = row[0]
+            for e in exp:
+                c = float(r0["dot_bonus"] if e["kind"] == "periodic" else r0["direct_bonus"])
+                if c >= 0 and not e["physical"]:
+                    add = (c - e["coef"]) * sp_power
+                    e["server_coef"] = round(c, 4)
+                    e["server_min"], e["server_max"] = round(e["min"] + add, 1), round(e["max"] + add, 1)
         rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
         moved = False
@@ -340,6 +356,9 @@ class SpellAudit:
             # one hit can be one effect or the sum of the spell's effects of that kind (the server adds
             # up several damage effects on the same target): the closest to 1.0-1.6 counts
             cands = [(f"effect {e['effect']}", (e["min"] + e["max"]) / 2, e) for e in effs]
+            cands += [(f"effect {e['effect']} with spell_bonus_data coef {e['server_coef']} "
+                       f"(client data: {e['coef']})", (e["server_min"] + e["server_max"]) / 2, None)
+                      for e in effs if "server_coef" in e and e["server_coef"] != e["coef"]]
             if len(effs) > 1:
                 cands.append(("all effects", sum((e["min"] + e["max"]) / 2 for e in effs), None))
             best = None
@@ -355,6 +374,9 @@ class SpellAudit:
             if not best:
                 continue
             rec.setdefault("ratio", {})[kind] = {"vs": best[1], "ratio": round(best[2], 2)}
+            if "spell_bonus_data" in best[1] and best[0] == 0:
+                rec["note"] = (f"{kind}: the server uses the world DB's {best[1]}; the hit matches that, "
+                               f"not the client data")
             if any(e["physical"] for e in effs) or rec["weapon"]:
                 continue        # armor and weapon damage aren't modelled: reported, not flagged
             if best[2] < 0.8:
