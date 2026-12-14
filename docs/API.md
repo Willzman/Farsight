@@ -257,7 +257,7 @@ client DBC/DB2 files on the server (`lookups.py`), items from the world DB.
 | `farsight guild <realm> "<name>"` | `GET /api/{realm}/guild/{name}`, `GET /api/{realm}/guilds?q=` | level, leader, MOTD, ranks, roster (with guild reputation, last seen), news, perks, guild achievements |
 | `farsight items <realm> 2589,6948` | `GET /api/{realm}/items?ids=` | tooltip data: quality, item level, slot, stats, spells, sockets, set, bonding, icon |
 | `farsight calendar <realm>` | `GET /api/{realm}/calendar` | events from a week ago on, with invites; players see only events they created or are invited to |
-| `farsight talents [class]` | `GET /api/talents`, `GET /api/talents/{class}` | talent calculator data: specs, the 18 talents (tier, column, spell, text), major/minor glyphs |
+| `farsight talents [class]` | `GET /api/talents`, `GET /api/talents/{class}` | talent calculator data: specs, the 18 talents (tier, column, spell, text), major/minor glyphs, each with `specs`: the spec ids it does something for (a glyph named after, or whose text names, a spell only those specs have; client `SpecializationSpells`), `null` when it is for every spec. The calculator dims glyphs outside the chosen spec |
 | | `GET /icons/{name}.webp` | 56 px icons made by `data/extract_icons.py` |
 
 `farsight char dev Keluri` (shortened):
