@@ -314,11 +314,13 @@ class SpellAudit:
         # cooldown: an immediate second cast must be refused when the client data has a cooldown >= 2 s
         if rec["cooldown_ms"] >= 2000 and rec["casts"] and rec["casts"][0]["ok"]:
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
-            r1 = await self._cast(a, sid, actor, spid, heal, rec)
-            await asyncio.sleep(GCD_S)     # past the global cooldown: a refusal now is the spell's own cooldown
             w = hc._acting(sid)["world"]
             dummy = 0 if heal else (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
-            await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))   # a refusal is not for power
+            # fill first (.cheat power takes no cost, so it lasts both casts): nothing may run between them, or
+            # a short cooldown is over before the second cast
+            await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))
+            r1 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            await asyncio.sleep(GCD_S)     # past the global cooldown: a refusal now is the spell's own cooldown
             r2 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
             rec["cooldown_check"] = {"first": r1.get("result"), "second": r2.get("result"),
                                      "ok": bool(r1.get("ok")) and not r2.get("ok")}
