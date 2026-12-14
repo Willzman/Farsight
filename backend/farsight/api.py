@@ -161,6 +161,26 @@ def create_app(ctx) -> FastAPI:
             return RedirectResponse("/login?next=/console", 303)
         return FileResponse(web_dir / "console.html", headers={"Cache-Control": "no-cache"})
 
+    # The site icon, for bookmarks, tabs and home screens. Public (the sign-in page shows it too), but only
+    # these files: nothing else under web/ is reachable without a login.
+    icons = {"farsight.svg": "image/svg+xml", "favicon.ico": "image/x-icon", "favicon-32.png": "image/png",
+             "apple-touch-icon.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png",
+             "manifest.webmanifest": "application/manifest+json"}
+
+    @app.get("/icons/{name}")
+    async def icon(name: str):
+        if name not in icons:
+            raise HTTPException(404, "not found")
+        return FileResponse(web_dir / "icons" / name, media_type=icons[name], headers={"Cache-Control": "public, max-age=86400"})
+
+    @app.get("/favicon.ico")
+    async def favicon():
+        return await icon("favicon.ico")
+
+    @app.get("/apple-touch-icon.png")
+    async def apple_touch_icon():
+        return await icon("apple-touch-icon.png")
+
     @app.get("/static/{path:path}")
     async def static(path: str, _=Depends(require_user)):
         f = (web_dir / path).resolve()

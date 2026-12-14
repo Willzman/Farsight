@@ -209,6 +209,11 @@ World position → pixel at zoom z: `px = (32 - Y/533.33)·4·2^z`, `py = (32 - 
 
 ### Sign-in and roles
 
+The site icon is the only thing served without a login: `GET /icons/{name}` for `farsight.svg`,
+`favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` and
+`manifest.webmanifest`, plus `/favicon.ico` and `/apple-touch-icon.png` for browsers that ask at the
+root. Any other name is a 404. The PNG/ICO files are drawn by `web/icons/make_icons.py`.
+
 `POST /login` (form) takes either `username` + `password` (a game account) or `token` (the admin
 token). The password is checked against `auth.account` `salt` + `verifier` (SRP6, same maths as the
 core's `SRP6::CalculateVerifier`; checked against it) and never stored or logged. Failures all look the
