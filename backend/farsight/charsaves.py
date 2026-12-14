@@ -86,6 +86,34 @@ class CharSaves:
             await asyncio.sleep(0.5)
         raise SaveError(f"{name} is still online (someone else is playing it?)")
 
+    def _evict_sync(self, actor: str, realm: str, accounts: list[str]) -> str | None:
+        """Free a character slot on one of `accounts`: erase the quest-test character (Fq...) there that
+        was played least recently, is offline and has a save with its current guid (so a restore brings
+        it back). Returns its name, or None when there is no such character."""
+        rows = self.fs.names.query(
+            self.cfg.realms[realm].characters_db,
+            "SELECT c.guid, c.name, a.username FROM characters c JOIN " + self.cfg.auth_db + ".account a "
+            "ON a.id = c.account WHERE c.name LIKE 'Fq%%' AND c.online = 0 AND c.deleteDate IS NULL "
+            "AND a.username IN (" + ",".join(["%s"] * len(accounts)) + ") ORDER BY c.logout_time, c.guid",
+            tuple(u.upper() for u in accounts))
+        for r in rows:
+            metas = [m for m in self.list(r["name"]) if m.get("guid") == r["guid"]
+                     and self._path(r["name"], m["label"]).is_file()]
+            if not metas:
+                continue
+            out = self._ra(actor, realm, f"character erase {r['name']}")
+            if "deleted" not in out.lower():
+                raise SaveError(f"character erase {r['name']}: {out.strip()[:200]}")
+            self.fs.store.audit(actor, "charsave_evict", {"realm": realm, "name": r["name"],
+                                                          "account": r["username"], "saves": [m["label"] for m in metas]})
+            return r["name"]
+        return None
+
+    async def evict(self, actor: str, realm: str, accounts: list[str]) -> str | None:
+        self._realm(realm)
+        async with self.lock:
+            return await asyncio.to_thread(self._evict_sync, actor, realm, accounts)
+
     # ------------------------------------------------------------------ API
     def list(self, name: str | None = None) -> list[dict]:
         out = []
@@ -161,6 +189,12 @@ class CharSaves:
                 account = meta["account"]
                 out = await asyncio.to_thread(self._ra, actor, realm,
                                               f"pdump load {tmp} {account} {meta['name']} {meta['guid']}")
+                if "max amount" in out.lower():
+                    # the account is full: make room by erasing another saved quest-test character there
+                    gone = await asyncio.to_thread(self._evict_sync, actor, realm, [meta["username"]])
+                    if gone:
+                        out = await asyncio.to_thread(self._ra, actor, realm,
+                                                      f"pdump load {tmp} {account} {meta['name']} {meta['guid']}")
                 if "max amount" in out.lower():
                     raise SaveError(f"account {meta['username']} is full: {out.strip()[:200]}")
                 if "success" not in out.lower():

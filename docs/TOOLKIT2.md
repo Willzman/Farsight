@@ -178,7 +178,10 @@ says what the NPC is doing (dead, in combat, gone).
 First full run of Elwynn Forest (zone 12, 2026-12-13): 93 of 94 pass. Left: 14079 "Learn to Ride in
 Elwynn Forest" (accepting from the Riding Training Pamphlet is refused without a reason; to check).
 Test characters live on three GM accounts, FARSIGHT, FARSIGHT2 and FARSIGHT3 (11 characters each; the
-extra ones are listed in `[client] extra_gm_credentials_files`).
+extra ones are listed in `[client] extra_gm_credentials_files`). When all of them are full, a new test character or a restore
+erases the quest-test character (`Fq...`) played longest ago that has a save with its current guid; its
+next run restores it from that save (audit action `charsave_evict`). Sweep 12 (2026-12-14) lost 28 runs
+to full accounts before this.
 
 `zone` leaves out quests that are not in the 5.4.8 game (deprecated, test or placeholder titles, or nobody ends them) and lists them
 in `not_in_game`. They are not counted as gaps.

@@ -876,6 +876,16 @@ class HeadlessClients:
             counts = await asyncio.to_thread(self._account_chars, realm, list(files))
             free = [u for u in files if counts[u] < self.cfg.client_chars_per_account]
             if not free:
+                # make room: erase the least recently played quest-test character that a restore brings back
+                saves = getattr(self, "charsaves", None)
+                try:
+                    gone = await saves.evict("farsight", realm, list(files)) if saves else None
+                except Exception as e:  # noqa: BLE001  (SaveError)
+                    raise ClientError(f"all of Farsight's GM accounts are full and freeing a slot failed: {e}") from e
+                if gone:
+                    counts = await asyncio.to_thread(self._account_chars, realm, list(files))
+                    free = [u for u in files if counts[u] < self.cfg.client_chars_per_account]
+            if not free:
                 raise ClientError(f"all of Farsight's GM accounts are full ({self.cfg.client_chars_per_account} "
                                   "characters each); add one to [client] extra_gm_credentials_files")
             return free[0]

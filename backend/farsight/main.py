@@ -63,6 +63,7 @@ class Farsight:
         self.headless = HeadlessClients(cfg, self.store, self.names)
         self.headless.clientdata = self.clientdata
         self.charsaves = CharSaves(self)
+        self.headless.charsaves = self.charsaves   # frees a slot when the test accounts are full
         self.audit = SpellAudit(self)
         self.questgen = QuestGen(self)
         self.runner = Runner(self)
