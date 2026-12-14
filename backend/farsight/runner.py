@@ -637,14 +637,19 @@ class Runner:
             who = next((a for a in summ["characters"] if a["name"].lower() == char.lower()), summ["characters"][0])
             got = {"damage_done": who["damage_done"], "healing_done": who["healing_done"], "dps": who["dps"],
                    "kills": sum(1 for k in summ.get("kills", []) if k.get("by") == who["name"]),
-                   "spells": sorted({sp["spell"] for sp in who["spells"] if sp["hits"]}), "deaths": who["deaths"]}
+                   "spells": sorted({sp["spell"] for sp in who["spells"] if sp["hits"]}), "deaths": who["deaths"],
+                   "missed": sorted({sp["spell"] for sp in who["spells"] if sp["misses"] and not sp["hits"]})}
             out["combat"] = got
             for k in ("damage_done", "healing_done", "dps"):
                 if f"{k}_at_least" in c and (got[k] or 0) < float(c[f"{k}_at_least"]):
                     raise StepFail(f"{who['name']} {k} {got[k]}, expected at least {c[f'{k}_at_least']}")
-            missing = [x for x in c.get("spells", []) if int(x) not in got["spells"]]
+            # a dodged/parried/resisted cast still went off and is in the combat log: it counts,
+            # unless the check asks for hits ("hits_required": true)
+            seen = set(got["spells"]) | (set() if c.get("hits_required") else set(got["missed"]))
+            missing = [x for x in c.get("spells", []) if int(x) not in seen]
             if missing:
-                raise StepFail(f"no hits in the combat log from spell(s) {missing}; seen {got['spells']}")
+                raise StepFail(f"no hits in the combat log from spell(s) {missing}; seen {got['spells']}"
+                               + (f", missed only {got['missed']}" if got["missed"] else ""))
             for sp_id, n in (c.get("periodic_at_least") or {}).items():
                 ticks = sum(sp["periodic"] for sp in who["spells"] if sp["spell"] == int(sp_id))
                 got.setdefault("periodic", {})[str(sp_id)] = ticks
