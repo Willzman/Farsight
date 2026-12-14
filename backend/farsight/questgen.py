@@ -99,6 +99,12 @@ class QuestGen:
                          (quest_id, int(q.get("NextQuestId") or 0), int(q.get("NextQuestIdChain") or 0)))
         steps: list[dict] = [{"do": "gm", "command": f"quest remove {x}"}
                              for x in [quest_id] + [int(r["Id"]) for r in follow if int(r["Id"]) not in (0, quest_id)]]
+        ch = self._character(q)
+        # a test character left dead (or a ghost) by an earlier run can't talk to NPCs
+        steps[:0] = [{"do": "gm", "command": "revive", "target": ch["name"]},
+                     {"do": "gm", "command": "combatstop"}]
+        if ch["class"] == 6:
+            steps.insert(0, {"do": "gm", "command": "learn 50977"})   # Death Gate: lets a new DK leave Acherus
         steps.append({"do": "gm", "command": "save"})
         # earlier quests of the chain (PrevQuestId > 0: rewarded first; < 0: active at the same time)
         chain, prev, seen = [], int(q["PrevQuestId"] or 0), {quest_id}
@@ -180,7 +186,7 @@ class QuestGen:
                       + ([{"kind": "npc", "id": end_entry}] if end_entry != start_entry else []),
             "nightly": False,
             "generated": {"quest": quest_id, "title": title, "zone": q["ZoneOrSort"], "assisted": assisted},
-            "character": self._character(q),
+            "character": ch,
             "steps": steps,
         }
 
