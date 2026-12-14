@@ -35,6 +35,11 @@ WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58:
                   121: "normalized_weapon_damage"}
 ATTR0_PASSIVE = 0x40
 ATTR2_AUTOREPEAT = 0x20
+POWER_NAMES = {0: "mana", 1: "rage", 2: "focus", 3: "energy", 6: "runicpower", 7: "soulshards", 8: "eclipse",
+               9: "holypower", 12: "chi", 13: "shadoworbs", 14: "embers", 15: "demonicfury", 16: "arcanecharges"}
+# what one cost reading can be off by: regeneration between the cast and the reading (energy ~10/s, focus ~5/s)
+COST_SLACK = {"energy": 6, "focus": 6, "mana": 0.02}
+COOLDOWN_PROBE_MAX_MS = 30000           # cooldowns up to this are probed for their end, not only their start
 MAX_CLASSES = 12
 GCD_S = 1.6                              # wait out the global cooldown between casts
 DRUID_FORMS = (768, 5487)               # Cat Form, Bear Form
@@ -92,6 +97,14 @@ class SpellData:
         self.misc_attr2 = {r[0]: r[5] for r in misc}
         self.misc_attr3 = {r[0]: r[6] for r in misc}
         self.school = {r[0]: r[25] for r in misc}
+        self.duration_index = {r[0]: r[18] for r in misc}
+        self.durations = {r[0]: (_i(r[1]), _i(r[2]), _i(r[3])) for r in Dbc(d / "SpellDuration.dbc").rows()}
+        self.power: dict[int, list[dict]] = {}
+        for r in Dbc(d / "SpellPower.dbc").rows():
+            if r[2]:       # raid difficulty rows
+                continue
+            self.power.setdefault(r[1], []).append({"type": _i(r[3]), "cost": _i(r[4]), "per_level": r[5],
+                                                    "pct": round(f(r[9]), 3), "form_spell": r[11]})
         self.item_damage = {}
         for name in ITEM_DAMAGE_FILES:
             fp = d / f"ItemDamage{name}.dbc"
@@ -114,6 +127,25 @@ class SpellData:
         """Auto Shot, Shoot, Throw: started and repeated by the client, no single cast to measure."""
         sp = self.spell.get(sid)
         return bool(sp and self.misc_attr2.get(sp["misc"], 0) & ATTR2_AUTOREPEAT)
+
+    def duration_ms(self, sid: int, level: int) -> int:
+        """Aura duration in the client data (SpellDuration: base + per level, up to max); -1 = until cancelled."""
+        sp = self.spell.get(sid)
+        d = self.durations.get(self.misc_duration(sp))
+        if not d:
+            return 0
+        base, per_level, mx = d
+        if base == -1:
+            return -1
+        v = base + per_level * level
+        return min(v, mx) if mx > 0 else v
+
+    def misc_duration(self, sp: dict | None) -> int:
+        return self.duration_index.get(sp["misc"], 0) if sp else 0
+
+    def costs(self, sid: int) -> list[dict]:
+        """Power cost rows (SpellPower): power type, flat cost (rage and runic power in tenths), percent."""
+        return [c for c in self.power.get(sid, []) if c["cost"] or c["pct"]]
 
     def dmg_class(self, sid: int) -> int:
         """SpellCategories damage class: 0 none, 1 magic, 2 melee, 3 ranged."""
@@ -289,7 +321,7 @@ class SpellAudit:
         rev, branch = rn._build(realm)
         a = {"id": aid, "character": character, "realm": realm, "actor": actor, "rev": rev, "branch": branch,
              "t_start": now_ms(), "status": "queued", "casts": max(1, min(int(casts), 5)), "spells": [],
-             "spec_wanted": spec}
+             "spec_wanted": spec, "spells_only": bool(spells)}
         self._write(a)
         task = asyncio.create_task(self._run(a, spells), name=f"audit-{aid}")
         if wait:
@@ -466,12 +498,19 @@ class SpellAudit:
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
         if combo:
             rec["needs_combo"] = True
+        w = hc._acting(sid)["world"]
+        ev0 = w.event_count()
+        dur = data.duration_ms(spid, a["level"])
+        rec["duration_ms"] = dur
         for i in range(a["casts"]):
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
             await self.fs.combat.start(realm, [a["character"]])
+            full, res = False, {}
             try:
                 res = await self._cast(a, sid, actor, spid, heal, rec)
-                await asyncio.sleep(7 if periodic else 2.5)
+                # the last cast of a periodic spell waits out its whole duration, to count the ticks
+                full = periodic and i == a["casts"] - 1 and res.get("ok") and 0 < dur <= 25000
+                await asyncio.sleep(dur / 1000 + 1.5 if full else 7 if periodic else 2.5)
             finally:
                 summ = await self.fs.combat.stop(realm)
             me = (summ.get("characters") or [{}])[0]
@@ -482,9 +521,12 @@ class SpellAudit:
             for x in lines:
                 c.setdefault("lines", []).append({k: x[k] for k in ("spell", "kind", "count", "hits", "crits", "amount",
                                                                       "over", "periodic", "max", "misses")})
+            if full:
+                c["full_duration"] = True
             rec["casts"].append(c)
             if not res.get("ok"):
                 break
+        self._check_aura_and_ticks(rec, w, ev0, data, spid)
         # cooldown: an immediate second cast must be refused when the client data has a cooldown >= 2 s
         if rec["cooldown_ms"] >= 2000 and rec["casts"] and rec["casts"][0]["ok"]:
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
@@ -494,10 +536,15 @@ class SpellAudit:
             # a short cooldown is over before the second cast
             await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))
             r1 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            t_r1 = time.monotonic()
             await asyncio.sleep(GCD_S)     # past the global cooldown: a refusal now is the spell's own cooldown
             r2 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
             rec["cooldown_check"] = {"first": r1.get("result"), "second": r2.get("result"),
                                      "ok": bool(r1.get("ok")) and not r2.get("ok")}
+            if rec["cooldown_check"]["ok"] and rec["cooldown_ms"] <= COOLDOWN_PROBE_MAX_MS:
+                await self._probe_cooldown(a, sid, actor, spid, heal, rec, t_r1)
+        if rec["casts"] and rec["casts"][0]["ok"] and data.costs(spid):
+            await self._check_cost(a, sid, actor, spid, heal, rec)
         self._verdict(rec)
         await asyncio.sleep(GCD_S)
         return rec
@@ -594,6 +641,106 @@ class SpellAudit:
             res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
         return res
 
+    def _check_aura_and_ticks(self, rec: dict, w, ev0: int, data: SpellData, spid: int) -> None:
+        """Duration of the aura the spell applied (aura events) and the ticks of the full-duration cast, compared
+        with the client data. Spells whose duration depends on combo points are reported, not compared."""
+        me = w.character.guid
+        durs = [e.data.get("ms") for e in w.events_since(ev0)
+                if e.kind == "aura_applied" and e.data.get("spell") == spid and e.data.get("caster") == me
+                and e.data.get("ms")]
+        exp = rec.get("duration_ms") or 0
+        if durs:
+            obs = max(durs)
+            chk = {"observed_ms": obs, "expected_ms": exp}
+            if exp > 0 and not rec.get("needs_combo"):
+                # the event comes a moment after the server set the duration, and durations count down in 1 s
+                # steps on refresh; more than 1.5 s off is a difference
+                chk["ok"] = abs(obs - exp) <= 1500
+            rec["duration_check"] = chk
+        full = [c for c in rec["casts"] if c.get("full_duration")]
+        periods = [e["period"] for e in data.effects.get(spid, []) if e["effect"] == APPLY_AURA
+                   and e["aura"] in (PERIODIC_DAMAGE, PERIODIC_HEAL) and e["period"]]
+        if full and periods and exp > 0:
+            ticks = sum(x["hits"] for x in full[0].get("lines", []) if x["spell"] == spid and x["periodic"])
+            want = exp // periods[0]
+            chk = {"observed": ticks, "expected": int(want), "period_ms": periods[0]}
+            if not rec.get("needs_combo"):
+                # haste adds ticks (and partial ticks in 5.4); fewer than three quarters is a dropped DoT
+                chk["ok"] = ticks >= 0.75 * want
+            rec["tick_check"] = chk
+
+    async def _probe_cooldown(self, a: dict, sid: int, actor: str, spid: int, heal: bool, rec: dict,
+                              t_cast: float) -> None:
+        """The server keeps cooldowns in whole seconds, so a cooldown of N s ends between N-1 and N s after the
+        cast: a cast 1.5 s before the client-data cooldown ends must be refused, and one 0.5 s after it must go."""
+        hc = self.fs.headless
+        target = None if heal else DUMMY_SPAWN
+        cd = rec["cooldown_ms"] / 1000
+        out = {}
+        for label, at in (("before_end", cd - 1.5), ("after_end", cd + 0.5)):
+            delay = t_cast + at - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            r = await hc.cast(sid, actor, spid, target, heal, face=True, wait=3)
+            out[label] = r.get("result")
+        out["ok"] = out["before_end"] != "cast" and out["after_end"] == "cast"
+        rec["cooldown_check"]["end"] = out
+
+    @staticmethod
+    def _powers(out: list) -> dict:
+        """Powers from a .fstest power reply: {name: (current, max)}."""
+        got = {}
+        for line in out or []:
+            for tok in str(line).split():
+                if "=" in tok and "/" in tok:
+                    name, v = tok.split("=", 1)
+                    cur, mx = v.split("/", 1)
+                    try:
+                        got[name] = (int(cur), int(mx))
+                    except ValueError:
+                        pass
+        return got
+
+    async def _check_cost(self, a: dict, sid: int, actor: str, spid: int, heal: bool, rec: dict) -> None:
+        """What one cast costs (.cheat power off, full power, cast, read the power at once) against SpellPower.
+        Paying more than the client data says is flagged; paying less is noted (talents and passives lower
+        costs, and some spells give power back)."""
+        hc, realm, data = self.fs.headless, a["realm"], self.data
+        await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
+        w = hc._acting(sid)["world"]
+        dummy = 0 if heal else (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
+        await hc.gm(realm, actor, "cheat power off", 0, a["character"], 0.5)
+        try:
+            before = self._powers((await hc.gm(realm, actor, "fstest power all", 0, a["character"], 0.5)).get("output"))
+            if rec.get("needs_combo"):
+                await hc.gm(realm, actor, "fstest combo 5", dummy, a["character"], 0.5)
+            r = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            after = self._powers((await hc.gm(realm, actor, "fstest power show", 0, a["character"], 0.3)).get("output"))
+        finally:
+            await hc.gm(realm, actor, "cheat power on", 0, a["character"], 0.5)
+        if not r.get("ok") or not before:
+            rec["cost_check"] = {"result": r.get("result"), "note": "no reading (cast failed or .fstest is off)"}
+            return
+        rows = data.costs(spid)
+        row = next((c for c in rows if c["form_spell"] and c["form_spell"] == rec.get("form")), None) or \
+            next((c for c in rows if POWER_NAMES.get(c["type"]) in before), None)
+        if not row:
+            rec["cost_check"] = {"note": f"costs {[POWER_NAMES.get(c['type'], c['type']) for c in rows]}, "
+                                         f"which the character doesn't have"}
+            return
+        name = POWER_NAMES[row["type"]]
+        cur0, mx = before[name]
+        cur1 = after.get(name, (cur0, mx))[0]
+        exp = row["cost"] + row["per_level"] * a["level"] + (row["pct"] / 100 * mx if row["pct"] else 0)
+        obs = cur0 - cur1
+        slack = COST_SLACK.get(name, 0)
+        slack = slack * exp if isinstance(slack, float) else slack
+        chk = {"power": name, "expected": round(exp, 1), "observed": obs}
+        chk["ok"] = obs <= exp + max(slack, 0.5)
+        if obs < exp - max(slack, 0.5):
+            chk["note"] = "less than the client data (a passive, refund or power gain)"
+        rec["cost_check"] = chk
+
     @staticmethod
     def _verdict(rec: dict) -> None:
         casts = rec["casts"]
@@ -681,3 +828,21 @@ class SpellAudit:
         if cc and not cc["ok"] and cc["first"] == "cast":
             rec["verdict"], rec["flag"] = "cooldown", (f"cooldown {rec['cooldown_ms'] / 1000:.0f} s in client data, "
                                                       f"but an immediate second cast gave {cc['second']}")
+        elif cc and cc.get("end") and not cc["end"]["ok"]:
+            e = cc["end"]
+            rec["verdict"], rec["flag"] = "cooldown", (
+                f"cooldown {rec['cooldown_ms'] / 1000:g} s in client data, but a cast 1.5 s before its end gave "
+                f"{e['before_end']} and 0.5 s after it gave {e['after_end']}")
+        extra = []
+        dc, tc, pc = rec.get("duration_check"), rec.get("tick_check"), rec.get("cost_check")
+        if dc and dc.get("ok") is False:
+            extra.append(("duration", f"aura lasts {dc['observed_ms'] / 1000:g} s, client data {dc['expected_ms'] / 1000:g} s"))
+        if tc and tc.get("ok") is False:
+            extra.append(("ticks", f"{tc['observed']} ticks over the full duration, client data {tc['expected']} "
+                                   f"(every {tc['period_ms'] / 1000:g} s)"))
+        if pc and pc.get("ok") is False:
+            extra.append(("cost", f"cost {pc['observed']} {pc['power']}, client data {pc['expected']:g}"))
+        if extra and not rec.get("flag"):
+            rec["verdict"], rec["flag"] = extra[0][0], "; ".join(x[1] for x in extra)
+        elif extra:
+            rec["flag"] += "; " + "; ".join(x[1] for x in extra)

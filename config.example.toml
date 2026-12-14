@@ -120,6 +120,14 @@ src_dir = "/home/william/skyfire/src-dev"
 # (`farsight dev snapshot save <name>` makes it); leave empty to run on the characters as they are.
 sweep_time = "02:40"
 sweep_baseline = "sweep-baseline"
+# Nightly extras (scheduled sweep only): rerun generated quest tests that last passed, audit these characters
+# (one of their class's specs a night, in turn), stop adding work after nightly_max_minutes. The report of what
+# changed: farsight test nightly.
+# nightly_quests = true
+# nightly_quests_max = 150
+# nightly_audits = ["Fsmage", "Fspriest", "Fswarlock", "Fsdruid", "Fsshaman", "Farsightpal", "Farsightmonk", "Fshunter", "Fsrogue", "Fswarrior", "Farsightdk"]
+# nightly_max_minutes = 240
+# nightly_wait_minutes = 120
 # sweep_tags = ["quest", "class"]
 combat_max_seconds = 900
 # Build checks: a few minutes after the DEV realm comes up on a new build, run the scenarios tagged with

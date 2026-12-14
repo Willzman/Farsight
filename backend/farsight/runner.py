@@ -865,6 +865,7 @@ class Runner:
                      notes0: list[str] | None = None) -> None:
         notes = list(notes0 or [])
         put_back = None
+        done: dict = {"quests": [], "audits": []}
         try:
             if baseline:
                 await self.fs.headless.shutdown_realm_sessions(realm)
@@ -884,8 +885,11 @@ class Runner:
                 notes.append("realm is back")
             rev, _ = self._build(realm)
             self.store.exec("UPDATE sweeps SET rev=? WHERE id=?", (rev, sid))
+            t0 = time.monotonic()
             for sc in scenarios:
                 await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+            if actor == "nightly":
+                done = await self.fs.nightly.extra(sid, actor, realm, t0, notes)
             status = "done"
         except Exception as e:  # noqa: BLE001
             log.exception("sweep %s", sid)
@@ -905,6 +909,19 @@ class Runner:
                 status = "error"
         rows = self.store.q("SELECT status, COUNT(*) AS n FROM test_runs WHERE sweep=? GROUP BY status", (sid,))
         summary = {r["status"]: r["n"] for r in rows}
+        if actor == "nightly":
+            try:
+                rep = self.fs.nightly.report(sid, done)
+                notes.append(f"nightly report: {len(rep['scenarios_changed'])} tests and "
+                             f"{sum(len(x['spells']) for x in rep['audits_changed'])} audited spells changed")
+                if rep["changed"]:
+                    self.fs.alerts.raise_("nightly", realm, "warning",
+                                          f"nightly {sid}: {len(rep['scenarios_changed'])} tests and "
+                                          f"{sum(len(x['spells']) for x in rep['audits_changed'])} audited spells changed "
+                                          f"(farsight test nightly {sid})", {"sweep": sid})
+            except Exception as e:  # noqa: BLE001
+                log.exception("nightly report %s", sid)
+                notes.append(f"nightly report failed: {e}")
         self.store.exec("UPDATE sweeps SET t_end=?, status=?, summary=?, notes=? WHERE id=?",
                         (now_ms(), status, json.dumps(summary), json.dumps(notes), sid))
         if status == "error" and put_back and any("PUT BACK FAILED" in n for n in notes):
@@ -914,6 +931,11 @@ class Runner:
             self.fs.alerts.raise_("test_sweep", realm, "warning",
                                   f"sweep {sid}: {summary.get('fail', 0)} failed, {summary.get('error', 0)} errored "
                                   f"of {sum(summary.values())}", {"sweep": sid})
+
+    async def _realm_live(self, realm: str) -> bool:
+        f = self.fs.feeds[realm]
+        h = await f.fetch_health()
+        return bool(h and h.get("active") and f.status == "live")
 
     async def _wait_realm(self, realm: str, timeout: float) -> bool:
         f = self.fs.feeds[realm]
@@ -1099,6 +1121,16 @@ class Runner:
                 self.fs.alerts.raise_("test_sweep", realm, "warning",
                                       f"nightly sweep: no baseline snapshot {baseline!r}; ran without a restore", {})
                 baseline = None
+            # a build or restart in progress: wait for the realm (up to nightly_wait_minutes), else skip tonight
+            t_wait = time.monotonic()
+            while not await self._realm_live(realm) and time.monotonic() - t_wait < self.cfg.nightly_wait_minutes * 60:
+                await asyncio.sleep(300)
+            if not await self._realm_live(realm):
+                self.fs.alerts.raise_("test_sweep", realm, "warning", "nightly sweep skipped: the DEV realm was down "
+                                      f"for {self.cfg.nightly_wait_minutes} minutes (build or restart?)", {})
+                continue
+            while self.lock.locked():          # a test or audit is running: let it finish
+                await asyncio.sleep(60)
             try:
                 await self.sweep("nightly", realm, baseline, None, scheduled=True)
             except Exception as e:  # noqa: BLE001

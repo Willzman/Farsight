@@ -100,6 +100,16 @@ def register(app, ctx, require_admin) -> None:
         return env(schedule={"time": ctx.cfg.sweep_time or None, "baseline": ctx.cfg.sweep_baseline or None,
                              "tags": ctx.cfg.sweep_tags}, sweeps=rn.sweeps(limit))
 
+    @app.get("/api/tests/nightly")
+    async def nightly_list(limit: int = 30, _: str = Depends(require_admin)):
+        """Nightly reports (newest first): whether anything changed, and how much."""
+        return env(audits=ctx.cfg.nightly_audits, reports=await sync(ctx.nightly.list, limit))
+
+    @app.get("/api/tests/nightly/{sid}")
+    async def nightly_show(sid: str, _: str = Depends(require_admin)):
+        """One nightly report (sid "latest" for the newest): only what changed since the previous runs."""
+        return env(await sync(ctx.nightly.get, None if sid == "latest" else int(sid)))
+
     @app.get("/api/tests/sweeps/{sid}")
     async def sweep_show(sid: int, _: str = Depends(require_admin)):
         return env(await sync(rn.sweep_report, sid))

@@ -66,6 +66,8 @@ class Farsight:
         self.audit = SpellAudit(self)
         self.questgen = QuestGen(self)
         self.runner = Runner(self)
+        from .nightly import Nightly
+        self.nightly = Nightly(self)
         self.issues = Issues(cfg, self.store, self.names)
         self.combat = Combat(cfg, self.store, self.names, self.lookups, self.feeds)
         self.runner.issues, self.runner.combat = self.issues, self.combat

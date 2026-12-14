@@ -96,6 +96,11 @@ class Config:
     feedback_conf: str = ""           # the feedback API's config (its [mysql] and [realms]), read-only
     feedback_files_dir: str = ""      # the feedback API's stored screenshots and crash logs (read-only)
     combat_max_seconds: int = 900
+    nightly_quests: bool = True       # nightly sweep: rerun the generated quest tests whose latest run passed
+    nightly_quests_max: int = 150
+    nightly_audits: list[str] = field(default_factory=list)   # characters audited nightly, one spec a night each
+    nightly_max_minutes: int = 240    # stop adding quest tests and audits after this
+    nightly_wait_minutes: int = 120   # wait this long for a DEV realm that is down (build, restart) before skipping
 
     @property
     def db_path(self) -> Path:
@@ -198,6 +203,11 @@ def load(path: str | None = None) -> Config:
         sweep_baseline=str(raw.get("runner", {}).get("sweep_baseline", "")),
         sweep_tags=[str(t) for t in raw.get("runner", {}).get("sweep_tags", [])],
         sweep_put_back=bool(raw.get("runner", {}).get("sweep_put_back", True)),
+        nightly_quests=bool(raw.get("runner", {}).get("nightly_quests", True)),
+        nightly_quests_max=int(raw.get("runner", {}).get("nightly_quests_max", 150)),
+        nightly_audits=[str(c) for c in raw.get("runner", {}).get("nightly_audits", [])],
+        nightly_max_minutes=int(raw.get("runner", {}).get("nightly_max_minutes", 240)),
+        nightly_wait_minutes=int(raw.get("runner", {}).get("nightly_wait_minutes", 120)),
         build_check=bool(raw.get("runner", {}).get("build_check", True)),
         build_check_tags=[str(t) for t in raw.get("runner", {}).get("build_check_tags", ["smoke"])],
         build_check_settle_s=int(raw.get("runner", {}).get("build_check_settle_s", 180)),

@@ -310,6 +310,10 @@ def main(argv=None) -> None:
     t.add_argument("number", type=int)
     t = tsub.add_parser("sweeps", help="recent sweeps and the nightly schedule")
     t.add_argument("--limit", type=int, default=20)
+    t = tsub.add_parser("nightly", help="nightly regression report: only what changed since the previous runs "
+                        "(latest, or one sweep id); --list for all")
+    t.add_argument("sweep", nargs="?")
+    t.add_argument("--list", action="store_true")
     t = tsub.add_parser("sweep-show", help="one sweep: its runs, and what changed since the previous build's sweep")
     t.add_argument("sweep", type=int)
     t = tsub.add_parser("builds", help="builds that have test results, with pass/fail counts")
@@ -666,6 +670,8 @@ def main(argv=None) -> None:
             elif a.baseline:
                 b["baseline"] = a.baseline
             out = call("/api/dev/tests/sweep", method="POST", body=b, timeout=120)
+        elif a.action == "nightly":
+            out = call("/api/tests/nightly") if a.list else call(f"/api/tests/nightly/{a.sweep or 'latest'}", timeout=60)
         elif a.action == "sweeps":
             out = call("/api/tests/sweeps", {"limit": a.limit})
         elif a.action == "build-check":
