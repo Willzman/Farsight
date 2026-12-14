@@ -320,6 +320,10 @@ class Runner:
             target = 0
             if st.get("target"):
                 target, own = await hc._target(realm, actor, str(st["target"]))
+            elif st.get("target_spawn") or (st.get("on_target") and ctx.get("target_spawn")):
+                # select a creature spawn (or the last one cast at) for commands like .list auras, .die
+                spawn = int(st.get("target_spawn") or ctx["target_spawn"])
+                target, _info = await asyncio.to_thread(hc._npc, realm, self._world(ctx), spawn, None)
             res = await hc.gm(realm, actor, str(st["command"]), target, ctx["char"], float(st.get("wait", 1.5)))
             out = {"output": res["output"]}
             if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
