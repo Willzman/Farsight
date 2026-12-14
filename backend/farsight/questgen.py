@@ -158,7 +158,8 @@ class QuestGen:
             raise GenError(f"quest {quest_id} has no spawned creature to hand it in to (enders: {enders or 'none'})")
         steps += [{"do": "gm", "command": self._go(end_sp), "wait": 3},
                   {"do": "interact", "entry": end_entry, "approach": True},
-                  {"do": "quest", "action": "complete", "quest": quest_id, "reward": 0},
+                  {"do": "quest", "action": "complete", "quest": quest_id,
+                   "reward": int(q["RewardChoiceItemId1"] or 0)},   # a quest with choices needs one picked
                   {"do": "sleep", "seconds": 2},
                   {"do": "check", "quest": {"id": quest_id, "status": "rewarded"}}]
         title = re.sub(r"\s+", " ", str(q["Title"] or "")).strip()
