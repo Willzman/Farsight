@@ -63,6 +63,16 @@ a spell with nothing clean to compare is `no_data`. Casts wait out the global co
 2026-12-13: the level 90 mage's Cone of Cold, Fire Blast and Frostfire Bolt hit exactly the client-data
 value (ratio 1.00), Ice Lance 1.20.
 
+The server prefers the world DB's `spell_bonus_data` coefficient (spell power and attack power) to the
+client's when it has a row, so each effect is also compared with that value; a hit that matches only it
+gets a `note` (that is how #649 was found: Rejuvenation ticks match the DB's 0.376, not the client's
+0.392). Heals are also compared as a percent of max health (Gift of the Naaru). Other verdicts:
+`not_testable` (the cast needs something the dummy test can't give: a target below 20%, another
+friendly target, combo points; noted, not flagged) and `scripted` (a mismatch on a spell with a server
+script, `spell_script_names`; check the script). Druids shift into cat or bear form for form spells; mana
+is refilled on `no_power` (`.cheat power` skips taking the cost, but `Spell::CheckPower` still checks it).
+First full run (2026-12-13): no flags left on mage, priest, warlock, shaman, druid, paladin and monk.
+
 DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout = 0` (set on
 2026-12-13), so that `character_stats` has the character's spell power and attack power after `.save`.
 
@@ -72,10 +82,17 @@ DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout
 the world DB and saves it as `qgen-<id>` in `data_dir/scenarios/`. Generated scenarios are listed and run
 like the others, but are not nightly. Each scenario:
 
-1. **Character.** Fsquest for quests a human warrior can do; otherwise a test character of a race and
-   class that can take the quest (created on first use). Levelled to the quest's minimum level.
+1. **Character.** Fsquest for quests a human warrior can do; otherwise an existing `Fq…` test character
+   whose race and class fit, or a new one (`Fq<race><class>`, created on first use). Every run restores
+   its baseline save `qbase` first (made from the `clean` save, or from the new character, the first
+   time): bags filled by earlier rewards made item-giving quests fail. Then levelled to the quest's
+   minimum level, revived, `.cheat god on` (respawned creatures attack a low-level character), and death
+   knights learn Death Gate to leave Acherus.
 2. **Clean state.** `.quest remove` on the quest and the quests that follow it, then `.save`.
-3. **Earlier quests.** Earlier quests of the chain are given by GM.
+3. **Earlier quests.** Found recursively, deepest first: `PrevQuestId` (> 0 rewarded, < 0 active) and
+   quests whose `NextQuestId` is this one (the class or race version the character can take), given by
+   GM. Quests that start from an item get the item and are accepted from it (`quest` step `item`), as
+   `.quest add` refuses them.
 4. **Accept.** Teleport next to a spawn of the quest giver, talk, accept. Auto-accept quests are fine.
 5. **Objectives.**
    - Kill objectives: teleport to real spawns, `.respawn`, `.die`. The character gets the kill credit
@@ -88,7 +105,15 @@ like the others, but are not nightly. Each scenario:
 Everything done by GM help is listed in `generated.assisted`. A test with nothing assisted proves the
 whole quest. One with assisted parts proves accept, turn-in and rewards.
 
-`zone` leaves out quests that are not in the 5.4.8 game (deprecated, or nobody ends them) and lists them
+Before talking to an NPC the test waits for the map, stops combat and `.respawn`s nearby creatures; an
+NPC that doesn't answer gets one retry at its live position (NPCs that walk around), and the error then
+says what the NPC is doing (dead, in combat, gone).
+
+First full run of Elwynn Forest (zone 12, 2026-12-13): 92 of 94 pass. Left: 14079 "Learn to Ride in
+Elwynn Forest" (accepting from the Riding Training Pamphlet is refused without a reason; to check), and
+29082 (a monk quest for non-human races: no free character slot on Farsight's GM accounts).
+
+`zone` leaves out quests that are not in the 5.4.8 game (deprecated, test or placeholder titles, or nobody ends them) and lists them
 in `not_in_game`. They are not counted as gaps.
 
 The fork's playerbots module has its own quest tester (`.playerbots test quest`): a bot plays the quest
@@ -144,6 +169,11 @@ Failing ones are listed, not ticked. Lines without a marker stay for the owner.
 - The gm step can select a creature: `target_spawn` (open world), `target_entry` (nearest live, any map),
   or `on_target` (the last one cast at).
 - `check quest` accepts a list of statuses: `"status": ["incomplete", "complete"]`.
-- `quest` steps take `allow_fail` (auto-accept quests answer the accept with `already_on`).
+- `quest` steps take `allow_fail` (auto-accept quests answer the accept with `already_on`), and `item`
+  (accept a quest from the item in the bags that starts it).
+- `character` with `restore` and `"baseline": true`: the save is made the first time (from the `clean`
+  save if there is one), then restored before every run; `level` is applied after the restore.
+- gm steps that name a creature (`target_spawn`, `target_entry`) fail when it isn't there or is dead,
+  instead of the server falling back to the test character (`.die` killed it).
 - `check combat`: a spell that only missed (dodge, parry, resist) still counts as in the combat log,
   unless `hits_required`.

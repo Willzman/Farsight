@@ -808,9 +808,10 @@ Design and the new scenario steps: `docs/TOOLKIT2.md`.
 | `DELETE /api/dev/charsaves/{name}/{label}` | `farsight charsave delete NAME LABEL` | delete a save |
 | `GET /api/client/sessions/{id}/auras?spawn=` | `farsight client auras ID [--spawn N]` | auras the session has seen (SMSG_AURA_UPDATE): its own (default), on a creature spawn, or `spawn=0` for the units it has aura data for |
 | `POST /api/dev/audit` `{character, spells, casts}` | `farsight audit run CHAR [--spell ID]... [--casts 3]` | spell audit: cast the character's damage and heal spells at the Stormwind dummy and compare each hit or tick with the client data (see `TOOLKIT2.md`); runs in the background like a test |
-| `GET /api/dev/audits` / `GET /api/dev/audits/{id}?flagged=` | `farsight audit list` / `farsight audit show ID [--flagged]` | audits, and one audit with each spell's expected range, observed values, ratio, cooldown check and `verdict` (`ok`, `low`, `high`, `no_effect`, `cast_failed`, `cooldown`) |
+| `GET /api/dev/audits` / `GET /api/dev/audits/{id}?flagged=` | `farsight audit list` / `farsight audit show ID [--flagged]` | audits, and one audit with each spell's expected range, observed values, ratio, cooldown check and `verdict` (`ok`, `low`, `high`, `no_effect`, `no_data`, `cast_failed`, `cooldown`, `not_testable`, `scripted`) |
 | `GET /api/dev/questgen/{quest}?save=` | `farsight questgen quest ID [--save]` | a generated test scenario for one quest; `save` stores it as `qgen-<id>` (in `data_dir/scenarios/`, never in git) |
 | `POST /api/dev/questgen/zone/{zone}?limit=` | `farsight questgen zone ZONE` | generate and save one for every quest of a zone (`quest_template.ZoneOrSort`); quests not in the game (deprecated, nobody ends them) are listed in `not_in_game`, not counted |
+| `GET /api/dev/units/{name}?entry=&radius=50` | `farsight units NAME [--entry N] [--radius R]` | live creatures around an online DEV character (mod-farsight `/v1/units`, needs PR #647): in-map guid, entry, spawn, alive, hp, in combat, boss; works in instances |
 | `POST /api/dev/tests/build-check` | `farsight test build-check` | test the DEV build now: scenarios tagged `smoke` plus every scenario whose `prs` names an open fork PR in the build. Also starts by itself a few minutes after the DEV build changes (`[runner] build_check`) |
 | `GET /api/tests/prs/{number}` | `farsight test pr N` | the latest result of each scenario of a fork PR, counting only runs on builds that contain the PR's head commit |
 
@@ -829,6 +830,10 @@ Design and the new scenario steps: `docs/TOOLKIT2.md`.
 `farsight client auras 1 --spawn 0` (cut at "…"):
 ```json
 {"id":1,"units":[{"unit":17379605169221833047,"self":false,"spawn":168279,"entry":49874,"auras":1},"…"]}
+```
+`farsight units Fsquest --entry 261 --radius 200`:
+```json
+{"realm":"dev","t":1797213130392,"character":"Fsquest","map":0,"instance":0,"units":[{"guid":17379392083009375135,"entry":261,"spawn":166815,"name":"Guard Thomas","pos":[-9610.23,-1032.05,41.31],"dist":0.0,"alive":true,"hp_pct":100.0,"in_combat":false,"boss":false}]}
 ```
 `farsight test build-check`:
 ```json
