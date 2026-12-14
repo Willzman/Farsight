@@ -61,6 +61,12 @@ class QuestGen:
     def _go(sp: dict) -> str:
         return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
 
+    def _add_quest(self, quest_id: int) -> list[dict]:
+        """.quest add; a quest started from an item is only added when the item is in the bags."""
+        it = self._q("SELECT entry FROM item_template WHERE startquest = %s LIMIT 1", (quest_id,))
+        pre = [{"do": "gm", "command": f"additem {int(it[0]['entry'])}", "wait": 1}] if it else []
+        return pre + [{"do": "gm", "command": f"quest add {quest_id}"}]
+
     def _talk(self, sp: dict, entry: int) -> list[dict]:
         """Teleport next to an NPC (waiting until the map has loaded), stop combat, talk to it."""
         return [{"do": "gm", "command": self._go(sp), "wait": 3},
@@ -116,7 +122,7 @@ class QuestGen:
             r = self._q("SELECT PrevQuestId FROM quest_template WHERE Id = %s", (abs(prev),))
             prev = int(r[0]["PrevQuestId"] or 0) if r and prev > 0 else 0
         for p in reversed(chain):
-            steps.append({"do": "gm", "command": f"quest add {abs(p)}"})
+            steps += self._add_quest(abs(p))
             if p > 0:
                 steps += [{"do": "gm", "command": f"quest complete {p}"}, {"do": "gm", "command": f"quest reward {p}"}]
             assisted.append(f"earlier quest {abs(p)} given by GM")
@@ -129,11 +135,7 @@ class QuestGen:
                       {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True},   # auto-accept quests
                       {"do": "sleep", "seconds": 1.5}]
         else:
-            # a quest started from an item is only added when the item is in the bags
-            it = self._q("SELECT entry FROM item_template WHERE startquest = %s LIMIT 1", (quest_id,))
-            if it:
-                steps.append({"do": "gm", "command": f"additem {int(it[0]['entry'])}", "wait": 1})
-            steps.append({"do": "gm", "command": f"quest add {quest_id}"})
+            steps += self._add_quest(quest_id)
             assisted.append("quest giver is not a spawned creature (game object, item or event): added by GM")
         steps.append({"do": "check", "quest": {"id": quest_id, "status": ["incomplete", "complete"]}})
         # objectives
