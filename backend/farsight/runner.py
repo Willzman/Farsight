@@ -428,7 +428,22 @@ class Runner:
         if do == "face":
             return await hc.face(ctx["sid"], actor, st.get("spawn"), st.get("o"))
         if do == "interact":
-            return await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+            try:
+                return await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), bool(st.get("approach")))
+            except ClientError as e:
+                # say why the NPC didn't answer: its live state (dead, fighting, gone) from mod-farsight
+                info = ""
+                try:
+                    w = self._world(ctx)
+                    u = await hc.units(realm, w.character.guid, int(st["entry"]) if st.get("entry") else None, 30)
+                    near = [x for x in u.get("units", []) if not st.get("spawn") or x["spawn"] == int(st["spawn"])][:3]
+                    info = "; NPC now: " + (", ".join(
+                        f"{x['name']} {'alive' if x['alive'] else 'DEAD'} hp {x['hp_pct']}%"
+                        + (" IN COMBAT" if x["in_combat"] else "") + f" {x['dist']} yd" for x in near)
+                        or "none within 30 yards")
+                except Exception:  # noqa: BLE001
+                    pass
+                raise StepError(f"{e}{info}") from e
         if do == "gossip":
             return await hc.gossip(ctx["sid"], actor, int(st["index"]), st.get("menu"), str(st.get("code", "")))
         if do == "quest":
