@@ -112,13 +112,14 @@ class QuestGen:
             return {"name": "Fsquest", "race": 1, "class": 1, "level": level}
         # an existing quest test character that fits (accounts hold 11 characters each), lowest level first
         try:
-            have = self.fs.names.query(self.cfg.realms[self.realm].characters_db,
+            have = self.fs.names.query(self.cfg.realms[self.cfg.devtools_realm].characters_db,
                                        "SELECT name, race, class, level FROM characters WHERE name LIKE 'Fq%%' "
                                        "AND deleteDate IS NULL ORDER BY level", ())
         except Exception:  # noqa: BLE001
             have = []
         for h in have:
-            if int(h["race"]) in ok_race and int(h["class"]) in ok_class and int(h["level"]) <= max(level, 55 if int(h["class"]) == 6 else 1):
+            # (its level doesn't matter: every run restores its low-level baseline save first)
+            if int(h["race"]) in ok_race and int(h["class"]) in ok_class:
                 lv = max(level, 55) if int(h["class"]) == 6 else level
                 return {"name": h["name"], "race": int(h["race"]), "class": int(h["class"]), "level": lv}
         race = next((r for r in ok_race if r in ALLIANCE), ok_race[0])
