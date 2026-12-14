@@ -101,7 +101,9 @@ class QuestGen:
                              for x in [quest_id] + [int(r["Id"]) for r in follow if int(r["Id"]) not in (0, quest_id)]]
         ch = self._character(q)
         # a test character left dead (or a ghost) by an earlier run can't talk to NPCs
+        # god mode: creatures brought back by .respawn attack a low-level character between kills
         steps[:0] = [{"do": "gm", "command": "revive", "target": ch["name"]},
+                     {"do": "gm", "command": "cheat god on"},
                      {"do": "gm", "command": "combatstop"}]
         if ch["class"] == 6:
             steps.insert(0, {"do": "gm", "command": "learn 50977"})   # Death Gate: lets a new DK leave Acherus
@@ -174,7 +176,8 @@ class QuestGen:
                   {"do": "quest", "action": "complete", "quest": quest_id,
                    "reward": int(q["RewardChoiceItemId1"] or 0)},   # a quest with choices needs one picked
                   {"do": "sleep", "seconds": 2},
-                  {"do": "check", "quest": {"id": quest_id, "status": "rewarded"}}]
+                  {"do": "check", "quest": {"id": quest_id, "status": "rewarded"}},
+                  {"do": "gm", "command": "cheat god off"}]
         title = re.sub(r"\s+", " ", str(q["Title"] or "")).strip()
         return {
             "name": f"qgen-{quest_id}",
