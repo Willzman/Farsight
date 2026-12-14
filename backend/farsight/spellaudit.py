@@ -41,7 +41,9 @@ MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}
 NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "caster_aurastate": "a caster state or proc",
                 "bad_targets": "another target (e.g. a friendly player)", "only_shapeshift": "a form",
                 "not_shapeshift": "leaving a form", "requires_spell_focus": "an object nearby",
-                "no_combo_points": "combo points", "no_power": "a resource .fstest power can't give"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
+                "no_combo_points": "combo points", "only_stealthed": "stealth",
+                "not_behind": "standing behind the target", "no_power": "a resource .fstest power can't give"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
+STEALTH = {4: 1784, 11: 5215}             # Stealth, Prowl
 DUMMY_SPAWN = 30886                      # Stormwind level 85 training dummy, as the class tests
 RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
 MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
@@ -338,6 +340,17 @@ class SpellAudit:
         if combo and target:
             await hc.gm(realm, actor, "fstest combo 5", target, a["character"], 0.5)
 
+    async def _behind(self, a: dict, actor: str) -> None:
+        """Go to a spot 2 yards behind the dummy (from its spawn orientation)."""
+        import math
+        rows = await asyncio.to_thread(self.fs.names.query, self.cfg.realms[a["realm"]].world_db,
+                                       "SELECT position_x x, position_y y, position_z z, orientation o FROM creature "
+                                       "WHERE guid = %s", (DUMMY_SPAWN,))
+        r = rows[0]
+        x, y = r["x"] - 2 * math.cos(r["o"]), r["y"] - 2 * math.sin(r["o"])
+        await self.fs.headless.gm(a["realm"], actor, f"go xyz {x:.2f} {y:.2f} {r['z']:.2f} 0 {r['o']:.3f}", 0,
+                                  a["character"], 2)
+
     async def _form(self, a: dict, sid: int, actor: str, form: int, rec: dict) -> bool:
         """Shift into a druid form and check its aura is on the character (retry once)."""
         hc = self.fs.headless
@@ -380,6 +393,15 @@ class SpellAudit:
             elif r == "no_combo_points" and dummy:
                 rec["needs_combo"] = True
                 await self._fill(a, actor, dummy, combo=True)
+            elif r == "only_stealthed":
+                # stealth openers: out of combat, Stealth (Prowl for druids), then the opener
+                await hc.gm(realm, actor, "combatstop", 0, a["character"], 0.5)
+                await asyncio.sleep(1)
+                st = await hc.cast(sid, actor, STEALTH.get(a["class"], 1784), None, True, face=False, wait=1.5)
+                rec.setdefault("stealth_casts", []).append(st.get("result"))
+                await asyncio.sleep(0.5)
+            elif r in ("not_behind", "unit_not_behind") and dummy:
+                await self._behind(a, actor)
             elif r == "not_shapeshift":
                 for form in DRUID_FORMS:      # a caster spell after a form spell: leave the form
                     await hc.gm(realm, actor, f"unaura {form}", 0, a["character"], 0.5)
