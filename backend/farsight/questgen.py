@@ -253,7 +253,7 @@ class QuestGen:
         made, failed, removed = [], [], []
         for row in self.zone_quests(zone, limit):
             title = str(row["title"] or "")
-            if re.match(r"\s*\[(DEPRECATED|UNUSED|PH|NYI)", title, re.I) or not self._q(
+            if re.search(r"\[(DEPRECATED|UNUSED|PH|NYI|[^]]*TEST)[^]]*\]|<(UNUSED|TEST)", title, re.I) or not self._q(
                     "SELECT 1 FROM creature_questender WHERE quest = %s UNION SELECT 1 FROM gameobject_questender "
                     "WHERE quest = %s LIMIT 1", (row["id"], row["id"])):
                 removed.append(row["id"])     # not in the 5.4.8 game (no one ends it): not a gap
