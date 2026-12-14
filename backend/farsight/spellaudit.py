@@ -309,22 +309,36 @@ class SpellAudit:
         if total == 0:
             rec["verdict"], rec["flag"] = "no_effect", "cast went off but did no damage/healing"
             return
-        ratios = []
-        for e in rec["expected"]:
-            vals = ticks if e["kind"] == "periodic" else direct
-            mid = (e["min"] + e["max"]) / 2
-            if vals and mid > 0:
-                r = (sum(vals) / len(vals)) / mid
-                e["ratio"] = round(r, 2)
-                ratios.append((e, r))
         rec["verdict"] = "ok"
-        for e, r in ratios:
-            if e["physical"] or rec["weapon"]:
+        for kind, vals in (("direct", direct), ("periodic", ticks)):
+            effs = [e for e in rec["expected"] if e["kind"] == kind]
+            if not effs or not vals:
+                continue
+            avg = sum(vals) / len(vals)
+            # one hit can be one effect or the sum of the spell's effects of that kind (the server adds
+            # up several damage effects on the same target): the closest to 1.0-1.6 counts
+            cands = [(f"effect {e['effect']}", (e["min"] + e["max"]) / 2, e) for e in effs]
+            if len(effs) > 1:
+                cands.append(("all effects", sum((e["min"] + e["max"]) / 2 for e in effs), None))
+            best = None
+            for label, mid, e in cands:
+                if mid <= 0:
+                    continue
+                r = avg / mid
+                if e is not None:
+                    e["ratio"] = round(r, 2)
+                dist = 0 if 1.0 <= r <= 1.6 else min(abs(r - 1.0), abs(r - 1.6))
+                if best is None or dist < best[0]:
+                    best = (dist, label, r)
+            if not best:
+                continue
+            rec.setdefault("ratio", {})[kind] = {"vs": best[1], "ratio": round(best[2], 2)}
+            if any(e["physical"] for e in effs) or rec["weapon"]:
                 continue        # armor and weapon damage aren't modelled: reported, not flagged
-            if r < 0.8:
-                rec["verdict"], rec["flag"] = "low", f"{e['kind']} effect {e['effect']}: {r:.2f}x the client-data value"
-            elif r > 2.0:
-                rec["verdict"], rec["flag"] = "high", f"{e['kind']} effect {e['effect']}: {r:.2f}x the client-data value"
+            if best[2] < 0.8:
+                rec["verdict"], rec["flag"] = "low", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
+            elif best[2] > 2.0:
+                rec["verdict"], rec["flag"] = "high", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
         cc = rec.get("cooldown_check")
         if cc and not cc["ok"] and cc["first"] == "cast":
             rec["verdict"], rec["flag"] = "cooldown", (f"cooldown {rec['cooldown_ms'] / 1000:.0f} s in client data, "
