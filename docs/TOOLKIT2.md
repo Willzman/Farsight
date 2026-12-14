@@ -76,6 +76,62 @@ First full run (2026-12-13): no flags left on mage, priest, warlock, shaman, dru
 DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout = 0` (set on
 2026-12-13), so that `character_stats` has the character's spell power and attack power after `.save`.
 
+### Additions (2026-12-14)
+
+- **Specs.** `farsight audit run Fsrogue --spec Combat` (tab 0-3, spec id or name): `.reset talents`, then
+  the spec is chosen as a player does (CMSG_SET_PRIMARY_TALENT_TREE) and the server teaches its spells.
+  The test characters had no spec, so earlier audits only covered baseline class spells. Spells the spec
+  replaces (Assassination casts Envenom for Eviscerate) are `not_testable` with `replaced: the server cast
+  N instead`; the replacement is audited on its own.
+- **Resources.** `.fstest power all` / `.fstest combo 5` (fork PR #664, mod-farsight-remote, DEV only:
+  `FarsightRemote.TestCommands.Enable = 1`) fill energy, rage, focus, runic power, chi and holy power and
+  give finishers 5 combo points on the dummy. Druid form spells shift into cat or bear form (leaving the
+  current form first, as the client does) and check the form's aura is there; rogue openers cast Stealth
+  first (Stealth is a form on this core: `only_shapeshift`); spells that need standing behind the target
+  move there. Auto-repeat spells (Auto Shot) are skipped.
+- **Weapon and physical attacks** get an expected value: the weapon's damage from its item level and
+  quality (`ItemDamage*` DBCs, as `ObjectMgr`'s `FillItemDamageFields`), plus attack power / 14 x weapon
+  speed (the normalized speed with a normalized effect), with fixed bonuses and percent effects in effect
+  order as `Spell::EffectWeaponDmg`; off-hand attacks (Shiv) use the off-hand weapon at half damage; ranged
+  spells use the ranged attack power; physical spells lose the dummy's armor (10419: 18.4% at level 90,
+  `Unit::CalcArmorReducedDamage`); finishers add the per-combo-point value for 5 points. The DB's
+  `spell_bonus_data` attack power coefficient is compared for physical spells too. Band: 0.5-2.5 (the saved
+  attack power has no buffs or multipliers).
+- **Cooldown end.** For cooldowns up to 30 s: a cast 1.5 s before the client-data cooldown ends must be
+  refused and one 0.5 s after it must go (the server keeps cooldowns in whole seconds).
+- **Cost.** `.cheat power off`, full power, cast, `.fstest power show` at once: the drop against
+  `SpellPower` (flat + per level + percent of the maximum). Paying more than the client data (beyond
+  regeneration: 6 energy or focus, 2% of a mana cost) is flagged `cost`; paying less is a note (passives,
+  refunds, power gains).
+- **Aura duration** from the aura events (the server's duration when it applies the aura) against
+  `SpellDuration`; more than 1.5 s off is flagged `duration`. Combo-point spells are reported only.
+- **Ticks.** The last cast of a periodic spell (duration up to 25 s) waits out its whole duration; fewer
+  than three quarters of the client-data tick count is flagged `ticks` (a dropped DoT).
+- Not done yet: proc checks and talent/glyph effects (Farsight issue #7 stays open for them).
+
+Results 2026-12-14 (DEV, `port/training-dummy-dots`): hunter Marksmanship: Arcane Shot 0.96, Aimed Shot
+1.05, Steady Shot 1.02, Scatter Shot 1.19, Chimera Shot 1.67 (in the band, but higher than the other shots;
+nothing in its script changes damage); rogue Assassination: Garrote 1.22 and Fan of Knives 1.04 (both with
+the DB's AP coefficient), Shiv 1.37, Ambush 1.39, Throw 0.99, Rupture and Envenom `scripted`. The audit
+found fork #640 again in a new form: Rupture's aura was removed the moment it landed; fixed by fork PR #665
+(training dummies don't evade while players' auras are on them), after which `dummy-dot-ticks` passes.
+
+## Nightly regression
+
+The scheduled sweep (`[runner] sweep_time`, 02:40) does more than the nightly scenarios:
+- reruns the generated quest tests whose latest run passed (`nightly_quests`, at most `nightly_quests_max`);
+- audits each character in `nightly_audits`, one of its class's specs a night in turn;
+- adds no more work after `nightly_max_minutes` (240), so the sweep (and its restore of DEV) is over before
+  the morning;
+- waits for a DEV realm that is down (a build or restart) up to `nightly_wait_minutes` (120), then skips the
+  night with an alert; waits for a running test or audit to finish.
+
+Then it writes a report with only what changed: tests that now fail or pass against their previous run, and
+per audited spell a changed verdict or flag, a ratio that moved by 0.1 or more, or a changed cost, duration,
+tick or cooldown-end check, against the previous full audit of the same character and spec. Reports are in
+`data_dir/nightly/<sweep>.json`; anything changed raises an alert. Read with `farsight test nightly [ID]`
+(`--list` for all).
+
 ## 4. Quest test generator
 
 `farsight questgen quest ID --save` or `farsight questgen zone ZONE` builds a scenario per quest from

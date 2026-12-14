@@ -712,6 +712,7 @@ the `[devtools]` one with 403. Answers carry `t` (ms).
 | `GET /api/tests/runs/{id}` | `farsight test show ID` | one run: build (`rev`, `branch`), status, `failed_step`, `error`, `signature`, known `issue`, every step (`ok`, `ms`, `result`, `error`), the realm's error log lines during the run (`logs`), `combat` summary, `covers` |
 | `POST /api/dev/tests/sweep` `{baseline, tags, confirm}` | `farsight test sweep [--baseline S \| --no-restore] [--tag T] --confirm` | run every nightly scenario now, after restoring the baseline DEV snapshot (needs `confirm`; `baseline:null` runs without a restore) |
 | `GET /api/tests/sweeps` | `farsight test sweeps` | the nightly schedule and recent sweeps (`summary`: results by status, `notes`) |
+| `GET /api/tests/nightly` / `GET /api/tests/nightly/{id\|latest}` | `farsight test nightly --list` / `farsight test nightly [ID]` | nightly regression reports: only what changed since the previous runs (tests that now fail or pass; per audited spell changed verdicts, flags, ratios moved by 0.1+, cost/duration/tick/cooldown checks). See `TOOLKIT2.md`, "Nightly regression" |
 | `GET /api/tests/sweeps/{id}` | `farsight test sweep-show ID` | one sweep, its runs, and `compare` with the previous sweep when that one ran on another build |
 | `GET /api/tests/builds` | `farsight test builds` | builds with results: runs, pass, fail, error |
 | `GET /api/tests/compare?a=&b=` | `farsight test compare A B` | latest result per scenario on each build: `changed` (`fixed`, `regressed`, `changed`), `unchanged`, `only_a`/`only_b`, and `commits` between them (`git log A..B` in `[runner] src_dir`) |
@@ -766,6 +767,15 @@ Headless client, facing (Phase 8): `POST /api/client/sessions/{id}/face` `{spawn
 ```json
 {"t":1797200452855,"a":"fc3c38b88339","b":"c9b3832f09aa","changed":[{"scenario":"combat-kill-worg","kind":"fixed","a":"fail","b":"pass","run_a":10,"run_b":24}],"unchanged":1,"only_a":[],"only_b":["combat-shaman-heal","quest-northshire-warrior","smoke-login"],"commits":["c9b3832f09 mod-farsight: combat log capture for test characters"]}
 ```
+`farsight test nightly` (shortened):
+
+```json
+{"sweep":12,"t":1797300000000,"runs":121,"quest_tests":94,"audits":[31,32],"changed":true,
+ "scenarios_changed":[{"scenario":"qgen-54","was":"pass","now":"fail","kind":"regressed","run":980,"previous_run":702}],
+ "audits_changed":[{"audit":31,"character":"Fsrogue","spec":"Combat","previous":24,"status":"done",
+   "spells":[{"spell":1943,"name":"Rupture","ratio_periodic":[1.47,1.21]}]}]}
+```
+
 `farsight test sweeps` (a sweep with a restore first, shortened):
 ```json
 {"t":1797200452968,"schedule":{"time":"02:40","baseline":"sweep-baseline","tags":[]},"sweeps":[{"id":3,"realm":"dev","actor":"admin:token","t_start":1797199580377,"t_end":1797199784280,"status":"done","rev":"c9b3832f09aa","summary":{"fail":1,"pass":4},"notes":["restored sweep-baseline in 12.5 s","realm is back"]}]}
@@ -807,8 +817,8 @@ Design and the new scenario steps: `docs/TOOLKIT2.md`.
 | `POST /api/dev/charsaves/{name}/{label}/restore` | `farsight charsave restore NAME LABEL` | put it back exactly as saved, same guid and account (`character erase` + `pdump load`); 409 while a test runs. Needs PR #644 on the realm |
 | `DELETE /api/dev/charsaves/{name}/{label}` | `farsight charsave delete NAME LABEL` | delete a save |
 | `GET /api/client/sessions/{id}/auras?spawn=` | `farsight client auras ID [--spawn N]` | auras the session has seen (SMSG_AURA_UPDATE): its own (default), on a creature spawn, or `spawn=0` for the units it has aura data for |
-| `POST /api/dev/audit` `{character, spells, casts}` | `farsight audit run CHAR [--spell ID]... [--casts 3]` | spell audit: cast the character's damage and heal spells at the Stormwind dummy and compare each hit or tick with the client data (see `TOOLKIT2.md`); runs in the background like a test |
-| `GET /api/dev/audits` / `GET /api/dev/audits/{id}?flagged=` | `farsight audit list` / `farsight audit show ID [--flagged]` | audits, and one audit with each spell's expected range, observed values, ratio, cooldown check and `verdict` (`ok`, `low`, `high`, `no_effect`, `no_data`, `cast_failed`, `cooldown`, `not_testable`, `scripted`) |
+| `POST /api/dev/audit` `{character, spells, casts, spec}` | `farsight audit run CHAR [--spell ID]... [--casts 3] [--spec Fire]` | spell audit: cast the character's damage and heal spells at the Stormwind dummy and compare each hit or tick, the cost, the cooldown, the aura duration and the ticks with the client data (see `TOOLKIT2.md`); `spec` (tab 0-3, spec id or name) sets that specialization first; runs in the background like a test |
+| `GET /api/dev/audits` / `GET /api/dev/audits/{id}?flagged=` | `farsight audit list` / `farsight audit show ID [--flagged]` | audits, and one audit with each spell's expected range, observed values, ratio, cooldown check and `verdict` (`ok`, `low`, `high`, `no_effect`, `no_data`, `cast_failed`, `cooldown`, `not_testable`, `scripted`, `cost`, `duration`, `ticks`), and `cost_check`, `duration_check`, `tick_check`, `cooldown_check.end` |
 | `GET /api/dev/questgen/{quest}?save=` | `farsight questgen quest ID [--save]` | a generated test scenario for one quest; `save` stores it as `qgen-<id>` (in `data_dir/scenarios/`, never in git) |
 | `POST /api/dev/questgen/zone/{zone}?limit=` | `farsight questgen zone ZONE` | generate and save one for every quest of a zone (`quest_template.ZoneOrSort`); quests not in the game (deprecated, nobody ends them) are listed in `not_in_game`, not counted |
 | `GET /api/dev/units/{name}?entry=&radius=50` | `farsight units NAME [--entry N] [--radius R]` | live creatures around an online DEV character (mod-farsight `/v1/units`, needs PR #647): in-map guid, entry, spawn, alive, hp, in combat, boss; works in instances |
