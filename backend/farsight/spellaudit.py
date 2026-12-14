@@ -38,7 +38,8 @@ ATTR2_AUTOREPEAT = 0x20
 POWER_NAMES = {0: "mana", 1: "rage", 2: "focus", 3: "energy", 6: "runicpower", 7: "soulshards", 8: "eclipse",
                9: "holypower", 12: "chi", 13: "shadoworbs", 14: "embers", 15: "demonicfury", 16: "arcanecharges"}
 # what one cost reading can be off by: regeneration between the cast and the reading (energy ~10/s, focus ~5/s)
-COST_SLACK = {"energy": 6, "focus": 6, "mana": 0.02}
+COST_SLACK = {"energy": 6, "focus": 6}
+MANA_SLACK = 0.003                       # of the mana pool (~900 of 300,000: regeneration before the reading)
 COOLDOWN_PROBE_MAX_MS = 30000           # cooldowns up to this are probed for their end, not only their start
 MAX_CLASSES = 12
 GCD_S = 1.6                              # wait out the global cooldown between casts
@@ -500,6 +501,7 @@ class SpellAudit:
             rec["needs_combo"] = True
         w = hc._acting(sid)["world"]
         ev0 = w.event_count
+        self._ev0 = ev0
         dur = data.duration_ms(spid, a["level"])
         rec["duration_ms"] = dur
         for i in range(a["casts"]):
@@ -596,6 +598,7 @@ class SpellAudit:
         target = None if heal else DUMMY_SPAWN
         w = hc._acting(sid)["world"]
         dummy = 0 if heal else (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
+        await self._clear_own_buffs(a, sid, actor)
         if rec.get("needs_combo"):
             await self._fill(a, actor, dummy, combo=True)
         res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
@@ -640,6 +643,19 @@ class SpellAudit:
                 break
             res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
         return res
+
+    async def _clear_own_buffs(self, a: dict, sid: int, actor: str) -> None:
+        """Remove the auras this spell's earlier casts put on the character (Arcane Charges raise Arcane Blast's
+        damage and cost), so each cast is measured fresh. Forms and stealth stay."""
+        hc = self.fs.headless
+        w = hc._acting(sid)["world"]
+        me = w.character.guid
+        keep = set(DRUID_FORMS) | set(STEALTH.values())
+        ids = {e.data.get("spell") for e in w.events_since(getattr(self, "_ev0", w.event_count))
+               if e.kind == "aura_applied" and e.data.get("unit") == me and e.data.get("caster") == me}
+        on = {x.get("spell") for x in w.auras_on(me)}
+        for spell in sorted((ids & on) - keep - {None}):
+            await hc.gm(a["realm"], actor, f"unaura {spell}", 0, a["character"], 0.3)
 
     def _check_aura_and_ticks(self, rec: dict, w, ev0: int, data: SpellData, spid: int) -> None:
         """Duration of the aura the spell applied (aura events) and the ticks of the full-duration cast, compared
@@ -709,6 +725,7 @@ class SpellAudit:
         await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
         w = hc._acting(sid)["world"]
         dummy = 0 if heal else (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
+        await self._clear_own_buffs(a, sid, actor)
         await hc.gm(realm, actor, "cheat power off", 0, a["character"], 0.5)
         try:
             before = self._powers((await hc.gm(realm, actor, "fstest power all", 0, a["character"], 0.5)).get("output"))
@@ -733,8 +750,7 @@ class SpellAudit:
         cur1 = after.get(name, (cur0, mx))[0]
         exp = row["cost"] + row["per_level"] * a["level"] + (row["pct"] / 100 * mx if row["pct"] else 0)
         obs = cur0 - cur1
-        slack = COST_SLACK.get(name, 0)
-        slack = slack * exp if isinstance(slack, float) else slack
+        slack = MANA_SLACK * mx if name == "mana" else COST_SLACK.get(name, 0)
         chk = {"power": name, "expected": round(exp, 1), "observed": obs}
         chk["ok"] = obs <= exp + max(slack, 0.5)
         if obs < exp - max(slack, 0.5):
