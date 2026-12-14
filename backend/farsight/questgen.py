@@ -129,6 +129,10 @@ class QuestGen:
                       {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True},   # auto-accept quests
                       {"do": "sleep", "seconds": 1.5}]
         else:
+            # a quest started from an item is only added when the item is in the bags
+            it = self._q("SELECT entry FROM item_template WHERE startquest = %s LIMIT 1", (quest_id,))
+            if it:
+                steps.append({"do": "gm", "command": f"additem {int(it[0]['entry'])}", "wait": 1})
             steps.append({"do": "gm", "command": f"quest add {quest_id}"})
             assisted.append("quest giver is not a spawned creature (game object, item or event): added by GM")
         steps.append({"do": "check", "quest": {"id": quest_id, "status": ["incomplete", "complete"]}})
