@@ -296,6 +296,10 @@ class SpellAudit:
                                 0, a["character"], 2)
                     moved = True
                     res = await hc.cast(sid, actor, spid, DUMMY_SPAWN, False, face=True, wait=4)
+                if res.get("result") == "no_power" and a["class"] in MANA_CLASSES:
+                    # .cheat power skips taking the cost, but the server still checks it (Spell::CheckPower)
+                    await hc.gm(realm, actor, "modify mana 300000", 0, a["character"], 1)
+                    res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
                 if res.get("result") == "not_shapeshift":
                     for form in DRUID_FORMS:      # a caster spell after a form spell: leave the form
                         await hc.gm(realm, actor, f"unaura {form}", 0, a["character"], 0.5)
