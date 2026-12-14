@@ -278,12 +278,21 @@ class SpellAudit:
             r0 = row[0]
             for e in exp:
                 c = float(r0["dot_bonus"] if e["kind"] == "periodic" else r0["direct_bonus"])
-                if c >= 0 and not e["physical"]:
-                    add = (c - e["coef"]) * sp_power
-                    e["server_coef"] = round(c, 4)
+                apc = float(r0["ap_dot_bonus"] if e["kind"] == "periodic" else r0["ap_bonus"])
+                if (c >= 0 or apc > 0) and not e["physical"]:
+                    add = ((c if c >= 0 else e["coef"]) - e["coef"]) * sp_power + max(apc, 0) * ap
+                    e["server_coef"] = round(c if c >= 0 else e["coef"], 4)
+                    if apc > 0:
+                        e["server_ap_coef"] = round(apc, 4)
                     e["server_min"], e["server_max"] = round(e["min"] + add, 1), round(e["max"] + add, 1)
+        try:
+            scripted = bool(await asyncio.to_thread(
+                self.fs.names.query, self.cfg.realms[realm].world_db,
+                "SELECT ScriptName FROM spell_script_names WHERE spell_id IN (%s, %s)", (spid, -spid)))
+        except Exception:  # noqa: BLE001
+            scripted = False
         rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
-               "max_hp": (a.get("stats") or {}).get("max_hp"),
+               "max_hp": (a.get("stats") or {}).get("max_hp"), "scripted": scripted,
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
         moved = False
         for i in range(a["casts"]):
@@ -380,9 +389,10 @@ class SpellAudit:
             if rec["heal"] and rec.get("max_hp"):
                 cands += [(f"effect {e['effect']} as {e['base'][0]:g}% of max health",
                            e["base"][0] / 100 * rec["max_hp"], None) for e in effs if 0 < e["base"][0] <= 100]
-            cands += [(f"effect {e['effect']} with spell_bonus_data coef {e['server_coef']} "
-                       f"(client data: {e['coef']})", (e["server_min"] + e["server_max"]) / 2, None)
-                      for e in effs if "server_coef" in e and e["server_coef"] != e["coef"]]
+            cands += [(f"effect {e['effect']} with spell_bonus_data coef {e['server_coef']}"
+                       + (f" + {e['server_ap_coef']} x attack power" if "server_ap_coef" in e else "")
+                       + f" (client data: {e['coef']})", (e["server_min"] + e["server_max"]) / 2, None)
+                      for e in effs if "server_min" in e]
             if len(effs) > 1:
                 cands.append(("all effects", sum((e["min"] + e["max"]) / 2 for e in effs), None))
             best = None
@@ -403,6 +413,11 @@ class SpellAudit:
                                f"not the client data")
             if any(e["physical"] for e in effs) or rec["weapon"]:
                 continue        # armor and weapon damage aren't modelled: reported, not flagged
+            if rec.get("scripted") and not 0.8 <= best[2] <= 2.0:
+                rec["verdict"] = "scripted"
+                rec["note"] = (f"{kind} hit {avg:.0f}: {best[2]:.2f}x ({best[1]}); the server computes it in a spell "
+                               f"script (spell_script_names), check the script")
+                continue
             if best[2] < 0.8:
                 rec["verdict"], rec["flag"] = "low", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
             elif best[2] > 2.0:
