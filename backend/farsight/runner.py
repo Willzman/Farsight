@@ -305,6 +305,8 @@ class Runner:
             await hc.party(ctx["sid"], actor, "invite", name)
             return {"invited": name, "waited_s": await until(lambda: in_group(name), f"{name} joins the group")}
         if action == "leave":
+            if not await asyncio.to_thread(lambda: hc.group_of(realm, ctx["char"])["in_group"]):
+                return {"left": False, "note": "not in a group"}
             await hc.party(ctx["sid"], actor, "leave")
             await until(lambda: not hc.group_of(realm, ctx["char"])["in_group"], f"{ctx['char']} leaves the group")
             return {"left": True}
