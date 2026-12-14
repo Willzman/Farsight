@@ -109,9 +109,10 @@ Before talking to an NPC the test waits for the map, stops combat and `.respawn`
 NPC that doesn't answer gets one retry at its live position (NPCs that walk around), and the error then
 says what the NPC is doing (dead, in combat, gone).
 
-First full run of Elwynn Forest (zone 12, 2026-12-13): 92 of 94 pass. Left: 14079 "Learn to Ride in
-Elwynn Forest" (accepting from the Riding Training Pamphlet is refused without a reason; to check), and
-29082 (a monk quest for non-human races: no free character slot on Farsight's GM accounts).
+First full run of Elwynn Forest (zone 12, 2026-12-13): 93 of 94 pass. Left: 14079 "Learn to Ride in
+Elwynn Forest" (accepting from the Riding Training Pamphlet is refused without a reason; to check).
+Test characters live on three GM accounts, FARSIGHT, FARSIGHT2 and FARSIGHT3 (11 characters each; the
+extra ones are listed in `[client] extra_gm_credentials_files`).
 
 `zone` leaves out quests that are not in the 5.4.8 game (deprecated, test or placeholder titles, or nobody ends them) and lists them
 in `not_in_game`. They are not counted as gaps.
