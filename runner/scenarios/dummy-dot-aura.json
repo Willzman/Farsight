@@ -4,6 +4,7 @@
   "tags": ["combat", "dummy", "priest", "aura"],
   "covers": [{"kind": "spell", "id": 589}, {"kind": "npc", "id": 46647}],
   "character": "Fspriest",
+  "prs": [665],
   "steps": [
     {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 3},
     {"do": "gm", "command": "cooldown"},
