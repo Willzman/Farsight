@@ -480,6 +480,21 @@ class Runner:
                 raise StepError(f"{e}{info}") from e
         if do == "gossip":
             return await hc.gossip(ctx["sid"], actor, int(st["index"]), st.get("menu"), str(st.get("code", "")))
+        if do == "quest" and st.get("item"):
+            # a quest started from an item: accept it with the item's guid as the quest giver (the server
+            # allows items there); the item is found in the character's bags after a .save
+            await hc.gm(realm, actor, "save", 0, ctx["char"], 1)
+            rows = await asyncio.to_thread(
+                self.fs.armory.q, self.cfg.realms[realm].characters_db,
+                "SELECT ii.guid FROM item_instance ii JOIN characters c ON c.guid = ii.owner_guid "
+                "WHERE c.name = %s AND ii.itemEntry = %s LIMIT 1", (ctx["char"], int(st["item"])))
+            if not rows:
+                raise StepFail(f"item {st['item']} is not in {ctx['char']}'s bags")
+            res = await hc.quest_from_item(ctx["sid"], actor, int(rows[0]["guid"]), int(st["quest"]))
+            if not res.get("ok") and not st.get("allow_fail"):
+                raise StepFail(f"quest {st['quest']} from item: {res.get('result')}"
+                               + (f" ({res['reason']})" if res.get("reason") else ""), res)
+            return res
         if do == "quest":
             res = await hc.quest(ctx["sid"], actor, str(st.get("action", "accept")), int(st["quest"]),
                                  int(st.get("reward", 0)))

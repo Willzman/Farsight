@@ -787,6 +787,16 @@ class HeadlessClients:
         self.store.audit(actor, f"client_quest_{action}", {"session": sid, "quest": quest, "result": res["result"]})
         return res
 
+    async def quest_from_item(self, sid: int, actor: str, item_low: int, quest: int) -> dict:
+        """Accept a quest that an item in the bags starts (the item's guid as the quest giver)."""
+        s = self._acting(sid)
+        try:
+            res = await actions.quest_accept(s["world"], item_low | (0x400 << 52), quest)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_quest_accept_item", {"session": sid, "quest": quest, "result": res["result"]})
+        return {**res, "from_item": item_low}
+
     async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,
                    target_self: bool = False, face: bool = True, wait: float = 6.0) -> dict:
         s = self._acting(sid)

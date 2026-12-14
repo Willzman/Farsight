@@ -86,10 +86,12 @@ class QuestGen:
             order.append((pid, reward))
 
     def _add_quest(self, quest_id: int) -> list[dict]:
-        """.quest add; a quest started from an item is only added when the item is in the bags."""
+        """.quest add, or for a quest started from an item: the item, then accept from it."""
         it = self._q("SELECT entry FROM item_template WHERE startquest = %s LIMIT 1", (quest_id,))
-        pre = [{"do": "gm", "command": f"additem {int(it[0]['entry'])}", "wait": 1}] if it else []
-        return pre + [{"do": "gm", "command": f"quest add {quest_id}"}]
+        if it:    # .quest add refuses these: give the item and accept the quest from it, as a player does
+            return [{"do": "gm", "command": f"additem {int(it[0]['entry'])}", "wait": 1},
+                    {"do": "quest", "action": "accept", "quest": quest_id, "item": int(it[0]["entry"])}]
+        return [{"do": "gm", "command": f"quest add {quest_id}"}]
 
     def _talk(self, sp: dict, entry: int) -> list[dict]:
         """Teleport next to an NPC (waiting until the map has loaded), stop combat, talk to it."""
