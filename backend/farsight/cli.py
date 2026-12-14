@@ -305,6 +305,10 @@ def main(argv=None) -> None:
     p.add_argument("out", nargs="?", help="screenshot: file to write")
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--limit", type=int, default=50)
+    p = sub.add_parser("model", help="3D viewer recipe of a character: body model, textures, geosets, items (Phase 9)")
+    p.add_argument("realm")
+    p.add_argument("name")
+    sub.add_parser("models-needed", help="client files the 3D viewer still needs converted (data/extract_models.py)")
     p = sub.add_parser("revive", help="revive a DEV character")
     p.add_argument("name")
 
@@ -640,6 +644,10 @@ def main(argv=None) -> None:
             out = {"screenshot": a.id, "written": a.out, "bytes": len(data)}
         else:
             out = call("/api/feedback", {"days": a.days, "limit": a.limit})
+    elif a.cmd == "model":
+        out = call(f"/api/{q(a.realm)}/character/{q(a.name)}/model")
+    elif a.cmd == "models-needed":
+        out = call("/api/models/needed", timeout=120)
     elif a.cmd == "revive":
         out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
     elif a.cmd == "datacheck":

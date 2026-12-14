@@ -101,6 +101,34 @@ def register(app, ctx, require_user, require_admin) -> None:
         c.pop("account", None) if not who.admin else None
         return {**envelope(realm), "character": c}
 
+    # ---------------- Phase 9: 3D character viewer ----------------
+    models_dir = Path(ctx.cfg.models_dir)
+
+    @app.get("/api/{realm}/character/{name}/model")
+    async def character_model(realm: str, name: str, who: Who = Depends(require_user)):
+        realm = realm_for(who, realm)
+        c = await run(armory._char, realm, name)
+        try:
+            rec = await asyncio.to_thread(ctx.appearance.for_character, ctx.cfg.realms[realm], c["name"])
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except FileNotFoundError as e:
+            raise HTTPException(503, f"client data missing on the server: {e.filename}") from e
+        return {**envelope(realm), **rec}
+
+    @app.get("/api/models/file/{path:path}")
+    async def model_file(path: str, _: Who = Depends(require_user)):
+        root = models_dir.resolve()
+        f = (models_dir / path).resolve()
+        if root not in f.parents or f.suffix not in (".json", ".bin", ".png") or not f.is_file():
+            raise HTTPException(404, "not converted")
+        media = {".json": "application/json", ".bin": "application/octet-stream", ".png": "image/png"}[f.suffix]
+        return FileResponse(f, media_type=media, headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/models/needed")
+    async def models_needed(_: Who = Depends(require_admin)):
+        return {"t": now_ms(), **await asyncio.to_thread(ctx.appearance.needed, ctx.cfg.realms)}
+
     @app.get("/api/{realm}/character/{name}/statistics")
     async def statistics_(realm: str, name: str, who: Who = Depends(require_user)):
         realm_for(who, realm)

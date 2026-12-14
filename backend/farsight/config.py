@@ -52,6 +52,7 @@ class Config:
     auth_log_file: str
     retention: dict = field(default_factory=dict)
     dbc_dir: str = ""
+    models_dir: str = ""              # Phase 9: converted character/item models and textures (data/extract_models.py)
     tiles_dir: str = ""
     web_dir: str = ""
     bot_prefixes: list[str] = field(default_factory=lambda: ["RNDBOT", "AHBOT"])
@@ -164,6 +165,7 @@ def load(path: str | None = None) -> Config:
         auth_log_file=auth.get("log_file", ""),
         retention=ret,
         dbc_dir=srv.get("dbc_dir", str(Path.home() / "skyfire" / "data" / "dbc")),
+        models_dir=str(Path(srv.get("models_dir", str(Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser() / "models"))).expanduser()),
         tiles_dir=srv.get("tiles_dir", str(Path(srv.get("data_dir", str(Path.home() / "farsight" / "var"))).expanduser() / "tiles")),
         web_dir=srv.get("web_dir", str(Path.home() / "farsight" / "web")),
         bot_prefixes=list(raw.get("accounts", {}).get("bot_prefixes", ["RNDBOT", "AHBOT"])),

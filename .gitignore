@@ -71,3 +71,4 @@ Thumbs.db
 var/
 data/out/
 .venv/
+*.anim

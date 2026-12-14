@@ -23,6 +23,7 @@ from .runner import Runner
 from .issues import Issues
 from .combat import Combat
 from .armory import Armory
+from .appearance import Appearance
 from .lookups import Lookups
 from .feed import RealmFeed
 from .logs import LogTailer
@@ -50,6 +51,7 @@ class Farsight:
             f.game = self.game
         self.lookups = Lookups(cfg.dbc_dir, str(Path(cfg.tiles_dir).parent / "icons"))
         self.armory = Armory(cfg, self.names, self.lookups, self.game)
+        self.appearance = Appearance(cfg, self.names.query)
         self.commands = Commands(cfg, self.store)
         self.why = Why(cfg, self.names, self.lookups)
         self.devtools = DevTools(cfg, self.store, self.commands, self.armory)
