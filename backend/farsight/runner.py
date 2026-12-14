@@ -36,7 +36,7 @@ log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "gossip", "quest", "cast", "equip",
-              "wait", "check", "sleep", "combatlog", "save", "restore")
+              "wait", "check", "sleep", "combatlog", "save", "restore", "group")
 MAX_STEPS = 200
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
@@ -275,6 +275,59 @@ class Runner:
             sid, s = await hc._gm_session(ctx["realm"], ctx["actor"])
             ctx["sid"], ctx["char"] = sid, s["world"].character.name
 
+    async def _group(self, ctx: dict, st: dict) -> dict:
+        """Groups with playerbots. action: bots {names, timeout} (log each in as a bot with .playerbots add,
+        invite it, wait until it is in the group) | invite {name} | leave | remove_bots {names}."""
+        hc, realm, actor = self.fs.headless, ctx["realm"], ctx["actor"]
+        action = str(st.get("action", "bots"))
+        db = self.cfg.realms[realm].characters_db
+        timeout = float(st.get("timeout", 30))
+
+        def online(n: str) -> bool:
+            r = self.fs.names.query(db, "SELECT online FROM characters WHERE name = %s AND deleteDate IS NULL",
+                                    (n.capitalize(),))
+            return bool(r and r[0]["online"])
+
+        async def until(fn, what: str):
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < timeout:
+                if await asyncio.to_thread(fn):
+                    return round(time.monotonic() - t0, 1)
+                await asyncio.sleep(0.5)
+            raise StepFail(f"timed out after {timeout:.0f} s: {what}")
+
+        def in_group(n: str) -> bool:
+            g = hc.group_of(realm, ctx["char"])
+            return n.lower() in [m["name"].lower() for m in g["members"]]
+
+        if action == "invite":
+            name = str(st["name"])
+            await hc.party(ctx["sid"], actor, "invite", name)
+            return {"invited": name, "waited_s": await until(lambda: in_group(name), f"{name} joins the group")}
+        if action == "leave":
+            await hc.party(ctx["sid"], actor, "leave")
+            await until(lambda: not hc.group_of(realm, ctx["char"])["in_group"], f"{ctx['char']} leaves the group")
+            return {"left": True}
+        names = [str(n).capitalize() for n in st.get("names", [])]
+        if not names:
+            raise StepError("group bots/remove_bots needs names")
+        out = {}
+        for n in names:
+            if action == "remove_bots":
+                res = await asyncio.to_thread(self.fs.commands.run, actor, realm, f"playerbots remove {n}", True, "test")
+                out[n] = {"removed": bool(res.get("ok"))}
+                continue
+            if action != "bots":
+                raise StepError(f"unknown group action {action!r}")
+            if not await asyncio.to_thread(online, n):
+                res = await asyncio.to_thread(self.fs.commands.run, actor, realm, f"playerbots add {n}", True, "test")
+                if not res.get("ok"):
+                    raise StepFail(f"playerbots add {n}: {res.get('error') or res.get('output')}", res)
+                await until(lambda: online(n), f"bot {n} logs in")
+            await hc.party(ctx["sid"], actor, "invite", n)
+            out[n] = {"joined_s": await until(lambda: in_group(n), f"bot {n} joins the group")}
+        return out
+
     def _world(self, ctx: dict):
         s = self.fs.headless.sessions.get(ctx["sid"])
         if not s or s["world"].state != "in_world":
@@ -343,6 +396,8 @@ class Runner:
             if st.get("expect_output") and st["expect_output"].lower() not in json.dumps(res).lower():
                 raise StepFail(f"console output has no {st['expect_output']!r}")
             return {k: res.get(k) for k in ("ok", "output", "error") if k in res}
+        if do == "group":
+            return await self._group(ctx, st)
         if do == "move":
             return await hc.move(ctx["sid"], actor, float(st["x"]), float(st["y"]), float(st["z"]),
                                  not st.get("straight", False))
@@ -540,6 +595,22 @@ class Runner:
             out["quest"] = {"id": qid, "status": status}
             if status not in wants:
                 raise StepFail(f"quest {qid} is {status}, expected {' or '.join(wants)}")
+        if "group" in st:
+            want = st["group"]
+            g = await asyncio.to_thread(self.fs.headless.group_of, realm, char)
+            names = [m["name"].lower() for m in g["members"]]
+            out["group"] = g
+            if "in_group" in want and bool(want["in_group"]) != g["in_group"]:
+                raise StepFail(f"{char} is {'' if g['in_group'] else 'not '}in a group")
+            if "size" in want and len(names) != int(want["size"]):
+                raise StepFail(f"group has {len(names)} members, expected {want['size']}: {names}")
+            if "size_at_least" in want and len(names) < int(want["size_at_least"]):
+                raise StepFail(f"group has {len(names)} members, expected at least {want['size_at_least']}")
+            missing = [n for n in want.get("members", []) if n.lower() not in names]
+            if missing:
+                raise StepFail(f"not in the group: {missing} (members: {names})")
+            if want.get("leader") and str(g.get("leader") or "").lower() != str(want["leader"]).lower():
+                raise StepFail(f"group leader is {g.get('leader')}, expected {want['leader']}")
         if "item" in st:
             it = st["item"]
             rows = await asyncio.to_thread(

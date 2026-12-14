@@ -482,6 +482,25 @@ class WorldSession:
         self._event("entered_world", name=char.name, **self.position)
         return {"name": char.name, **self.position}
 
+    async def party_invite(self, name: str) -> None:
+        """CMSG_GROUP_INVITE (5.4.8 layout from SkyFire's HandleGroupInviteOpcode): same-realm invite by name."""
+        if self.state != "in_world":
+            raise WorldError("not in the world")
+        nb = name.encode()
+        if not 0 < len(nb) < 48:
+            raise WorldError("bad name")
+        w = Writer().u32(0).u8(0).u32(0)
+        w.bit(0).bits(0, 9).bit(0).bits(len(nb), 9)       # guid[7], realm length, guid[3], name length
+        w.bits(0, 6)                                         # guid 2,5,4,0,1,6 (no cross-realm guid)
+        w.flush().raw(nb)                                    # realm name empty, then the member name
+        self.send("CMSG_GROUP_INVITE", w.bytes())
+        await self._w.drain()
+
+    async def party_leave(self) -> None:
+        """CMSG_GROUP_DISBAND: leave the group (as leader with 2 members, this disbands it)."""
+        self.send("CMSG_GROUP_DISBAND", b"")
+        await self._w.drain()
+
     async def chat(self, channel: str, text: str, to: str | None = None) -> None:
         tb = text.encode()
         if not 0 < len(tb) <= 255:

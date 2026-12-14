@@ -336,6 +336,41 @@ class HeadlessClients:
         self.store.audit(actor, "client_enter", {"session": sid, "character": c.name})
         return res
 
+    async def party(self, sid: int, actor: str, action: str, name: str | None = None) -> dict:
+        """invite NAME / leave. Group membership is read back from the characters DB (group_member)."""
+        s = self._acting(sid)
+        w = s["world"]
+        try:
+            if action == "invite":
+                if not name:
+                    raise ClientError("invite needs a name")
+                await w.party_invite(name.capitalize())
+            elif action == "leave":
+                await w.party_leave()
+            else:
+                raise ClientError("action: invite or leave")
+        except (WorldError, ValueError) as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_party", {"session": sid, "action": action, "name": name})
+        return {"sent": True, "action": action, **({"name": name} if name else {})}
+
+    def group_of(self, realm: str, character: str) -> dict:
+        """The DB view of a character's group: leader, members (name, online), difficulty."""
+        db = self.cfg.realms[realm].characters_db
+        rows = self.names.query(db, "SELECT gm.guid AS gid FROM group_member gm JOIN characters c ON c.guid = gm.memberGuid "
+                                    "WHERE c.name = %s", (character.capitalize(),))
+        if not rows:
+            return {"in_group": False, "members": []}
+        gid = rows[0]["gid"]
+        g = self.names.query(db, "SELECT g.leaderGuid, g.groupType, g.difficulty, g.raiddifficulty, c.name AS leader "
+                                 "FROM `groups` g LEFT JOIN characters c ON c.guid = g.leaderGuid WHERE g.guid = %s", (gid,))
+        mem = self.names.query(db, "SELECT c.name, c.online, c.level, c.class, gm.subgroup FROM group_member gm "
+                                   "JOIN characters c ON c.guid = gm.memberGuid WHERE gm.guid = %s ORDER BY c.name", (gid,))
+        return {"in_group": True, "group": int(gid), "leader": g[0]["leader"] if g else None,
+                "raid": bool(g and int(g[0]["groupType"]) & 2), "difficulty": g[0]["difficulty"] if g else None,
+                "members": [{"name": m["name"], "online": bool(m["online"]), "level": m["level"], "class": m["class"]}
+                            for m in mem]}
+
     async def chat(self, sid: int, actor: str, channel: str, text: str, to: str | None = None) -> dict:
         w = self._get(sid)["world"]
         try:
