@@ -70,7 +70,11 @@ def validate(sc: dict) -> dict:
         if not isinstance(c, dict) or c.get("kind") not in COVER_KINDS or not str(c.get("id", "")).isdigit():
             raise ValueError(f"covers: objects {{kind: {'|'.join(COVER_KINDS)}, id: number}}")
         covers.append({"kind": c["kind"], "id": int(c["id"])})
-    return {**sc, "name": name, "covers": covers, "tags": [str(t) for t in sc.get("tags", []) or []]}
+    prs = sc.get("prs", []) or []
+    if not isinstance(prs, list) or not all(str(p).isdigit() for p in prs):
+        raise ValueError("prs: a list of fork PR numbers this scenario tests")
+    return {**sc, "name": name, "covers": covers, "tags": [str(t) for t in sc.get("tags", []) or []],
+            "prs": [int(p) for p in prs]}
 
 
 def _expect(result: dict, expect: dict | None) -> None:
@@ -112,7 +116,7 @@ class Runner:
             try:
                 sc = validate(json.loads(p.read_text(encoding="utf-8")))
                 out.append({"name": sc["name"], "file": p.name, "description": sc.get("description", ""),
-                            "tags": sc["tags"], "covers": sc["covers"], "steps": len(sc["steps"]),
+                            "tags": sc["tags"], "covers": sc["covers"], "prs": sc["prs"], "steps": len(sc["steps"]),
                             "nightly": sc.get("nightly", True)})
             except (ValueError, OSError) as e:
                 out.append({"file": p.name, "error": str(e)})
@@ -671,8 +675,9 @@ class Runner:
         asyncio.create_task(self._sweep(sid, actor, realm, baseline, scenarios), name=f"sweep-{sid}")
         return {"sweep": sid, "scenarios": [s["name"] for s in scenarios], "baseline": baseline or None}
 
-    async def _sweep(self, sid: int, actor: str, realm: str, baseline: str | None, scenarios: list[dict]) -> None:
-        notes = []
+    async def _sweep(self, sid: int, actor: str, realm: str, baseline: str | None, scenarios: list[dict],
+                     notes0: list[str] | None = None) -> None:
+        notes = list(notes0 or [])
         put_back = None
         try:
             if baseline:
@@ -765,6 +770,102 @@ class Runner:
             if isinstance(r.get(k), str):
                 r[k] = json.loads(r[k])
         return r
+
+    # ------------------------------------------------------------------ build checks (PR test runs)
+    def _git(self, *args: str, timeout: float = 60):
+        import subprocess
+        return subprocess.run(["git", "-C", self.cfg.runner_src_dir, *args], capture_output=True, text=True,
+                              timeout=timeout)
+
+    async def prs_in_build(self, rev: str) -> list[dict]:
+        """Open fork PRs whose head commit is in this build (the branch's own PR and the ones it is stacked on)."""
+        if not self.issues:
+            return []
+        try:
+            pulls = await self.issues._gh("GET", "/pulls?state=open&per_page=100")
+        except Exception as e:  # noqa: BLE001
+            log.warning("build check: PR list: %s", e)
+            return []
+        await asyncio.to_thread(self._git, "fetch", "-q", "origin", timeout=120)
+        out = []
+        for p in pulls if isinstance(pulls, list) else []:
+            sha = (p.get("head") or {}).get("sha")
+            if not sha:
+                continue
+            r = await asyncio.to_thread(self._git, "merge-base", "--is-ancestor", sha, rev)
+            if r.returncode == 0:
+                out.append({"number": p["number"], "title": p.get("title", ""), "branch": p["head"].get("ref"),
+                            "head": sha[:10]})
+        return sorted(out, key=lambda x: x["number"])
+
+    def pr_scenarios(self, numbers: list[int]) -> list[dict]:
+        out = []
+        for meta in self.scenarios():
+            if "error" not in meta and set(meta.get("prs", [])) & set(numbers):
+                out.append(self.scenario(meta["name"]))
+        return out
+
+    async def build_check(self, actor: str, realm: str) -> dict:
+        """Test the DEV realm's current build: the smoke scenarios plus every scenario of a PR in the build.
+        No snapshot restore (the realm keeps its state). Recorded as a sweep (notes say which PRs)."""
+        self._dev(realm)
+        rev, branch = self._build(realm)
+        if not rev:
+            raise RuntimeError("the DEV realm's build is unknown (feed down?)")
+        prs = await self.prs_in_build(rev)
+        chosen = {s["name"]: s for s in self.sweep_scenarios(self.cfg.build_check_tags)}
+        for s in self.pr_scenarios([p["number"] for p in prs]):
+            chosen.setdefault(s["name"], s)
+        if not chosen:
+            raise LookupError("no smoke or PR scenarios to run")
+        sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status,rev) VALUES(?,?,?,?,?)",
+                              (realm, actor, now_ms(), "running", rev))
+        notes = [f"build check: {branch} @ {rev}",
+                 "PRs in this build: " + (", ".join(f"#{p['number']}" for p in prs) or "none open")]
+        asyncio.create_task(self._sweep(sid, actor, realm, None, list(chosen.values()), notes), name=f"build-{sid}")
+        return {"sweep": sid, "rev": rev, "branch": branch, "prs": prs, "scenarios": sorted(chosen)}
+
+    def pr_report(self, number: int) -> dict:
+        """The latest result of each scenario of a PR, and whether it ran on a build containing the PR."""
+        rows = []
+        for sc in self.pr_scenarios([number]):
+            r = self.store.q("SELECT id, status, rev, branch, t_start, error FROM test_runs WHERE scenario=? "
+                             "AND status IN ('pass','fail','error') ORDER BY id DESC LIMIT 1", (sc["name"],))
+            rows.append({"scenario": sc["name"], "description": sc.get("description", ""),
+                         **({"run": r[0]["id"], "status": r[0]["status"], "rev": r[0]["rev"], "branch": r[0]["branch"],
+                             "t": r[0]["t_start"], "error": r[0]["error"]} if r else {"status": "never_run"})})
+        return {"pr": number, "scenarios": rows}
+
+    async def build_watch(self) -> None:
+        """Start a build check when the DEV realm comes up on a new build (once it has run a while)."""
+        seen: tuple[str, float] | None = None
+        while True:
+            await asyncio.sleep(60)
+            if not self.cfg.build_check:
+                continue
+            realm = self.cfg.devtools_realm
+            f = self.fs.feeds.get(realm)
+            rev, _branch = self._build(realm)
+            if not rev or not f or f.status != "live":
+                continue
+            last = self.store.get_meta("build_check_rev", "")
+            if not last:
+                self.store.set_meta("build_check_rev", rev)   # first start: this build counts as checked
+                continue
+            if rev == last:
+                seen = None
+                continue
+            if not seen or seen[0] != rev:
+                seen = (rev, time.monotonic())
+                continue
+            if time.monotonic() - seen[1] < self.cfg.build_check_settle_s or self.lock.locked():
+                continue
+            self.store.set_meta("build_check_rev", rev)
+            try:
+                res = await self.build_check("build-check", realm)
+                log.info("build check %s started for %s", res["sweep"], rev)
+            except Exception as e:  # noqa: BLE001
+                log.warning("build check for %s: %s", rev, e)
 
     async def scheduler(self) -> None:
         """Nightly sweep at [runner] sweep_time (server local time), at most once per day."""

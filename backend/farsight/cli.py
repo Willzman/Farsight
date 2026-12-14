@@ -285,6 +285,10 @@ def main(argv=None) -> None:
     t.add_argument("--no-restore", action="store_true", help="run on the DEV characters as they are")
     t.add_argument("--tag", action="append", help="only scenarios with this tag (repeatable)")
     t.add_argument("--confirm", action="store_true", help="needed when a snapshot is restored")
+    t = tsub.add_parser("build-check", help="test the current DEV build now: smoke scenarios + scenarios of the open "
+                        "PRs in it (also automatic a few minutes after the DEV build changes)")
+    t = tsub.add_parser("pr", help="latest result of each scenario of a fork PR (scenario field prs)")
+    t.add_argument("number", type=int)
     t = tsub.add_parser("sweeps", help="recent sweeps and the nightly schedule")
     t.add_argument("--limit", type=int, default=20)
     t = tsub.add_parser("sweep-show", help="one sweep: its runs, and what changed since the previous build's sweep")
@@ -628,6 +632,10 @@ def main(argv=None) -> None:
             out = call("/api/dev/tests/sweep", method="POST", body=b, timeout=120)
         elif a.action == "sweeps":
             out = call("/api/tests/sweeps", {"limit": a.limit})
+        elif a.action == "build-check":
+            out = call("/api/dev/tests/build-check", method="POST", timeout=180)
+        elif a.action == "pr":
+            out = call(f"/api/tests/prs/{a.number}")
         elif a.action == "sweep-show":
             out = call(f"/api/tests/sweeps/{a.sweep}", timeout=60)
         elif a.action == "builds":

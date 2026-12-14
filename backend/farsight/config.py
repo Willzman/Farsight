@@ -86,6 +86,9 @@ class Config:
     sweep_baseline: str = ""          # DEV snapshot restored before each sweep; "" = no restore
     sweep_tags: list[str] = field(default_factory=list)  # only scenarios with one of these tags; [] = all nightly
     sweep_put_back: bool = True       # after a sweep with a baseline, restore DEV as it was before the sweep
+    build_check: bool = True          # when the DEV build changes, run the smoke tests + the scenarios of its PRs
+    build_check_tags: list[str] = field(default_factory=lambda: ["smoke"])
+    build_check_settle_s: int = 180   # wait this long on a new build before testing it
     issues_repo: str = ""             # GitHub repository for known issues; "" = keep them in Farsight only
     issues_token_file: str = ""       # file holding a fine-grained token (Issues: read and write on issues_repo)
     issues_label: str = "farsight-test"
@@ -195,6 +198,9 @@ def load(path: str | None = None) -> Config:
         sweep_baseline=str(raw.get("runner", {}).get("sweep_baseline", "")),
         sweep_tags=[str(t) for t in raw.get("runner", {}).get("sweep_tags", [])],
         sweep_put_back=bool(raw.get("runner", {}).get("sweep_put_back", True)),
+        build_check=bool(raw.get("runner", {}).get("build_check", True)),
+        build_check_tags=[str(t) for t in raw.get("runner", {}).get("build_check_tags", ["smoke"])],
+        build_check_settle_s=int(raw.get("runner", {}).get("build_check_settle_s", 180)),
         issues_repo=str(raw.get("issues", {}).get("repo", "")),
         issues_token_file=str(Path(raw.get("issues", {}).get("token_file", "")).expanduser()) if raw.get("issues", {}).get("token_file") else "",
         issues_label=str(raw.get("issues", {}).get("label", "farsight-test")),

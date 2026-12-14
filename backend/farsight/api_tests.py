@@ -86,6 +86,15 @@ def register(app, ctx, require_admin) -> None:
         tags = b.get("tags")
         return env({'realm': realm}, await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None)))
 
+    @app.post("/api/{realm}/tests/build-check")
+    async def build_check(realm: str, actor: str = Depends(require_admin)):
+        """Test the current DEV build now: smoke scenarios + the scenarios of every open PR in the build."""
+        return env({'realm': realm}, await guard(rn.build_check(actor, realm)))
+
+    @app.get("/api/tests/prs/{number}")
+    async def pr_report(number: int, _: str = Depends(require_admin)):
+        return env(rn.pr_report(number))
+
     @app.get("/api/tests/sweeps")
     async def sweeps(limit: int = 20, _: str = Depends(require_admin)):
         return env(schedule={"time": ctx.cfg.sweep_time or None, "baseline": ctx.cfg.sweep_baseline or None,
