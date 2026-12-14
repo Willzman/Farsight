@@ -36,6 +36,7 @@ WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58:
 ATTR0_PASSIVE = 0x40
 MAX_CLASSES = 12
 GCD_S = 1.6                              # wait out the global cooldown between casts
+DRUID_FORMS = (768, 5487)               # Cat Form, Bear Form
 MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}
 NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "caster_aurastate": "a caster state or proc",
                 "bad_targets": "another target (e.g. a friendly player)", "only_shapeshift": "a form",
@@ -295,6 +296,19 @@ class SpellAudit:
                                 0, a["character"], 2)
                     moved = True
                     res = await hc.cast(sid, actor, spid, DUMMY_SPAWN, False, face=True, wait=4)
+                if res.get("result") == "not_shapeshift":
+                    for form in DRUID_FORMS:      # a caster spell after a form spell: leave the form
+                        await hc.gm(realm, actor, f"unaura {form}", 0, a["character"], 0.5)
+                    res = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=4)
+                if res.get("result") == "only_shapeshift" and a["class"] == 11:
+                    # druid form spells: try cat, then bear form (the form stays for the next spells)
+                    for form in DRUID_FORMS:
+                        await hc.cast(sid, actor, form, None, True, face=False, wait=1.5)
+                        await asyncio.sleep(GCD_S)
+                        res = await hc.cast(sid, actor, spid, DUMMY_SPAWN, False, face=True, wait=4)
+                        if res.get("result") != "only_shapeshift":
+                            rec["form"] = form
+                            break
                 await asyncio.sleep(7 if periodic else 2.5)
             finally:
                 summ = await self.fs.combat.stop(realm)
