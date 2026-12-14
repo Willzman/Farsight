@@ -217,7 +217,8 @@ class SpellAudit:
                 sp_power = float(st[0]["spellPower"]) + (max(0.0, float(st[0]["intellect"]) - 10)
                                                          if ch.class_id in MANA_CLASSES else 0.0)
                 ap = float(st[0]["attackPower"])
-                a["stats"] = {"spell_power": sp_power, "spell_power_gear": float(st[0]["spellPower"]),
+                fp = self.fs.feeds[realm].players_by_name.get(a["character"].lower()) or {}
+                a["stats"] = {"max_hp": fp.get("max_hp"), "spell_power": sp_power, "spell_power_gear": float(st[0]["spellPower"]),
                               "intellect": float(st[0]["intellect"]), "attack_power_base": ap,
                               "note": "attack power is the saved base value (no buffs or multipliers)"}
                 data = self.data
@@ -281,6 +282,7 @@ class SpellAudit:
                     e["server_coef"] = round(c, 4)
                     e["server_min"], e["server_max"] = round(e["min"] + add, 1), round(e["max"] + add, 1)
         rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
+               "max_hp": (a.get("stats") or {}).get("max_hp"),
                "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
         moved = False
         for i in range(a["casts"]):
@@ -356,6 +358,10 @@ class SpellAudit:
             # one hit can be one effect or the sum of the spell's effects of that kind (the server adds
             # up several damage effects on the same target): the closest to 1.0-1.6 counts
             cands = [(f"effect {e['effect']}", (e["min"] + e["max"]) / 2, e) for e in effs]
+            # some heals are a percent of max health (Gift of the Naaru: 4% a tick): base points as a percent
+            if rec["heal"] and rec.get("max_hp"):
+                cands += [(f"effect {e['effect']} as {e['base'][0]:g}% of max health",
+                           e["base"][0] / 100 * rec["max_hp"], None) for e in effs if 0 < e["base"][0] <= 100]
             cands += [(f"effect {e['effect']} with spell_bonus_data coef {e['server_coef']} "
                        f"(client data: {e['coef']})", (e["server_min"] + e["server_max"]) / 2, None)
                       for e in effs if "server_coef" in e and e["server_coef"] != e["coef"]]
