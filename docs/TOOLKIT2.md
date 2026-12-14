@@ -175,6 +175,11 @@ Before talking to an NPC the test waits for the map, stops combat and `.respawn`
 NPC that doesn't answer gets one retry at its live position (NPCs that walk around), and the error then
 says what the NPC is doing (dead, in combat, gone).
 
+Phases: when a quest's giver or ender is only in phases that its own chain doesn't turn on (`spell_area`
+auras that give a phase), the generator also gives the earlier quest whose `spell_area` row turns one on
+(listed under assisted, e.g. 14466 for the Gilneas Stormglen quests). If no row can, the note says so; that is
+usually a data bug (Gilneas 182/184, fork #668). Regenerating a zone keeps a scenario's hand-added `prs`.
+
 First full run of Elwynn Forest (zone 12, 2026-12-13): 93 of 94 pass. Left: 14079 "Learn to Ride in
 Elwynn Forest" (accepting from the Riding Training Pamphlet is refused without a reason; to check).
 Test characters live on three GM accounts, FARSIGHT, FARSIGHT2 and FARSIGHT3 (11 characters each; the

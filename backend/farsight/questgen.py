@@ -12,6 +12,9 @@ player's time would go (travel, waiting for spawns):
     GM-made objective is listed under "assisted": the test then proves accept, turn-in and rewards, not
     that objective;
   - turn in at a spawn of the quest ender and check the quest is rewarded.
+Phases: when the giver or ender is only in phases that the chain's own quests don't turn on (spell_area),
+an earlier quest whose spell_area row turns one on is given too (assisted), as a player at this point of
+the story would have done it; when no row can, that is listed under "assisted" (a lead for a data bug).
 Quest givers that are game objects or items are accepted with .quest add (assisted).
 Reads the world DB with the read-only MySQL user. Writes scenarios only to Farsight's data folder.
 """
@@ -19,7 +22,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
 from pathlib import Path
+
+from .dbc import Dbc
 
 RACES = {1: "Human", 2: "Orc", 3: "Dwarf", 4: "Nightelf", 5: "Undead", 6: "Tauren", 7: "Gnome", 8: "Troll",
          9: "Goblin", 10: "Bloodelf", 11: "Draenei", 22: "Worgen", 24: "Pandaren", 25: "Pandaren", 26: "Pandaren"}
@@ -31,6 +37,12 @@ HORDE = [2, 5, 6, 8, 9, 10, 26]
 MAX_KILLS = 12
 OBJ = {0: "kill", 1: "item", 2: "gameobject", 3: "talk", 4: "currency", 5: "spell", 6: "reputation",
        7: "reputation", 8: "money", 9: "player_kills", 10: "dummy"}
+
+
+# quest status bits as spell_area's quest_start_status / quest_end_status use them (1 << QuestStatus)
+QS_BIT = {"none": 1, "complete": 2, "incomplete": 8, "rewarded": 64}
+AURA_PHASE, AURA_PHASE_GROUP = 261, 262
+DEFAULT_PHASE = 169
 
 
 class GenError(Exception):
@@ -64,6 +76,118 @@ class QuestGen:
     def _fits(self, r: dict, ch: dict) -> bool:
         return ((not int(r["RequiredClasses"] or 0) or int(r["RequiredClasses"]) & (1 << (ch["class"] - 1)))
                 and (not int(r["RequiredRaces"] or 0) or int(r["RequiredRaces"]) & (1 << (ch["race"] - 1))))
+
+    # ------------------------------------------------------------------ phases
+    def _phase_data(self) -> tuple[dict, dict]:
+        """{spell: phases its aura gives} and {phase group: phases}, from the server's DBC files (cached)."""
+        if getattr(self, "_phases", None) is None:
+            d = Path(self.cfg.dbc_dir).expanduser()
+            groups: dict[int, set] = defaultdict(set)
+            spells: dict[int, set] = defaultdict(set)
+            try:
+                for r in Dbc(d / "PhaseXPhaseGroup.dbc").rows():
+                    groups[r[2]].add(r[1])
+                for r in Dbc(d / "SpellEffect.dbc").rows():   # r[4] aura, r[14] misc B, r[27] spell
+                    if r[4] == AURA_PHASE and r[14]:
+                        spells[r[27]].add(r[14])
+                    elif r[4] == AURA_PHASE_GROUP and r[14]:
+                        spells[r[27]] |= groups.get(r[14], set())
+            except (OSError, ValueError):
+                pass
+            self._phases = (dict(spells), dict(groups))
+        return self._phases
+
+    def _spawn_phases(self, guid: int) -> set[int]:
+        """The phases a creature spawn is in; empty = the default phase (seen without phase auras)."""
+        r = self._q("SELECT phaseId, phaseGroup FROM creature WHERE guid = %s", (guid,))
+        if not r:
+            return set()
+        if int(r[0]["phaseId"] or 0):
+            return {int(r[0]["phaseId"])}
+        return set(self._phase_data()[1].get(int(r[0]["phaseGroup"] or 0), set()))
+
+    def _phase_rows(self, map_id: int) -> list[dict]:
+        """spell_area rows on map_id's areas whose aura gives a phase, with those phases."""
+        spells, _ = self._phase_data()
+        areas = {a for a, x in getattr(self.fs, "game").areas.items() if x.get("map") == map_id} \
+            if getattr(self.fs, "game", None) else set()
+        if not areas or not spells:
+            return []
+        rows = self._q("SELECT spell, area, quest_start, quest_end, racemask, gender, quest_start_status, "
+                       "quest_end_status FROM spell_area WHERE area IN (" + ",".join(str(a) for a in areas) + ")")
+        out = []
+        for r in rows:
+            ph = spells.get(int(r["spell"]))
+            if ph:
+                out.append({**{k: int(v or 0) for k, v in r.items()}, "phases": ph})
+        return out
+
+    @staticmethod
+    def _row_on(r: dict, states: dict, ch: dict) -> bool:
+        if r["racemask"] and not r["racemask"] & (1 << (ch["race"] - 1)):
+            return False
+        if r["quest_start"] and not QS_BIT[states.get(r["quest_start"], "none")] & r["quest_start_status"]:
+            return False
+        if r["quest_end"] and not QS_BIT[states.get(r["quest_end"], "none")] & r["quest_end_status"]:
+            return False
+        return True
+
+    def _phase_prereqs(self, quest_id: int, ch: dict, order: list, seen: set, assisted: list) -> None:
+        """A quest's giver or ender may be in a phase that only an earlier quest of another chain turns on
+        (spell_area): add that quest, so the character sees the NPC as a player at this point of the story would."""
+        targets = []
+        for table, status in (("creature_queststarter", "none"), ("creature_questender", "complete")):
+            for e in [int(r["id"]) for r in self._q(f"SELECT id FROM {table} WHERE quest = %s", (quest_id,))]:
+                sp = self._spawns(e, limit=1)
+                if sp:
+                    targets.append((e, sp[0], status))
+                    break
+        for entry, sp, status in targets:
+            # the NPC counts as seen if any of its spawns on that map is: a default-phase spawn (no phase,
+            # or 169) is left alone, the others give the phases one of which the character needs
+            need: set[int] = set()
+            for x in self._spawns(entry, (sp["map"], sp["x"], sp["y"]), limit=50):
+                if int(x["map"]) != int(sp["map"]):
+                    continue
+                ph = self._spawn_phases(int(x["guid"]))
+                if not ph or DEFAULT_PHASE in ph:
+                    need = set()
+                    break
+                need |= ph
+            if not need:
+                continue
+            rows = self._phase_rows(int(sp["map"]))
+            if not rows:
+                continue
+
+            def states() -> dict:
+                st = {pid: ("rewarded" if rw else "incomplete") for pid, rw in order}
+                st[quest_id] = status
+                return st
+            if any(r["phases"] & need and self._row_on(r, states(), ch) for r in rows):
+                continue
+            for r in sorted(rows, key=lambda r: -r["quest_start"]):
+                if not (r["phases"] & need) or not r["quest_start"] or r["quest_start"] == quest_id:
+                    continue
+                if r["quest_start_status"] & QS_BIT["rewarded"]:
+                    add = (r["quest_start"], True)
+                elif r["quest_start_status"] & (QS_BIT["incomplete"] | QS_BIT["complete"]):
+                    add = (r["quest_start"], False)
+                else:
+                    continue
+                trial = {**states(), add[0]: "rewarded" if add[1] else "incomplete"}
+                if not self._row_on(r, trial, ch):
+                    continue
+                if add[0] not in seen:
+                    seen.add(add[0])
+                    self._prereqs(add[0], ch, order, seen, 0)
+                    order.append(add)
+                assisted.append(f"earlier quest {add[0]} given by GM: it turns on phase "
+                                f"{sorted(r['phases'] & need)} (spell {r['spell']}) that NPC {entry} is in")
+                break
+            else:
+                assisted.append(f"NPC {entry} is in phase {sorted(need)}, and no spell_area row on its map "
+                                "turns that on for this quest")
 
     def _prereqs(self, quest_id: int, ch: dict, order: list, seen: set, depth: int) -> None:
         """Append (quest, must_reward) for everything quest_id needs, deepest first."""
@@ -158,7 +282,9 @@ class QuestGen:
         # class or race: the version this character can take). .quest add refuses a quest whose own
         # prerequisites are missing, so each one's prerequisites come first.
         order: list[tuple[int, bool]] = []
-        self._prereqs(quest_id, ch, order, {quest_id}, 0)
+        seen = {quest_id}
+        self._prereqs(quest_id, ch, order, seen, 0)
+        self._phase_prereqs(quest_id, ch, order, seen, assisted)
         for pid, reward in order:
             steps += self._add_quest(pid)
             if reward:
@@ -246,6 +372,12 @@ class QuestGen:
     def save(self, sc: dict) -> str:
         self.folder.mkdir(parents=True, exist_ok=True)
         p = self.folder / f"{sc['name']}.json"
+        try:   # keep what was added to the old one by hand: the fork PRs it tests (tick_testing.py)
+            prs = json.loads(p.read_text(encoding="utf-8")).get("prs")
+        except (OSError, ValueError):
+            prs = None
+        if prs and "prs" not in sc:
+            sc = {**sc, "prs": prs}
         p.write_text(json.dumps(sc, indent=1), encoding="utf-8")
         return str(p)
 
