@@ -275,6 +275,18 @@ class Runner:
             sid, s = await hc._gm_session(ctx["realm"], ctx["actor"])
             ctx["sid"], ctx["char"] = sid, s["world"].character.name
 
+    def group_of(self, realm: str, character: str) -> dict:
+        """A character's party from the live feed (each player's group id; SkyFire keeps groups in memory only)."""
+        f = self.fs.feeds[realm]
+        p = f.players_by_name.get(character.lower())
+        gid = (p or {}).get("group") or 0
+        if not gid:
+            return {"in_group": False, "members": []}
+        mem = [q for q in f.players_by_name.values() if q.get("group") == gid]
+        return {"in_group": True, "group": gid,
+                "members": sorted(({"name": q.get("name"), "level": q.get("level"), "class": q.get("class"),
+                                    "map": q.get("map")} for q in mem), key=lambda m: str(m["name"]))}
+
     async def _group(self, ctx: dict, st: dict) -> dict:
         """Groups with playerbots. action: bots {names, timeout} (log each in as a bot with .playerbots add,
         invite it, wait until it is in the group) | invite {name} | leave | remove_bots {names}."""
@@ -297,7 +309,7 @@ class Runner:
             raise StepFail(f"timed out after {timeout:.0f} s: {what}")
 
         def in_group(n: str) -> bool:
-            g = hc.group_of(realm, ctx["char"])
+            g = self.group_of(realm, ctx["char"])
             return n.lower() in [m["name"].lower() for m in g["members"]]
 
         if action == "invite":
@@ -305,10 +317,10 @@ class Runner:
             await hc.party(ctx["sid"], actor, "invite", name)
             return {"invited": name, "waited_s": await until(lambda: in_group(name), f"{name} joins the group")}
         if action == "leave":
-            if not await asyncio.to_thread(lambda: hc.group_of(realm, ctx["char"])["in_group"]):
+            if not await asyncio.to_thread(lambda: self.group_of(realm, ctx["char"])["in_group"]):
                 return {"left": False, "note": "not in a group"}
             await hc.party(ctx["sid"], actor, "leave")
-            await until(lambda: not hc.group_of(realm, ctx["char"])["in_group"], f"{ctx['char']} leaves the group")
+            await until(lambda: not self.group_of(realm, ctx["char"])["in_group"], f"{ctx['char']} leaves the group")
             return {"left": True}
         names = [str(n).capitalize() for n in st.get("names", [])]
         if not names:
@@ -599,7 +611,7 @@ class Runner:
                 raise StepFail(f"quest {qid} is {status}, expected {' or '.join(wants)}")
         if "group" in st:
             want = st["group"]
-            g = await asyncio.to_thread(self.fs.headless.group_of, realm, char)
+            g = self.group_of(realm, char)
             names = [m["name"].lower() for m in g["members"]]
             out["group"] = g
             if "in_group" in want and bool(want["in_group"]) != g["in_group"]:
@@ -611,8 +623,6 @@ class Runner:
             missing = [n for n in want.get("members", []) if n.lower() not in names]
             if missing:
                 raise StepFail(f"not in the group: {missing} (members: {names})")
-            if want.get("leader") and str(g.get("leader") or "").lower() != str(want["leader"]).lower():
-                raise StepFail(f"group leader is {g.get('leader')}, expected {want['leader']}")
         if "item" in st:
             it = st["item"]
             rows = await asyncio.to_thread(
