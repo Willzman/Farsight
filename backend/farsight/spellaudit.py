@@ -499,7 +499,7 @@ class SpellAudit:
         if combo:
             rec["needs_combo"] = True
         w = hc._acting(sid)["world"]
-        ev0 = w.event_count()
+        ev0 = w.event_count
         dur = data.duration_ms(spid, a["level"])
         rec["duration_ms"] = dur
         for i in range(a["casts"]):
