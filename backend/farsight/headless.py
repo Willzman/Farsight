@@ -106,7 +106,7 @@ class HeadlessClients:
         out = {"id": sid, "closed": True, "reason": reason}
         try:
             if w.state == "in_world":
-                out["logout"] = await w.logout()
+                out["logout"] = await self._logout(s)
         except Exception as e:  # noqa: BLE001
             out["logout_error"] = str(e)
         await w.close()
@@ -364,12 +364,38 @@ class HeadlessClients:
         return {"sent": True, "channel": channel}
 
     async def logout(self, sid: int, actor: str) -> dict:
-        w = self._get(sid)["world"]
-        try:
-            res = await w.logout()
-        except (WorldError, ValueError) as e:
-            raise ClientError(str(e)) from e
+        res = await self._logout(self._get(sid))
         self.store.audit(actor, "client_logout", {"session": sid})
+        return res
+
+    async def _logout(self, s: dict) -> dict:
+        w = s["world"]
+        tries = 0
+        while True:
+            try:
+                res = await w.logout()
+                break
+            except WorldError as e:
+                # refused (in combat: creatures brought back by .respawn attack the test character; or falling).
+                # On the DEV realm, for Farsight's own GM-session characters: stop combat and try again, then kick.
+                tries += 1
+                cmds = getattr(self, "commands", None)
+                name = w.character.name if w.character else None
+                if ("logout refused" not in str(e) or not cmds or not name or s["owner"] or s["remote"]
+                        or s["realm"] != self.cfg.devtools_realm or tries > 3):
+                    raise ClientError(str(e)) from e
+                cmd = f"combatstop {name}" if tries < 3 else f"kick {name}"
+                await asyncio.to_thread(cmds.run, "farsight", s["realm"], cmd, True, "logout")
+                if tries == 3:     # kicked: wait for the server to drop the connection
+                    for _ in range(40):
+                        if w.state != "in_world":
+                            break
+                        await asyncio.sleep(0.5)
+                    res = {"logged_out": True, "kicked": True}
+                    break
+                await asyncio.sleep(2)
+            except ValueError as e:
+                raise ClientError(str(e)) from e
         return res
 
     async def close(self, sid: int) -> dict:
@@ -920,12 +946,18 @@ class HeadlessClients:
             s = self.sessions[sid]
             if s["world"].state == "in_world":
                 await self.logout(sid, actor)
+            if s["world"].state != "char_select":     # kicked out of a refused logout: start over
+                await self._close(sid, "kicked after a refused logout")
+                return await self._gm_session(realm, actor, character, new)
             return sid, s
         s = self.sessions[sid]
         w = s["world"]
         want = character or (w.character.name if w.state == "in_world" and w.character else self.cfg.client_gm_character)
         if w.state == "in_world" and w.character and w.character.name.lower() != want.lower():
             await self.logout(sid, actor)
+            if w.state != "char_select":
+                await self._close(sid, "kicked after a refused logout")
+                return await self._gm_session(realm, actor, character, new)
         if w.state == "char_select":
             await self.enter(sid, actor, want)
         return sid, s

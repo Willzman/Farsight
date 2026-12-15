@@ -62,6 +62,7 @@ class Farsight:
         self.datachecks = DataChecks(cfg, self.names, self.store, self.game, self.clientdata)
         self.headless = HeadlessClients(cfg, self.store, self.names)
         self.headless.clientdata = self.clientdata
+        self.headless.commands = self.commands     # DEV: stop combat / kick when a test character's logout is refused
         self.charsaves = CharSaves(self)
         self.headless.charsaves = self.charsaves   # frees a slot when the test accounts are full
         self.audit = SpellAudit(self)

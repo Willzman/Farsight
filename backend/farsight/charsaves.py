@@ -47,6 +47,11 @@ class CharSaves:
             ".account a ON a.id = c.account WHERE c.name = %s AND c.deleteDate IS NULL", (name,))
         return rows[0] if rows else None
 
+    def _guid_owner(self, realm: str, guid: int) -> str | None:
+        rows = self.fs.names.query(self.cfg.realms[realm].characters_db,
+                                   "SELECT name FROM characters WHERE guid = %s", (guid,))
+        return rows[0]["name"] if rows else None
+
     def _own(self, username: str | None) -> bool:
         return (username or "").upper() in self.fs.headless._gm_files()
 
@@ -164,10 +169,14 @@ class CharSaves:
         meta = json.loads(dump.with_suffix(".json").read_text(encoding="utf-8"))
         async with self.lock:
             r = await asyncio.to_thread(self._row, realm, meta["name"])
-            if r and r["guid"] != meta["guid"]:
-                raise SaveError(f"{meta['name']} now has guid {r['guid']}, the save has {meta['guid']}; not touching it")
             if r and not self._own(r["username"]):
                 raise SaveError(f"{meta['name']} is no longer on Farsight's GM test accounts")
+            # another guid (e.g. the nightly sweep restored an older DEV snapshot): it is still Farsight's own
+            # test character, and the save is what the test wants, so it is replaced like any restore
+            guid = int(meta["guid"])
+            taken = await asyncio.to_thread(self._guid_owner, realm, guid)
+            if taken and taken.lower() != meta["name"].lower():
+                guid = 0          # the save's guid belongs to another character there: load under a new one
             if not self._own(meta["username"]):
                 raise SaveError(f"the save belongs to account {meta['username']}, not one of Farsight's")
             t0 = time.monotonic()
@@ -187,14 +196,13 @@ class CharSaves:
                     if "deleted" not in out.lower():
                         raise SaveError(f"character erase: {out.strip()[:200]}")
                 account = meta["account"]
-                out = await asyncio.to_thread(self._ra, actor, realm,
-                                              f"pdump load {tmp} {account} {meta['name']} {meta['guid']}")
+                load = f"pdump load {tmp} {account} {meta['name']}" + (f" {guid}" if guid else "")
+                out = await asyncio.to_thread(self._ra, actor, realm, load)
                 if "max amount" in out.lower():
                     # the account is full: make room by erasing another saved quest-test character there
                     gone = await asyncio.to_thread(self._evict_sync, actor, realm, [meta["username"]])
                     if gone:
-                        out = await asyncio.to_thread(self._ra, actor, realm,
-                                                      f"pdump load {tmp} {account} {meta['name']} {meta['guid']}")
+                        out = await asyncio.to_thread(self._ra, actor, realm, load)
                 if "max amount" in out.lower():
                     raise SaveError(f"account {meta['username']} is full: {out.strip()[:200]}")
                 if "success" not in out.lower():
@@ -202,7 +210,7 @@ class CharSaves:
                 # the load is committed in the background and can still fail: check it really came back
                 for _ in range(30):
                     r2 = await asyncio.to_thread(self._row, realm, meta["name"])
-                    if r2 and r2["guid"] == meta["guid"]:
+                    if r2 and (r2["guid"] == guid or (not guid and r2["guid"] != (r or {}).get("guid"))):
                         break
                     await asyncio.sleep(0.5)
                 else:
@@ -210,8 +218,19 @@ class CharSaves:
                                     "DBErrors.log has the reason); the dump is kept, restore again once fixed")
             finally:
                 (self._bin() / tmp).unlink(missing_ok=True)
-            self.fs.store.audit(actor, "charsave_restore", {"realm": realm, "name": meta["name"], "label": label})
-            return {"restored": True, "name": meta["name"], "label": label, "guid": meta["guid"],
+            if r2["guid"] != meta["guid"]:
+                # loaded under a new guid: the save's metadata follows, so the next restore matches it
+                for mp in (self.dir / meta["name"].lower()).glob("*.json"):
+                    try:
+                        m = json.loads(mp.read_text(encoding="utf-8"))
+                        if m.get("guid") == meta["guid"]:
+                            m["guid"] = r2["guid"]
+                            mp.write_text(json.dumps(m, indent=1), encoding="utf-8")
+                    except (OSError, ValueError):
+                        pass
+            self.fs.store.audit(actor, "charsave_restore", {"realm": realm, "name": meta["name"], "label": label,
+                                                            "guid": r2["guid"], "save_guid": meta["guid"]})
+            return {"restored": True, "name": meta["name"], "label": label, "guid": r2["guid"],
                     "level": r2["level"], "map": r2["map"],
                     "pos": [round(r2["position_x"], 1), round(r2["position_y"], 1), round(r2["position_z"], 1)],
                     "seconds": round(time.monotonic() - t0, 1)}
