@@ -68,7 +68,7 @@ def parse_aura_update(data: bytes) -> dict:
 
 
 def spawn_of(guid: int) -> tuple[int, int] | None:
-    """(spawn, entry) of a creature guid (high 0xF13, entry in bits 32-51), else None."""
-    if guid >> 52 == 0xF13:
+    """(spawn, entry) of a creature or vehicle guid (high 0xF13 / 0xF15, entry in bits 32-51), else None."""
+    if guid >> 52 in (0xF13, 0xF15):
         return guid & 0xFFFFFFFF, (guid >> 32) & 0xFFFFF
     return None

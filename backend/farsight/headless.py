@@ -707,7 +707,9 @@ class HeadlessClients:
         r = rows[0]
         if r["map"] != p.get("map"):
             raise ClientError(f"creature spawn {r['guid']} is on map {r['map']}, not the character's")
-        guid = (r["guid"] & 0xFFFFFFFF) | ((r["id"] & 0xFFFFF) << 32) | (0xF13 << 52)
+        veh = self.names.query(db, "SELECT VehicleId FROM creature_template WHERE entry = %s", (r["id"],))
+        high = 0xF15 if veh and veh[0]["VehicleId"] else 0xF13      # a creature with a vehicle kit has a vehicle guid
+        guid = (r["guid"] & 0xFFFFFFFF) | ((r["id"] & 0xFFFFF) << 32) | (high << 52)
         dist = ((r["x"] - p["x"]) ** 2 + (r["y"] - p["y"]) ** 2 + (r["z"] - p["z"]) ** 2) ** 0.5
         return guid, {"spawn": r["guid"], "entry": r["id"], "spawn_pos": {"x": r["x"], "y": r["y"], "z": r["z"]},
                       "distance": round(dist, 1)}
@@ -729,6 +731,27 @@ class HeadlessClients:
         if r.status_code != 200:
             raise ClientError(f"path query: {r.status_code} {r.text[:200]}")
         return r.json()
+
+    async def _npc_live(self, realm: str, w, spawn: int | None, entry: int | None) -> tuple[int, dict]:
+        """_npc, then the guid of the creature the character really sees: several phased copies of an NPC
+        often stand on one spot (one per phase), and only the one in the character's phase answers."""
+        guid, info = await asyncio.to_thread(self._npc, realm, w, spawn, entry)
+        try:
+            u = (await self.units(realm, w.character.guid, info["entry"], 60)).get("units", [])
+        except (ClientError, ValueError, KeyError):
+            return guid, info
+        sp = info["spawn_pos"]
+        same = [x for x in u if x.get("spawn") == info["spawn"]]
+        if not same:
+            # the chosen spawn is not visible: a visible copy on the same spot, or (by entry) the nearest one
+            same = [x for x in u if abs(x["pos"][0] - sp["x"]) < 1 and abs(x["pos"][1] - sp["y"]) < 1] \
+                or ([] if spawn else sorted(u, key=lambda x: x.get("dist", 0)))
+        if same:
+            x = same[0]
+            guid = int(x["guid"])
+            if x.get("spawn") and x["spawn"] != info["spawn"]:
+                info = {**info, "spawn": x["spawn"], "visible_copy_of": info["spawn"]}
+        return guid, info
 
     async def units(self, realm: str, char_guid: int, entry: int | None = None, radius: float = 50) -> dict:
         """mod-farsight GET /v1/units: live creatures near an online character, with their in-map guids
@@ -776,7 +799,7 @@ class HeadlessClients:
                        approach: bool = False) -> dict:
         s = self._acting(sid)
         w = s["world"]
-        guid, info = await asyncio.to_thread(self._npc, s["realm"], w, spawn, entry)
+        guid, info = await self._npc_live(s["realm"], w, spawn, entry)
         if approach and info["distance"] > 4:
             sp = info["spawn_pos"]
             f = (info["distance"] - 3) / info["distance"]
@@ -836,7 +859,7 @@ class HeadlessClients:
         w = s["world"]
         target = 0
         if target_spawn:
-            target, info = await asyncio.to_thread(self._npc, s["realm"], w, target_spawn, None)
+            target, info = await self._npc_live(s["realm"], w, target_spawn, None)
             if face:
                 await self._face_point(w, info["spawn_pos"])   # turn to it first, as a player would
         elif target_self:
