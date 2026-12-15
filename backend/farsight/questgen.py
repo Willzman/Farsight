@@ -33,6 +33,9 @@ CLASSES = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 6: 
            8: "Mage", 9: "Warlock", 10: "Monk", 11: "Druid"}
 ALLIANCE = [1, 3, 4, 7, 11, 22, 25]
 HORDE = [2, 5, 6, 8, 9, 10, 26]
+# starting zones only one race plays: Wandering Isle (pandaren), Kezan and the Lost Isles (goblin),
+# Gilneas and Gilneas City (worgen)
+ZONE_RACES = {5736: (24, 25, 26), 4737: (9,), 4720: (9,), 4714: (22,), 4755: (22,)}
 # a class every race can be (warrior; monk for pandaren is fine too)
 MAX_KILLS = 12
 OBJ = {0: "kill", 1: "item", 2: "gameobject", 3: "talk", 4: "currency", 5: "spell", 6: "reputation",
@@ -247,6 +250,11 @@ class QuestGen:
         races, classes = int(q["RequiredRaces"] or 0), int(q["RequiredClasses"] or 0)
         level = max(int(q["MinLevel"] or 1), 1)
         ok_race = [r for r in RACES if not races or races & (1 << (r - 1))]
+        # one-race starting zones: their quests often list no race, but only that race is ever there
+        # (a human sent in finds the NPCs in phases it never gets)
+        only = ZONE_RACES.get(int(q.get("ZoneOrSort") or 0))
+        if only and any(r in only for r in ok_race):
+            ok_race = [r for r in ok_race if r in only]
         ok_class = [c for c in CLASSES if not classes or classes & (1 << (c - 1))]
         if not ok_race or not ok_class:
             raise GenError(f"no race/class can take quest {q['Id']} (races {races}, classes {classes})")
