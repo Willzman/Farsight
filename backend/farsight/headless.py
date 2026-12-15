@@ -381,8 +381,15 @@ class HeadlessClients:
                 tries += 1
                 cmds = getattr(self, "commands", None)
                 name = w.character.name if w.character else None
-                if ("logout refused" not in str(e) or not cmds or not name or s["owner"] or s["remote"]
-                        or s["realm"] != self.cfg.devtools_realm or tries > 3):
+                own = cmds and name and not s["owner"] and not s["remote"] and s["realm"] == self.cfg.devtools_realm
+                if own and "timed out" in str(e):
+                    # the server dropped the request (the character is between maps after a far teleport and
+                    # stays stuck there): kick it and drop the connection, so the next test starts clean
+                    await asyncio.to_thread(cmds.run, "farsight", s["realm"], f"kick {name}", True, "logout")
+                    await w.close()
+                    res = {"logged_out": True, "kicked": True, "reason": str(e)}
+                    break
+                if "logout refused" not in str(e) or not own or tries > 3:
                     raise ClientError(str(e)) from e
                 cmd = f"combatstop {name}" if tries < 3 else f"kick {name}"
                 await asyncio.to_thread(cmds.run, "farsight", s["realm"], cmd, True, "logout")
