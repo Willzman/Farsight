@@ -72,6 +72,18 @@ class QuestGen:
             rows.sort(key=lambda r: (r["map"] != near[0], (r["x"] - near[1]) ** 2 + (r["y"] - near[2]) ** 2))
         return rows[:limit]
 
+    def _zone_maps(self, zone) -> set:
+        """Map of a zone (AreaTable.dbc: id, map), empty for a quest sort (negative) or unknown zone."""
+        if getattr(self, "_area_map", None) is None:
+            self._area_map = {}
+            try:
+                for r in Dbc(Path(self.cfg.dbc_dir).expanduser() / "AreaTable.dbc").rows():
+                    self._area_map[r[0]] = r[1]
+            except (OSError, ValueError):
+                pass
+        z = int(zone or 0)
+        return {self._area_map[z]} if z > 0 and z in self._area_map else set()
+
     @staticmethod
     def _go(sp: dict) -> str:
         return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
@@ -317,9 +329,15 @@ class QuestGen:
                 steps += [{"do": "gm", "command": f"quest complete {pid}"}, {"do": "gm", "command": f"quest reward {pid}"}]
             assisted.append(f"earlier quest {pid} given by GM")
         # accept
+        # a quest can list several givers; some rows are stray (a mob with dozens of spawns, an NPC on another
+        # continent). Prefer the giver with the fewest spawns (the named NPC), on the zone's map if one is.
         starters = [r["id"] for r in self._q("SELECT id FROM creature_queststarter WHERE quest = %s", (quest_id,))]
-        start_sp = next((s for e in starters for s in self._spawns(e, limit=1)), None)
-        start_entry = next((e for e in starters if self._spawns(e, limit=1)), None)
+        cands = [(e, self._spawns(e, limit=500)) for e in starters]
+        cands = [(e, sps) for e, sps in cands if sps]
+        maps = self._zone_maps(q["ZoneOrSort"])
+        cands.sort(key=lambda c: (not any(sp["map"] in maps for sp in c[1]), len(c[1])))
+        start_entry = cands[0][0] if cands else None
+        start_sp = (next((sp for sp in cands[0][1] if sp["map"] in maps), cands[0][1][0]) if cands else None)
         if start_sp:
             steps += self._talk(start_sp, start_entry) + [
                       {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True},   # auto-accept quests
@@ -360,12 +378,15 @@ class QuestGen:
         steps += [{"do": "sleep", "seconds": 1.5}, {"do": "check", "quest": {"id": quest_id, "status": "complete"}}]
         # turn in
         enders = [r["id"] for r in self._q("SELECT id FROM creature_questender WHERE quest = %s", (quest_id,))]
-        end_entry, end_sp = None, None
+        # the ender nearest the giver (a stray ender row can name an NPC on another continent)
+        end_entry, end_sp, best = None, None, None
         for e in enders:
             sp = self._spawns(e, near, limit=1)
             if sp:
-                end_entry, end_sp = e, sp[0]
-                break
+                d = ((sp[0]["map"] != near[0], (sp[0]["x"] - near[1]) ** 2 + (sp[0]["y"] - near[2]) ** 2)
+                     if near else (False, 0))
+                if best is None or d < best:
+                    end_entry, end_sp, best = e, sp[0], d
         if not end_sp:
             raise GenError(f"quest {quest_id} has no spawned creature to hand it in to (enders: {enders or 'none'})")
         steps += self._talk(end_sp, end_entry) + [
