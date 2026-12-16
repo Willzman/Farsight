@@ -92,23 +92,30 @@ class Nightly:
     def report(self, sid: int, done: dict) -> dict:
         """What changed: this sweep's runs against each scenario's previous finished run, and each audit against
         the previous finished audit of the same character and spec."""
-        runs = self.store.q("SELECT id, scenario, status FROM test_runs WHERE sweep = ? "
+        runs = self.store.q("SELECT id, scenario, status, error FROM test_runs WHERE sweep = ? "
                             "AND status IN ('pass','fail','error')", (sid,))
         scen = []
         for r in runs:
             prev = self.store.q("SELECT id, status FROM test_runs WHERE scenario = ? AND id < ? "
                                 "AND status IN ('pass','fail','error') ORDER BY id DESC LIMIT 1", (r["scenario"], r["id"]))
             if prev and prev[0]["status"] != r["status"]:
-                scen.append({"scenario": r["scenario"], "was": prev[0]["status"], "now": r["status"],
-                             "kind": "fixed" if r["status"] == "pass" else "regressed" if prev[0]["status"] == "pass"
-                             else "changed", "run": r["id"], "previous_run": prev[0]["id"]})
+                kind = "fixed" if r["status"] == "pass" else "regressed" if prev[0]["status"] == "pass" else "changed"
+                if kind == "regressed" and r["status"] == "error" and str(r["error"] or "").startswith("setup:"):
+                    # the test couldn't be set up (character restore, accounts): Farsight's problem, not the game's
+                    kind = "test_error"
+                scen.append({"scenario": r["scenario"], "was": prev[0]["status"], "now": r["status"], "kind": kind,
+                             "run": r["id"], "previous_run": prev[0]["id"]}
+                            | ({"error": str(r["error"])[:160]} if r["status"] != "pass" else {}))
             elif not prev and r["status"] != "pass":
                 scen.append({"scenario": r["scenario"], "was": None, "now": r["status"], "kind": "new_failure",
                              "run": r["id"]})
         audits = [self._audit_diff(aid) for aid in done.get("audits", [])]
         audits = [x for x in audits if x and x["spells"]]
         rep = {"sweep": sid, "t": now_ms(), "runs": len(runs), "quest_tests": len(done.get("quests", [])),
-               "audits": done.get("audits", []), "scenarios_changed": scen, "audits_changed": audits,
+               "audits": done.get("audits", []),
+               "counts": {k: sum(1 for x in scen if x["kind"] == k) for k in
+                          ("fixed", "regressed", "test_error", "changed", "new_failure")},
+               "scenarios_changed": scen, "audits_changed": audits,
                "changed": bool(scen or audits)}
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / f"{sid}.json").write_text(json.dumps(rep), encoding="utf-8")
@@ -161,7 +168,7 @@ class Nightly:
             ch["verdict"] = [o.get("verdict"), s.get("verdict")]
         if o.get("flag") != s.get("flag"):
             ch["flag"] = [o.get("flag"), s.get("flag")]
-        for kind in ("direct", "periodic"):
+        for kind in sorted(set(o.get("ratio") or {}) | set(s.get("ratio") or {})):
             a, b = (o.get("ratio") or {}).get(kind), (s.get("ratio") or {}).get(kind)
             if a and b and abs(a["ratio"] - b["ratio"]) >= RATIO_MOVE:
                 ch[f"ratio_{kind}"] = [a["ratio"], b["ratio"]]
