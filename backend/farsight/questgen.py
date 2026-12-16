@@ -220,7 +220,7 @@ class QuestGen:
 
     def _prereqs(self, quest_id: int, ch: dict, order: list, seen: set, depth: int) -> None:
         """Append (quest, must_reward) for everything quest_id needs, deepest first."""
-        if depth > 12 or len(order) > 30:
+        if depth > 80 or len(order) > 120:    # long story chains (Gilneas: ~60 quests before Liberation Day)
             return
         r = self._q("SELECT PrevQuestId FROM quest_template WHERE Id = %s", (quest_id,))
         prev = int(r[0]["PrevQuestId"] or 0) if r else 0
