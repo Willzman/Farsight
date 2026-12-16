@@ -585,6 +585,9 @@ class SpellAudit:
             rec["cooldown_haste"] = next(m["haste"] for m in mods if m.get("haste"))
         if combo:
             rec["needs_combo"] = True
+        if data.triggered(spid):
+            # what it triggers hits around the caster (Hellfire: 10 yards): stand next to the dummy
+            await hc.gm(realm, actor, MELEE_SPOT, 0, a["character"], 2)
         ev0 = w.event_count
         self._ev0 = ev0
         dur = data.duration_ms(spid, a["level"])
