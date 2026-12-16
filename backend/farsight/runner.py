@@ -428,6 +428,11 @@ class Runner:
                 w = self._world(ctx)
                 u = await hc.units(realm, w.character.guid, int(st["target_entry"]), float(st.get("radius", 80)))
                 alive = [x for x in u.get("units", []) if x["alive"]] or u.get("units", [])
+                if str(st["command"]).split()[0] in ("die", "damage"):
+                    # a creature that NPCs brought under half health gives a player no kill credit
+                    # (Creature::IsDamageEnoughForLootingAndReward): kill one out of combat or still healthy
+                    alive.sort(key=lambda x: (not x["alive"], float(x.get("hp_pct", 100)) < 50,
+                                              bool(x.get("in_combat")), float(x.get("dist", 0))))
                 if not alive or (not alive[0]["alive"] and str(st["command"]).split()[0] in ("die", "damage")):
                     raise StepFail(f"no live creature {st['target_entry']} within {st.get('radius', 80)} yards")
                 target = int(alive[0]["guid"])
@@ -632,11 +637,15 @@ class Runner:
         realm = ctx["realm"]
         f = self.fs.feeds[realm]
         timeout = max(0.0, min(float(st.get("timeout", 30)), 600))
-        if "aura" in st:
+        if "aura" in st or "quest" in st:
+            # poll until the aura (or the quest status, e.g. a scripted event completing it) is there
             t0 = time.monotonic()
             last = None
             while True:
                 try:
+                    if "quest" in st:
+                        res = (await self._check(ctx, {"quest": st["quest"]}))["quest"]
+                        return {"matched": True, "waited_s": round(time.monotonic() - t0, 1), "quest": res}
                     res = self._aura(ctx, st["aura"])
                     return {"matched": True, "waited_s": round(time.monotonic() - t0, 1), "aura": res}
                 except StepFail as e:

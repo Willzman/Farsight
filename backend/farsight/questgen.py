@@ -171,6 +171,11 @@ class QuestGen:
                 if sp:
                     targets.append((e, sp[0], status))
                     break
+        # creatures to kill too (Lost Isles: Gaahl of 24945 is only in phase 182, which 24929 turns on)
+        for r in self._q("SELECT objectId FROM quest_objective WHERE questId = %s AND type = 0", (quest_id,)):
+            sp = self._spawns(int(r["objectId"]), limit=1)
+            if sp:
+                targets.append((int(r["objectId"]), sp[0], "incomplete"))
         for entry, sp, status in targets:
             # the NPC counts as seen if any of its spawns on that map is: a default-phase spawn (no phase,
             # or 169) is left alone, the others give the phases one of which the character needs
@@ -284,32 +289,39 @@ class QuestGen:
         ok_class = [c for c in CLASSES if not classes or classes & (1 << (c - 1))]
         if not ok_race or not ok_class:
             raise GenError(f"no race/class can take quest {q['Id']} (races {races}, classes {classes})")
+        # gender-only quests (a CONDITION_GENDER on taking it: 0 male, 1 female)
+        g = self._q("SELECT ConditionValue1 AS v, NegativeCondition AS n FROM conditions "
+                    "WHERE SourceTypeOrReferenceId = 19 AND SourceEntry = %s AND ConditionTypeOrReference = 20",
+                    (q["Id"],))
+        gender = (int(g[0]["v"]) ^ int(g[0]["n"] or 0)) & 1 if g else 0
         if 1 in ok_race and 1 in ok_class:
-            return {"name": "Fsquest", "race": 1, "class": 1, "level": level}
+            return {"name": "Fsquest" + ("f" if gender else ""), "race": 1, "class": 1, "level": level,
+                    **({"gender": 1} if gender else {})}
         # an existing quest test character that fits (accounts hold 11 characters each), lowest level first
         try:
             have = self.fs.names.query(self.cfg.realms[self.cfg.devtools_realm].characters_db,
                                        "SELECT name, race, class, level FROM characters WHERE name LIKE 'Fq%%' "
-                                       "AND deleteDate IS NULL ORDER BY level", ())
+                                       "AND deleteDate IS NULL AND gender = %s ORDER BY level", (gender,))
         except Exception:  # noqa: BLE001
             have = []
         for h in have:
             # (its level doesn't matter: every run restores its low-level baseline save first)
             if int(h["race"]) in ok_race and int(h["class"]) in ok_class:
                 lv = max(level, 55) if int(h["class"]) == 6 else level
-                return {"name": h["name"], "race": int(h["race"]), "class": int(h["class"]), "level": lv}
+                return {"name": h["name"], "race": int(h["race"]), "class": int(h["class"]), "level": lv,
+                        **({"gender": 1} if gender else {})}
         race = next((r for r in ok_race if r in ALLIANCE), ok_race[0])
         cls = next((c for c in ok_class if c in (1, 2, 3, 8, 5)), ok_class[0])
         if race in (24, 25, 26) and cls not in (1, 3, 4, 5, 7, 8, 10):
             cls = 1
-        name = ("Fq" + RACES[race][:5] + CLASSES[cls][:4]).capitalize()[:12]
+        name = ("Fq" + RACES[race][:5] + CLASSES[cls][:4]).capitalize()[:11 if gender else 12] + ("f" if gender else "")
         if cls == 6:
             level = max(level, 55)        # death knights start at 55
-        return {"name": name, "race": race, "class": cls, "level": level}
+        return {"name": name, "race": race, "class": cls, "level": level, **({"gender": 1} if gender else {})}
 
     def generate(self, quest_id: int) -> dict:
         qs = self._q("SELECT Id, Title, Level, MinLevel, RequiredRaces, RequiredClasses, PrevQuestId, ZoneOrSort, "
-                     "Flags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain FROM quest_template WHERE Id = %s", (quest_id,))
+                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain FROM quest_template WHERE Id = %s", (quest_id,))
         if not qs:
             raise LookupError(f"no quest {quest_id}")
         q = qs[0]
@@ -392,6 +404,14 @@ class QuestGen:
                 assisted.append(f"objective {o['index']} ({kind} {obj} x{n}"
                                 + (f", {o['description']}" if o["description"] else "") + "): completed by GM")
                 need_complete = True
+        if int(q.get("SpecialFlags") or 0) & 2 and not need_complete:
+            # QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT: an area trigger (exploration), or a script completing it
+            # (a timed event: survive the waves, ride the vehicle to the end, ...)
+            if self._q("SELECT 1 FROM areatrigger_involvedrelation WHERE quest = %s LIMIT 1", (quest_id,)):
+                assisted.append("exploration objective (area trigger): completed by GM")
+                need_complete = True
+            elif not objectives:
+                steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
         if need_complete:
             steps.append({"do": "gm", "command": f"quest complete {quest_id}"})
         steps += [{"do": "sleep", "seconds": 1.5}, {"do": "check", "quest": {"id": quest_id, "status": "complete"}}]
