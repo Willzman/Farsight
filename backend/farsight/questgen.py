@@ -91,8 +91,12 @@ class QuestGen:
         if not r:
             return False
         name = str(r[0]["name"] or "")
-        return bool(int(r[0]["unit_flags"] or 0) & 0x02000000) or bool(
-            re.search(r"\b(credit|target|bunny|trigger)\b", name, re.I))
+        if int(r[0]["unit_flags"] or 0) & 0x02000000 or re.search(r"\b(credit|target|bunny|trigger)\b", name, re.I):
+            return True
+        # its own SmartAI gives the credit (action 33 for its entry: a sparring partner that yields at 1 hp, a
+        # guest pleased by a spell, a sailor carried to safety): a GM kill can't count
+        return bool(self._q("SELECT 1 FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 "
+                            "AND action_type = 33 AND action_param1 = %s LIMIT 1", (entry, entry)))
 
     @staticmethod
     def _go(sp: dict) -> str:
@@ -367,7 +371,7 @@ class QuestGen:
                 sps = self._spawns(obj, near, limit=n)
                 if sps and self._credit_only(obj):
                     assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): a credit marker "
-                                    "(not selectable), given by a scripted event: completed by GM")
+                                    "or scripted credit (not a kill): completed by GM")
                     need_complete = True
                     continue
                 if sps and n <= MAX_KILLS:
