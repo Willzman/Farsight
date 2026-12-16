@@ -37,7 +37,7 @@ log = logging.getLogger("farsight.runner")
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "gossip", "quest", "cast", "equip",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group")
-MAX_STEPS = 200
+MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
 
