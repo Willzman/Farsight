@@ -2,8 +2,8 @@
 # Secrets are never written here: every token/password is read from a file (mode 600).
 
 [server]
-# Addresses to listen on: localhost and the ZeroTier IP only, never 0.0.0.0.
-bind = ["127.0.0.1", "10.147.19.198"]
+# Addresses to listen on: localhost, the ZeroTier IP and the LAN IP, never 0.0.0.0 (private addresses only).
+bind = ["127.0.0.1", "10.147.19.198", "192.168.1.205"]
 port = 80
 data_dir = "/home/william/farsight/var"
 admin_token_file = "/home/william/farsight-secrets/admin.token"

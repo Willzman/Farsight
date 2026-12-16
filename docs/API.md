@@ -39,8 +39,8 @@ Example event:
 
 ## Backend API and CLI (Phase 2)
 
-Served by `farsight-backend` on port 80 of `127.0.0.1` and the ZeroTier IP only
-(`http://farsight.home.arpa`). Phase 2 has one role: **admin**, with the token in
+Served by `farsight-backend` on port 80 of `127.0.0.1`, the ZeroTier IP and the home LAN IP (192.168.1.205)
+(`http://farsight.home.arpa` over ZeroTier, `http://192.168.1.205` on the LAN). Phase 2 has one role: **admin**, with the token in
 `~/farsight-secrets/admin.token` on the server (`Authorization: Bearer <token>`; wrong or missing →
 401). Logins and the player role come in Phase 4. Every realm-scoped response carries
 `realm`, `data_age_s` (seconds since the last snapshot) and `stale` (feed down or data older than 5 s).
