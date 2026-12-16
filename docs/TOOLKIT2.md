@@ -97,8 +97,9 @@ DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout
   `Unit::CalcArmorReducedDamage`); finishers add the per-combo-point value for 5 points. The DB's
   `spell_bonus_data` attack power coefficient is compared for physical spells too. Band: 0.5-2.5 (the saved
   attack power has no buffs or multipliers).
-- **Cooldown end.** For cooldowns up to 30 s: a cast 1.5 s before the client-data cooldown ends must be
-  refused and one 0.5 s after it must go (the server keeps cooldowns in whole seconds).
+- **Cooldown end.** For cooldowns up to 30 s: a cast 1.5 s before the expected cooldown ends must be
+  refused and one 0.5 s after it must go (the server keeps cooldowns in whole seconds). If the first probe
+  already goes, it started a new cooldown, so the record says when it was over (`ended_by_s`) instead.
 - **Cost.** `.cheat power off`, full power, cast, `.fstest power show` at once: the drop against
   `SpellPower` (flat + per level + percent of the maximum). Paying more than the client data (beyond
   regeneration: 6 energy or focus, 2% of a mana cost) is flagged `cost`; paying less is a note (passives,
@@ -107,7 +108,20 @@ DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout
   `SpellDuration`; more than 1.5 s off is flagged `duration`. Combo-point spells are reported only.
 - **Ticks.** The last cast of a periodic spell (duration up to 25 s) waits out its whole duration; fewer
   than three quarters of the client-data tick count is flagged `ticks` (a dropped DoT).
-- Not done yet: proc checks and talent/glyph effects (Farsight issue #7 stays open for them).
+- **Talents, glyphs and passives (2026-12-16).** The expected cooldown, cost and duration follow the spell
+  modifiers (`SPELL_AURA_ADD_FLAT/PCT_MODIFIER`, ops duration/cooldown/cost) of the character's known passive
+  spells (talents, spec and class passives) and the auras on it (glyphs, buffs), matched by spell family and
+  class mask as `AuraEffect::IsAffectingSpell`; each spell lists them in `mods`. Examples: Shamanism takes
+  Chain Lightning's cooldown to 0, Spiritual Insight takes a second off the shocks, the warlock "Hotfix
+  Passive" doubles Fel Flame's cost. Spells under a haste cooldown aura (416 Sanctity of Battle, Fighting
+  Style; 347) may end their cooldown early (`cooldown_haste`). "Up to" costs (Ferocious Bite +25 energy,
+  Light of Dawn / Word of Glory / Eternal Flame up to 3 holy power) are allowed (`cost_check.up_to`).
+- **Haste and ticks.** A DoT/HoT with `SPELL_ATTR5_HASTE_AFFECT_DURATION` that lasts other than its client
+  duration is checked as n hasted ticks: fine when n is the base duration over the hasted period rounded to
+  the nearest tick (5.4.8), flagged when it is rounded down (SkyFire_548#709).
+- Damage a spell does to its caster (Hellfire) isn't compared; what it triggers each tick (Hellfire Effect)
+  is, under `ratio["triggered <id>"]`. The cooldown-end probe puts combo points back before each probe.
+- Not done yet: proc checks (Farsight issue #7 stays open for them).
 
 Results 2026-12-14 (DEV, `port/training-dummy-dots`): hunter Marksmanship: Arcane Shot 0.96, Aimed Shot
 1.05, Steady Shot 1.02, Scatter Shot 1.19, Chimera Shot 1.67 (in the band, but higher than the other shots;

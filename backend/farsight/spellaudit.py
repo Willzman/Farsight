@@ -31,6 +31,18 @@ log = logging.getLogger("farsight.audit")
 
 SCHOOL_DAMAGE, HEAL, APPLY_AURA = 2, 10, 6
 PERIODIC_DAMAGE, PERIODIC_HEAL = 3, 8
+PERIODIC_TRIGGER = (23, 226)             # SPELL_AURA_PERIODIC_TRIGGER_SPELL, _PERIODIC_DUMMY with a trigger spell
+TARGET_UNIT_CASTER = 1
+ADD_FLAT, ADD_PCT = 107, 108             # SPELL_AURA_ADD_FLAT_MODIFIER, SPELL_AURA_ADD_PCT_MODIFIER
+MOD_DURATION, MOD_COOLDOWN, MOD_COST = 1, 11, 14     # SpellModOp
+MOD_OPS = {MOD_DURATION: "duration", MOD_COOLDOWN: "cooldown", MOD_COST: "cost"}
+# SPELL_AURA_416 (melee haste: Sanctity of Battle, Fighting Style) and SPELL_AURA_MOD_SPELL_COOLDOWN_BY_HASTE
+# (spell haste): the cooldown of the spells they affect is shortened by haste (Player::AddSpellAndCategoryCooldowns)
+HASTE_COOLDOWN_AURAS = {416: "melee haste", 347: "spell haste"}
+ATTR5_HASTE_AFFECT_DURATION = 0x00002000   # haste shortens the tick period; the tick count is rounded
+# spells that take more than their listed cost when more is there: Ferocious Bite up to 25 more energy, Light of
+# Dawn, Word of Glory and Eternal Flame up to 3 holy power (tooltips: "consumes up to ...")
+EXTRA_COST = {22568: 25, 85222: 2, 85673: 2, 114163: 2}
 WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58: "weapon_damage",
                   121: "normalized_weapon_damage"}
 ATTR0_PASSIVE = 0x40
@@ -83,7 +95,7 @@ class SpellData:
             self.effects.setdefault(r[27], []).append({
                 "id": r[0], "effect": r[2], "aura": r[4], "period": r[5], "bp": r[6] - (1 << 32) if r[6] >= 1 << 31 else r[6],
                 "coef": f(r[7]), "per_combo": f(r[15]), "die": r[10] - (1 << 32) if r[10] >= 1 << 31 else r[10], "per_level": f(r[18]),
-                "index": r[28]})
+                "index": r[28], "mask": tuple(r[19:23]), "misc": _i(r[13]), "trigger": r[23], "target_a": r[25]})
         self.eff_scaling = {r[5]: (f(r[1]), f(r[2]), f(r[3])) for r in Dbc(d / "SpellEffectScaling.dbc").rows()}
         self.scaling = {r[0]: {"cast_min": _i(r[1]), "cast_max": _i(r[2]), "cast_max_level": _i(r[3]),
                                "class": _i(r[4]), "coef_base": f(r[5]), "coef_level_base": _i(r[6]), "max_level": r[7]}
@@ -97,6 +109,14 @@ class SpellData:
         self.misc_attr1 = {r[0]: r[4] for r in misc}
         self.misc_attr2 = {r[0]: r[5] for r in misc}
         self.misc_attr3 = {r[0]: r[6] for r in misc}
+        self.misc_attr5 = {r[0]: r[8] for r in misc}
+        # SpellClassOptions: spell family and class mask, which spell modifiers match against
+        self.class_opt = {r[0]: (r[6], tuple(r[2:6])) for r in Dbc(d / "SpellClassOptions.dbc").rows()}
+        # effects that change another spell's duration, cooldown or cost (SPELL_AURA_ADD_FLAT/PCT_MODIFIER),
+        # or shorten its cooldown by haste (auras 416 and 347)
+        self.modifiers = [dict(e, spell=sid) for sid, es in self.effects.items() for e in es
+                          if e["effect"] == APPLY_AURA and (e["aura"] in (ADD_FLAT, ADD_PCT) and e["misc"] in MOD_OPS
+                                                            or e["aura"] in HASTE_COOLDOWN_AURAS) and any(e["mask"])]
         self.school = {r[0]: r[25] for r in misc}
         self.duration_index = {r[0]: r[18] for r in misc}
         self.durations = {r[0]: (_i(r[1]), _i(r[2]), _i(r[3])) for r in Dbc(d / "SpellDuration.dbc").rows()}
@@ -123,6 +143,54 @@ class SpellData:
     def passive(self, sid: int) -> bool:
         sp = self.spell.get(sid)
         return bool(sp and self.misc_attr.get(sp["misc"], 0) & ATTR0_PASSIVE)
+
+    def family(self, sid: int) -> tuple[int, tuple]:
+        sp = self.spell.get(sid)
+        return self.class_opt.get(sp["class_opt"], (0, (0, 0, 0, 0))) if sp else (0, (0, 0, 0, 0))
+
+    def mods_for(self, sid: int, have: set[int]) -> list[dict]:
+        """The duration, cooldown and cost modifiers (and haste cooldown auras) that the spells in `have` (the
+        character's passives, talents and glyphs, and the auras on it) put on spell sid: same spell family and
+        a class mask bit in common, as AuraEffect::IsAffectingSpell."""
+        fam, mask = self.family(sid)
+        if not fam:
+            return []
+        out = []
+        for m in self.modifiers:
+            if m["spell"] not in have or self.family(m["spell"])[0] != fam:
+                continue
+            if not any(a & b for a, b in zip(m["mask"], mask)):
+                continue
+            if m["aura"] in HASTE_COOLDOWN_AURAS:
+                out.append({"spell": m["spell"], "name": self.spell[m["spell"]]["name"], "what": "cooldown",
+                            "haste": HASTE_COOLDOWN_AURAS[m["aura"]]})
+            else:
+                out.append({"spell": m["spell"], "name": self.spell[m["spell"]]["name"], "what": MOD_OPS[m["misc"]],
+                            "pct" if m["aura"] == ADD_PCT else "flat": m["bp"]})
+        return out
+
+    @staticmethod
+    def apply_mods(value: float, mods: list[dict], what: str) -> float:
+        """As Player::ApplySpellMod: (value + flat) x (1 + pct/100) for each percent modifier."""
+        flat = sum(m.get("flat", 0) for m in mods if m["what"] == what)
+        mul = 1.0
+        for m in mods:
+            if m["what"] == what and "pct" in m:
+                mul *= 1 + m["pct"] / 100
+        return max(0.0, (value + flat) * mul)
+
+    def haste_ticks(self, sid: int) -> bool:
+        """SPELL_ATTR5_HASTE_AFFECT_DURATION: haste shortens the tick period and the duration follows the ticks."""
+        sp = self.spell.get(sid)
+        return bool(sp and self.misc_attr5.get(sp["misc"], 0) & ATTR5_HASTE_AFFECT_DURATION)
+
+    def triggered(self, sid: int) -> list[tuple[int, dict]]:
+        """Damage effects of the spells this one triggers each tick (Hellfire -> Hellfire Effect 5857)."""
+        out = []
+        for e in self.effects.get(sid, []):
+            if e["effect"] == APPLY_AURA and e["aura"] in PERIODIC_TRIGGER and e["trigger"] in self.spell:
+                out += [(e["trigger"], t) for t in self.effects.get(e["trigger"], []) if t["effect"] == SCHOOL_DAMAGE]
+        return out
 
     def autorepeat(self, sid: int) -> bool:
         """Auto Shot, Shoot, Throw: started and repeated by the client, no single cast to measure."""
@@ -455,8 +523,14 @@ class SpellAudit:
         periodic = any(e["effect"] == APPLY_AURA for e in effs)
         weapon = any(e["effect"] in WEAPON_EFFECTS for e in effs)
         combo = 5 if data.needs_combo(spid) else 0
+        # damage a spell does to its caster (Hellfire burns the warlock too) isn't what is measured at the dummy
         exp = [dict(data.expected(spid, e, a["level"], sp_power, ap, combo), effect=e["index"],
-                    kind="periodic" if e["effect"] == APPLY_AURA else "direct") for e in effs if e["effect"] not in WEAPON_EFFECTS]
+                    kind="periodic" if e["effect"] == APPLY_AURA else "direct") for e in effs
+               if e["effect"] not in WEAPON_EFFECTS
+               and not (e["target_a"] == TARGET_UNIT_CASTER and e["effect"] != HEAL and e["aura"] != PERIODIC_HEAL)]
+        # what a channel or aura triggers each tick (Hellfire -> 5857) hits the dummy under the triggered spell's id
+        exp += [dict(data.expected(tid, t, a["level"], sp_power, ap, combo), effect=t["index"], kind="direct",
+                     spell=tid) for tid, t in data.triggered(spid)]
         if weapon:
             # weapon attacks: ranged spells use the ranged weapon (in the main hand slot in 5.4.8)
             hand = "off" if data.offhand(spid) else "main"
@@ -478,7 +552,7 @@ class SpellAudit:
             for e in exp:
                 c = float(r0["dot_bonus"] if e["kind"] == "periodic" else r0["direct_bonus"])
                 apc = float(r0["ap_dot_bonus"] if e["kind"] == "periodic" else r0["ap_bonus"])
-                if (c >= 0 or apc > 0) and e.get("from") != "weapon":
+                if (c >= 0 or apc > 0) and e.get("from") != "weapon" and "spell" not in e:
                     # an attack power coefficient replaces the client's for physical spells (their coef is AP)
                     if e["physical"]:
                         add = ((apc if apc >= 0 else e["coef"]) - e["coef"]) * ap * e.get("armor", 1.0)
@@ -494,15 +568,29 @@ class SpellAudit:
                 "SELECT ScriptName FROM spell_script_names WHERE spell_id IN (%s, %s)", (spid, -spid)))
         except Exception:  # noqa: BLE001
             scripted = False
+        w = hc._acting(sid)["world"]
+        # the character's talents, glyphs and passives (and the auras on it) that change this spell's duration,
+        # cooldown or cost: the expected values follow them, and the record lists them
+        mods = data.mods_for(spid, self._have(w))
+        cd_client = data.cooldown_ms(spid)
         rec = {"spell": spid, "name": data.spell[spid]["name"], "heal": heal, "periodic": periodic,
                "max_hp": (a.get("stats") or {}).get("max_hp"), "scripted": scripted,
-               "weapon": weapon, "expected": exp, "casts": [], "cooldown_ms": data.cooldown_ms(spid)}
+               "weapon": weapon, "expected": exp, "casts": [],
+               "cooldown_ms": round(data.apply_mods(cd_client, mods, "cooldown")) if cd_client else 0}
+        if mods:
+            rec["mods"] = mods
+        if rec["cooldown_ms"] != cd_client:
+            rec["cooldown_client_ms"] = cd_client
+        if any(m.get("haste") for m in mods):
+            rec["cooldown_haste"] = next(m["haste"] for m in mods if m.get("haste"))
         if combo:
             rec["needs_combo"] = True
-        w = hc._acting(sid)["world"]
         ev0 = w.event_count
         self._ev0 = ev0
         dur = data.duration_ms(spid, a["level"])
+        if dur > 0 and any(m["what"] == "duration" for m in mods):
+            rec["duration_client_ms"] = dur
+            dur = round(data.apply_mods(dur, mods, "duration"))
         rec["duration_ms"] = dur
         for i in range(a["casts"]):
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
@@ -550,6 +638,13 @@ class SpellAudit:
         self._verdict(rec)
         await asyncio.sleep(GCD_S)
         return rec
+
+    def _have(self, w) -> set[int]:
+        """Spells whose modifiers apply to the character now: its known passives (talents, spec and class
+        passives) and the auras on it (glyphs, buffs)."""
+        data = self.data
+        have = {s for s in getattr(w, "known_spells", set()) if data.passive(s)}
+        return have | {x.get("spell") for x in w.auras_on(w.character.guid) if x.get("spell")}
 
     async def _fill(self, a: dict, actor: str, target: int = 0, combo: bool = False) -> None:
         """Fill the character's power (.fstest power, mod-farsight-remote, DEV) and, with combo, put 5 combo
@@ -665,6 +760,8 @@ class SpellAudit:
                 if e.kind == "aura_applied" and e.data.get("spell") == spid and e.data.get("caster") == me
                 and e.data.get("ms")]
         exp = rec.get("duration_ms") or 0
+        periods = [e["period"] for e in data.effects.get(spid, []) if e["effect"] == APPLY_AURA
+                   and e["aura"] in (PERIODIC_DAMAGE, PERIODIC_HEAL) and e["period"]]
         if durs:
             obs = max(durs)
             chk = {"observed_ms": obs, "expected_ms": exp}
@@ -672,10 +769,10 @@ class SpellAudit:
                 # the event comes a moment after the server set the duration, and durations count down in 1 s
                 # steps on refresh; more than 1.5 s off is a difference
                 chk["ok"] = abs(obs - exp) <= 1500
+                if not chk["ok"] and periods and data.haste_ticks(spid):
+                    self._haste_duration(chk, obs, exp, periods[0])
             rec["duration_check"] = chk
         full = [c for c in rec["casts"] if c.get("full_duration")]
-        periods = [e["period"] for e in data.effects.get(spid, []) if e["effect"] == APPLY_AURA
-                   and e["aura"] in (PERIODIC_DAMAGE, PERIODIC_HEAL) and e["period"]]
         if full and periods and exp > 0:
             ticks = sum(x["hits"] for x in full[0].get("lines", []) if x["spell"] == spid and x["periodic"])
             want = exp // periods[0]
@@ -685,21 +782,58 @@ class SpellAudit:
                 chk["ok"] = ticks >= 0.75 * want
             rec["tick_check"] = chk
 
+    @staticmethod
+    def _haste_duration(chk: dict, obs: int, exp: int, period: int) -> None:
+        """A DoT/HoT whose ticks haste speeds up (SPELL_ATTR5_HASTE_AFFECT_DURATION) lasts its tick count x the
+        hasted period. In 5.4.8 the tick count is the base duration over the hasted period, rounded to the nearest
+        whole tick (an extra tick once haste passes half a tick). Find the tick count n and hasted period obs/n
+        (no longer than the base period) that the observed duration fits; it is right when n is that rounded
+        count, a difference when n is the count rounded down."""
+        for n in range(max(1, exp // period), 3 * exp // period + 2):
+            p = obs / n
+            if p > period * 1.01 or p < period * 0.4:
+                continue
+            want = max(1, int(exp / p + 0.5))
+            chk.update({"ticks": n, "hasted_period_ms": round(p)})
+            if want == n:
+                chk["ok"] = True
+                chk["note"] = f"haste: {n} ticks every {p / 1000:.2f} s"
+                return
+            if int(exp / p) == n:
+                chk["rounded_down"] = {"ticks": n, "expected_ticks": want}
+                return
+
     async def _probe_cooldown(self, a: dict, sid: int, actor: str, spid: int, heal: bool, rec: dict,
                               t_cast: float) -> None:
         """The server keeps cooldowns in whole seconds, so a cooldown of N s ends between N-1 and N s after the
-        cast: a cast 1.5 s before the client-data cooldown ends must be refused, and one 0.5 s after it must go."""
+        cast: a cast 1.5 s before the expected end (client data plus the character's modifiers) must be refused,
+        and one 0.5 s after it must go. A cooldown shortened by haste (Sanctity of Battle) may end earlier; if the
+        first probe already goes, it started a new cooldown, so the second isn't tried."""
         hc = self.fs.headless
         target = None if heal else DUMMY_SPAWN
         cd = rec["cooldown_ms"] / 1000
+        dummy = 0
+        if rec.get("needs_combo") and target:
+            w = hc._acting(sid)["world"]
+            dummy = (await asyncio.to_thread(hc._npc, a["realm"], w, DUMMY_SPAWN, None))[0]
         out = {}
         for label, at in (("before_end", cd - 1.5), ("after_end", cd + 0.5)):
+            if dummy:
+                # a finisher spends its combo points: put them back first (before the wait, it takes ~0.5 s)
+                await hc.gm(a["realm"], actor, "fstest combo 5", dummy, a["character"], 0.5)
             delay = t_cast + at - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
             r = await hc.cast(sid, actor, spid, target, heal, face=True, wait=3)
             out[label] = r.get("result")
-        out["ok"] = out["before_end"] != "cast" and out["after_end"] == "cast"
+            if label == "before_end" and r.get("ok"):
+                out["ended_by_s"] = round(time.monotonic() - t_cast, 1)
+                break
+        if "after_end" not in out:
+            # it ended early: expected with a haste cooldown aura, else a difference
+            out["ok"] = bool(rec.get("cooldown_haste"))
+        else:
+            out["ok"] = out["before_end"] != "cast" and out["after_end"] == "cast"
         rec["cooldown_check"]["end"] = out
 
     @staticmethod
@@ -749,10 +883,17 @@ class SpellAudit:
         cur0, mx = before[name]
         cur1 = after.get(name, (cur0, mx))[0]
         exp = row["cost"] + row["per_level"] * a["level"] + (row["pct"] / 100 * mx if row["pct"] else 0)
+        chk = {}
+        if any(m["what"] == "cost" for m in rec.get("mods", [])):
+            chk["client_data"] = round(exp, 1)
+            exp = data.apply_mods(exp, rec["mods"], "cost")
         obs = cur0 - cur1
         slack = MANA_SLACK * mx if name == "mana" else COST_SLACK.get(name, 0)
-        chk = {"power": name, "expected": round(exp, 1), "observed": obs}
-        chk["ok"] = obs <= exp + max(slack, 0.5)
+        chk.update({"power": name, "expected": round(exp, 1), "observed": obs})
+        extra = EXTRA_COST.get(spid, 0)
+        if extra:
+            chk["up_to"] = round(exp + extra, 1)      # it takes more when more is there (tooltip: "up to")
+        chk["ok"] = obs <= exp + extra + max(slack, 0.5)
         if obs < exp - max(slack, 0.5):
             chk["note"] = "less than the client data (a passive, refund or power gain)"
         rec["cost_check"] = chk
@@ -774,11 +915,16 @@ class SpellAudit:
             return
         # non-crit values per hit/tick of the spell itself (and of spells it triggers, which have other ids)
         direct, ticks, crits, total = [], [], 0, 0
+        trig_ids = {e["spell"] for e in rec["expected"] if "spell" in e}
+        trig: dict[int, list] = {}
         for c in casts:
             for x in c.get("lines", []):
                 total += x["amount"]
+                if x["spell"] in trig_ids and x["hits"] and not x["crits"] and not x["periodic"]:
+                    # what the spell triggers each tick (Hellfire's 5857): its average non-crit hit
+                    trig.setdefault(x["spell"], []).append(x["amount"] / x["hits"])
                 if x["spell"] != rec["spell"]:
-                    continue        # triggered spells and procs: counted in total, not compared
+                    continue        # other triggered spells and procs: counted in total, not compared
                 crits += x["crits"]
                 # a combat-log line adds up one spell's hits; only clean ones can be compared: all ticks
                 # without crits, or a single direct non-crit hit
@@ -791,9 +937,14 @@ class SpellAudit:
         if total == 0:
             rec["verdict"], rec["flag"] = "no_effect", "cast went off but did no damage/healing"
             return
+        if trig:
+            rec["observed"]["triggered_non_crit"] = {str(k): [round(v) for v in vs] for k, vs in trig.items()}
         rec["verdict"] = "ok"
-        for kind, vals in (("direct", direct), ("periodic", ticks)):
-            effs = [e for e in rec["expected"] if e["kind"] == kind]
+        groups = [(kind, vals, [e for e in rec["expected"] if e["kind"] == kind and "spell" not in e])
+                  for kind, vals in (("direct", direct), ("periodic", ticks))]
+        groups += [(f"triggered {tid}", vals, [e for e in rec["expected"] if e.get("spell") == tid])
+                   for tid, vals in trig.items()]
+        for kind, vals, effs in groups:
             if not effs or not vals:
                 continue
             avg = sum(vals) / len(vals)
@@ -846,12 +997,22 @@ class SpellAudit:
                                                       f"but an immediate second cast gave {cc['second']}")
         elif cc and cc.get("end") and not cc["end"]["ok"]:
             e = cc["end"]
-            rec["verdict"], rec["flag"] = "cooldown", (
-                f"cooldown {rec['cooldown_ms'] / 1000:g} s in client data, but a cast 1.5 s before its end gave "
-                f"{e['before_end']} and 0.5 s after it gave {e['after_end']}")
+            src = "client data" if "cooldown_client_ms" not in rec else "client data with the character's modifiers"
+            if "after_end" not in e:
+                msg = (f"cooldown {rec['cooldown_ms'] / 1000:g} s ({src}), but it was over {e['ended_by_s']:g} s "
+                       f"after the cast")
+            else:
+                msg = (f"cooldown {rec['cooldown_ms'] / 1000:g} s ({src}), but a cast 1.5 s before its end gave "
+                       f"{e['before_end']} and 0.5 s after it gave {e['after_end']}")
+            rec["verdict"], rec["flag"] = "cooldown", msg
         extra = []
         dc, tc, pc = rec.get("duration_check"), rec.get("tick_check"), rec.get("cost_check")
-        if dc and dc.get("ok") is False:
+        if dc and dc.get("ok") is False and dc.get("rounded_down"):
+            rd = dc["rounded_down"]
+            extra.append(("duration", f"aura lasts {dc['observed_ms'] / 1000:g} s = {rd['ticks']} hasted ticks of "
+                                      f"{dc['hasted_period_ms'] / 1000:g} s; 5.4.8 rounds to {rd['expected_ticks']} "
+                                      f"ticks ({dc['expected_ms'] / 1000:g} s / hasted period, to the nearest tick)"))
+        elif dc and dc.get("ok") is False:
             extra.append(("duration", f"aura lasts {dc['observed_ms'] / 1000:g} s, client data {dc['expected_ms'] / 1000:g} s"))
         if tc and tc.get("ok") is False:
             extra.append(("ticks", f"{tc['observed']} ticks over the full duration, client data {tc['expected']} "
