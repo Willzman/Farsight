@@ -958,7 +958,11 @@ class SpellAudit:
             avg = sum(vals) / len(vals)
             # one hit can be one effect or the sum of the spell's effects of that kind (the server adds
             # up several damage effects on the same target): the closest to 1.0-1.6 counts
-            cands = [(f"effect {e['effect']}", (e["min"] + e["max"]) / 2, e) for e in effs]
+            # the MoP client data has no attack power coefficient (it is only in the tooltip formulas), so when
+            # the world DB gives one, the client base alone is no valid match: a hit with no AP bonus at all
+            # (Icy Touch with ranged AP 0, Willzman/SkyFire_548#662) would pass as "ok" against it
+            cands = [(f"effect {e['effect']}", (e["min"] + e["max"]) / 2, e) for e in effs
+                     if not e.get("server_ap_coef")]
             # some heals are a percent of max health (Gift of the Naaru: 4% a tick): base points as a percent
             if rec["heal"] and rec.get("max_hp"):
                 cands += [(f"effect {e['effect']} as {e['base'][0]:g}% of max health",
