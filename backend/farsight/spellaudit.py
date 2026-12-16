@@ -824,14 +824,18 @@ class SpellAudit:
             delay = t_cast + at - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
+            t_try = time.monotonic() - t_cast
             r = await hc.cast(sid, actor, spid, target, heal, face=True, wait=3)
             out[label] = r.get("result")
             if label == "before_end" and r.get("ok"):
-                out["ended_by_s"] = round(time.monotonic() - t_cast, 1)
+                out["ended_by_s"] = round(t_try, 1)
                 break
         if "after_end" not in out:
-            # it ended early: expected with a haste cooldown aura, else a difference
-            out["ok"] = bool(rec.get("cooldown_haste"))
+            # it ended early: fine within the whole-second rounding (a short cooldown's first probe can only go
+            # after the second-cast check, 1.6 s in) or with a haste cooldown aura, else a difference
+            out["ok"] = bool(rec.get("cooldown_haste")) or out["ended_by_s"] >= cd - 1.0
+            if out["ok"] and not rec.get("cooldown_haste"):
+                out["note"] = "over in the last second: the server keeps cooldowns in whole seconds"
         else:
             out["ok"] = out["before_end"] != "cast" and out["after_end"] == "cast"
         rec["cooldown_check"]["end"] = out
@@ -920,9 +924,10 @@ class SpellAudit:
         for c in casts:
             for x in c.get("lines", []):
                 total += x["amount"]
-                if x["spell"] in trig_ids and x["hits"] and not x["crits"] and not x["periodic"]:
-                    # what the spell triggers each tick (Hellfire's 5857): its average non-crit hit
-                    trig.setdefault(x["spell"], []).append(x["amount"] / x["hits"])
+                if x["spell"] in trig_ids and x["hits"] and not x["periodic"]:
+                    # what the spell triggers each tick (Hellfire's 5857): its average non-crit hit. Many hits per
+                    # cast nearly always hold a crit, so a crit counts as two hits (spell crits do 200%)
+                    trig.setdefault(x["spell"], []).append(x["amount"] / (x["hits"] + x["crits"]))
                 if x["spell"] != rec["spell"]:
                     continue        # other triggered spells and procs: counted in total, not compared
                 crits += x["crits"]
