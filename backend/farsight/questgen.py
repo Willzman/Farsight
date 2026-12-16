@@ -84,6 +84,16 @@ class QuestGen:
         z = int(zone or 0)
         return {self._area_map[z]} if z > 0 and z in self._area_map else set()
 
+    def _credit_only(self, entry: int) -> bool:
+        """A kill objective on a credit marker: a not selectable creature (UNIT_FLAG_NOT_SELECTABLE) or one
+        named "... Credit"/"... Target"/"... Bunny", which a scripted event (vehicle, spell, gossip) credits."""
+        r = self._q("SELECT name, unit_flags FROM creature_template WHERE entry = %s", (entry,))
+        if not r:
+            return False
+        name = str(r[0]["name"] or "")
+        return bool(int(r[0]["unit_flags"] or 0) & 0x02000000) or bool(
+            re.search(r"\b(credit|target|bunny|trigger)\b", name, re.I))
+
     @staticmethod
     def _go(sp: dict) -> str:
         return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
@@ -355,6 +365,11 @@ class QuestGen:
             kind, obj, n = OBJ.get(int(o["type"]), str(o["type"])), int(o["objectId"]), int(o["amount"] or 1)
             if kind == "kill":
                 sps = self._spawns(obj, near, limit=n)
+                if sps and self._credit_only(obj):
+                    assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): a credit marker "
+                                    "(not selectable), given by a scripted event: completed by GM")
+                    need_complete = True
+                    continue
                 if sps and n <= MAX_KILLS:
                     for i in range(n):
                         sp = sps[i % len(sps)]
