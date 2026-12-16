@@ -210,7 +210,9 @@ class CharSaves:
                 # the load is committed in the background and can still fail: check it really came back
                 for _ in range(30):
                     r2 = await asyncio.to_thread(self._row, realm, meta["name"])
-                    if r2 and (r2["guid"] == guid or (not guid and r2["guid"] != (r or {}).get("guid"))):
+                    # pdump load can ignore the guid it is given (one past the realm's highest guid, e.g.
+                    # after the DEV snapshot restore) and use a new one: any fresh row of the name counts
+                    if r2 and (r2["guid"] == guid or r2["guid"] != (r or {}).get("guid")):
                         break
                     await asyncio.sleep(0.5)
                 else:
