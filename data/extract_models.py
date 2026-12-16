@@ -6,6 +6,10 @@ server's [server] models_dir, and repeats while converted models name more textu
 
     python -I data/extract_models.py --client "C:/Claude - WoW/WoW-5.4.8-18414-enUS" --server william@192.168.1.205
 
+On the server itself (it has a copy of the client since 2026-12-16):
+
+    ~/farsight/venv/bin/python -I data/extract_models.py --client ~/reference/WoW-5.4.8-18414-enUS --server local
+
 Or offline: --needed needed.json (the JSON of `farsight models-needed`) and --out DIR, then copy DIR yourself.
 Models become <path>.json + <path>.bin (see m2.py), textures <path>.png; files the client does not have
 are listed in absent-<time>.txt so they are not asked for again. Needs Pillow and StormLib (see mpq.py).
@@ -92,7 +96,9 @@ def convert_one(client: mpq.Client, path: str, out: Path) -> str:
 
 
 def ssh(server: str, cmd: str, data: bytes | None = None) -> bytes:
-    r = subprocess.run(["ssh", server, cmd], input=data, capture_output=True, timeout=600)
+    """Run cmd on the server; --server local runs it here (when this runs on the server itself)."""
+    argv = ["bash", "-c", cmd] if server == "local" else ["ssh", server, cmd]
+    r = subprocess.run(argv, input=data, capture_output=True, timeout=600)
     if r.returncode:
         raise SystemExit(f"ssh {cmd!r} failed: {r.stderr.decode(errors='replace')[:400]}")
     return r.stdout
@@ -101,7 +107,8 @@ def ssh(server: str, cmd: str, data: bytes | None = None) -> bytes:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--client", required=True, help="the 5.4.8 client folder (with Data/)")
-    ap.add_argument("--server", help="user@host: ask it what is needed and copy the result there (ssh keys)")
+    ap.add_argument("--server", help="user@host: ask it what is needed and copy the result there (ssh keys); "
+                                     "'local' when running on the server itself")
     ap.add_argument("--needed", help="instead of --server: a JSON file from `farsight models-needed`")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "out" / "models"))
     ap.add_argument("--stormlib")

@@ -4,20 +4,29 @@ The client opens each base archive (world.MPQ, expansion4.MPQ, ...) and applies 
 wow-update-base-<build>.MPQ to it as a patch, in build order (locale archives get the
 wow-update-<locale>-<build>.MPQ chain). StormLib does the same with SFileOpenPatchArchive.
 
-StormLib is a DLL built with STORM_UNICODE (wide-char archive paths), e.g. by the launcher repo's
-tools/build-stormlib.ps1. Pass its path or set STORMLIB_DLL.
+Windows: StormLib is a DLL built with STORM_UNICODE (wide-char archive paths), e.g. by the launcher
+repo's tools/build-stormlib.ps1. Linux: libstorm.so (char paths), built with
+`cmake -DBUILD_SHARED_LIBS=ON -DSTORM_USE_BUNDLED_LIBRARIES=ON`; on the server it is
+~/opt/stormlib/libstorm.so. Pass its path or set STORMLIB_DLL.
 """
 from __future__ import annotations
 
 import ctypes
 import os
 import re
-from ctypes import wintypes
+import sys
 from pathlib import Path
 
+WINDOWS = sys.platform == "win32"
+DWORD = ctypes.c_uint32                 # StormLib's DWORD is 32-bit on both (wintypes.DWORD is 64-bit on Linux)
 MPQ_OPEN_READ_ONLY = 0x00000100
 SFILE_OPEN_FROM_MPQ = 0
-MAX_PATH = 260
+MAX_PATH = 260 if WINDOWS else 1024     # StormPort.h
+PATH_T = ctypes.c_wchar_p if WINDOWS else ctypes.c_char_p
+
+
+def _path(p: Path | str):
+    return str(p) if WINDOWS else os.fsencode(str(p))
 
 # Search order: newest content first. Files that exist in several base archives are taken from
 # the first one that has them.
@@ -29,38 +38,40 @@ LOCALE_ARCHIVES = ["locale-{loc}.MPQ"]
 class SFILE_FIND_DATA(ctypes.Structure):
     _fields_ = [("cFileName", ctypes.c_char * MAX_PATH),
                 ("szPlainName", ctypes.c_char_p),
-                ("dwHashIndex", wintypes.DWORD),
-                ("dwBlockIndex", wintypes.DWORD),
-                ("dwFileSize", wintypes.DWORD),
-                ("dwFileFlags", wintypes.DWORD),
-                ("dwCompSize", wintypes.DWORD),
-                ("dwFileTimeLo", wintypes.DWORD),
-                ("dwFileTimeHi", wintypes.DWORD),
-                ("lcLocale", wintypes.DWORD)]
+                ("dwHashIndex", DWORD),
+                ("dwBlockIndex", DWORD),
+                ("dwFileSize", DWORD),
+                ("dwFileFlags", DWORD),
+                ("dwCompSize", DWORD),
+                ("dwFileTimeLo", DWORD),
+                ("dwFileTimeHi", DWORD),
+                ("lcLocale", DWORD)]
 
 
 def _load(dll_path: str | None):
-    candidates = [dll_path, os.environ.get("STORMLIB_DLL"),
-                  str(Path(__file__).resolve().parents[2] / "MoP-5.4.8-Launcher/obj/stormlib/build/Release/StormLib.dll")]
-    for c in candidates:
+    if WINDOWS:
+        default = Path(__file__).resolve().parents[2] / "MoP-5.4.8-Launcher/obj/stormlib/build/Release/StormLib.dll"
+    else:
+        default = Path.home() / "opt/stormlib/libstorm.so"
+    for c in [dll_path, os.environ.get("STORMLIB_DLL"), str(default)]:
         if c and Path(c).is_file():
-            lib = ctypes.WinDLL(c)
+            lib = ctypes.WinDLL(c) if WINDOWS else ctypes.CDLL(c)
             break
     else:
-        raise FileNotFoundError("StormLib.dll not found: pass --stormlib or set STORMLIB_DLL")
+        raise FileNotFoundError("StormLib not found: pass --stormlib or set STORMLIB_DLL")
     H = ctypes.c_void_p
-    lib.SFileOpenArchive.argtypes = [ctypes.c_wchar_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(H)]
+    lib.SFileOpenArchive.argtypes = [PATH_T, DWORD, DWORD, ctypes.POINTER(H)]
     lib.SFileOpenArchive.restype = ctypes.c_bool
-    lib.SFileOpenPatchArchive.argtypes = [H, ctypes.c_wchar_p, ctypes.c_char_p, wintypes.DWORD]
+    lib.SFileOpenPatchArchive.argtypes = [H, PATH_T, ctypes.c_char_p, DWORD]
     lib.SFileOpenPatchArchive.restype = ctypes.c_bool
     lib.SFileCloseArchive.argtypes = [H]
     lib.SFileHasFile.argtypes = [H, ctypes.c_char_p]
     lib.SFileHasFile.restype = ctypes.c_bool
-    lib.SFileOpenFileEx.argtypes = [H, ctypes.c_char_p, wintypes.DWORD, ctypes.POINTER(H)]
+    lib.SFileOpenFileEx.argtypes = [H, ctypes.c_char_p, DWORD, ctypes.POINTER(H)]
     lib.SFileOpenFileEx.restype = ctypes.c_bool
-    lib.SFileGetFileSize.argtypes = [H, ctypes.POINTER(wintypes.DWORD)]
-    lib.SFileGetFileSize.restype = wintypes.DWORD
-    lib.SFileReadFile.argtypes = [H, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    lib.SFileGetFileSize.argtypes = [H, ctypes.POINTER(DWORD)]
+    lib.SFileGetFileSize.restype = DWORD
+    lib.SFileReadFile.argtypes = [H, ctypes.c_void_p, DWORD, ctypes.POINTER(DWORD), ctypes.c_void_p]
     lib.SFileReadFile.restype = ctypes.c_bool
     lib.SFileCloseFile.argtypes = [H]
     lib.SFileFindFirstFile.argtypes = [H, ctypes.c_char_p, ctypes.POINTER(SFILE_FIND_DATA), ctypes.c_char_p]
@@ -68,6 +79,9 @@ def _load(dll_path: str | None):
     lib.SFileFindNextFile.argtypes = [H, ctypes.POINTER(SFILE_FIND_DATA)]
     lib.SFileFindNextFile.restype = ctypes.c_bool
     lib.SFileFindClose.argtypes = [H]
+    if not WINDOWS:
+        lib.SErrGetLastError.argtypes = []
+        lib.SErrGetLastError.restype = DWORD
     return lib
 
 
@@ -92,12 +106,15 @@ class Client:
         if not path.is_file():
             return
         h = ctypes.c_void_p()
-        if not self.lib.SFileOpenArchive(str(path), 0, MPQ_OPEN_READ_ONLY, ctypes.byref(h)):
-            raise OSError(f"cannot open {path} (error {ctypes.GetLastError()})")
+        if not self.lib.SFileOpenArchive(_path(path), 0, MPQ_OPEN_READ_ONLY, ctypes.byref(h)):
+            raise OSError(f"cannot open {path} (error {self._err()})")
         for p in patches:
-            if p.is_file() and not self.lib.SFileOpenPatchArchive(h, str(p), prefix, 0):
-                raise OSError(f"cannot apply patch {p} to {path.name} (error {ctypes.GetLastError()})")
+            if p.is_file() and not self.lib.SFileOpenPatchArchive(h, _path(p), prefix, 0):
+                raise OSError(f"cannot apply patch {p} to {path.name} (error {self._err()})")
         self.archives.append((path.name, h))
+
+    def _err(self) -> int:
+        return ctypes.GetLastError() if WINDOWS else self.lib.SErrGetLastError()
 
     def has(self, name: str) -> bool:
         return any(self.lib.SFileHasFile(h, name.encode()) for _, h in self.archives)
@@ -113,7 +130,7 @@ class Client:
             try:
                 size = self.lib.SFileGetFileSize(fh, None)
                 buf = ctypes.create_string_buffer(size)
-                got = wintypes.DWORD()
+                got = DWORD()
                 self.lib.SFileReadFile(fh, buf, size, ctypes.byref(got), None)
                 if got.value == size:
                     return buf.raw[:got.value]

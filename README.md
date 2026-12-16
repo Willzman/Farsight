@@ -159,6 +159,18 @@ On the server (our layout: everything under `~/farsight`, secrets in `~/farsight
    .venv/Scripts/python -I data/extract_models.py --client "C:/WoW-5.4.8-18414-enUS" --server william@192.168.1.205
    ```
 
+   **On the server instead (since 2026-12-16):** the server has its own copy of the client in
+   `~/reference/WoW-5.4.8-18414-enUS` and StormLib built as `~/opt/stormlib/libstorm.so`
+   (`cmake -DBUILD_SHARED_LIBS=ON -DSTORM_USE_BUNDLED_LIBRARIES=ON`; `mpq.py` finds it there), so steps 7-9
+   can run there with the backend's venv, writing straight into `~/farsight/var`:
+
+   ```bash
+   cd ~/work/Farsight      # a work clone; ~/farsight is the deployed copy
+   ~/farsight/venv/bin/python -I data/extract_maps.py   --client ~/reference/WoW-5.4.8-18414-enUS --out ~/farsight/var/tiles
+   ~/farsight/venv/bin/python -I data/extract_icons.py  --client ~/reference/WoW-5.4.8-18414-enUS --out ~/farsight/var/icons
+   ~/farsight/venv/bin/python -I data/extract_models.py --client ~/reference/WoW-5.4.8-18414-enUS --server local
+   ```
+
 10. **Commands and dev tools** (Phase 5): in `config.toml`, set `ra_port` per realm, `[commands]
    ra_credentials_file` (a file with `user=` and `password=` lines of a GM account whose level reaches
    `Ra.MinLevel`, chmod 600) and `[devtools] mysql_defaults_file` (a mysql option file that can dump and
