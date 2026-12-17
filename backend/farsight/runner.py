@@ -313,6 +313,35 @@ class Runner:
                 "members": sorted(({"name": q.get("name"), "level": q.get("level"), "class": q.get("class"),
                                     "map": q.get("map")} for q in mem), key=lambda m: str(m["name"]))}
 
+    async def _interact_other_copy(self, ctx: dict, actor: str, realm: str, entry: int) -> dict | None:
+        """The NPC isn't here for this character: often one copy per phase stands on different spots (Nodd
+        Codejack on the airship in phase 1740, and in Paw'don Village for everyone after The Mission). Go to the
+        other spawns of the entry on this map, nearest first, and talk to the first one the character sees."""
+        hc = self.fs.headless
+        w = self._world(ctx)
+        p = w.position
+        here = await hc.units(realm, w.character.guid, entry, 60)
+        if [x for x in here.get("units", []) if x["alive"]]:
+            return None          # it is here (busy, out of reach): another copy isn't the answer
+        rows = await asyncio.to_thread(
+            self.fs.names.query, self.cfg.realms[realm].world_db,
+            "SELECT guid, position_x x, position_y y, position_z z FROM creature WHERE id = %s AND map = %s "
+            "ORDER BY POW(position_x - %s, 2) + POW(position_y - %s, 2) LIMIT 6", (entry, p["map"], p["x"], p["y"]))
+        for r in rows:
+            if (r["x"] - p["x"]) ** 2 + (r["y"] - p["y"]) ** 2 < 30 ** 2:
+                continue         # the copy that was tried
+            await hc.gm(realm, actor, f"go xyz {r['x']:.1f} {r['y']:.1f} {r['z'] + 0.5:.1f} {p['map']}", 0,
+                        ctx["char"], 3)
+            u = await hc.units(realm, w.character.guid, entry, 30)
+            if not [x for x in u.get("units", []) if x["alive"]]:
+                continue
+            try:
+                res = await hc.interact(ctx["sid"], actor, None, entry, True)
+            except ClientError:
+                continue
+            return {**res, "other_copy": r["guid"]}
+        return None
+
     async def _group(self, ctx: dict, st: dict) -> dict:
         """Groups with playerbots. action: bots {names, timeout} (log each in as a bot with .playerbots add,
         invite it, wait until it is in the group) | invite {name} | leave | remove_bots {names}."""
@@ -493,8 +522,16 @@ class Runner:
                     except Exception:  # noqa: BLE001
                         pass
                     await asyncio.sleep(1)
-                    res = await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), False)
-                    return {**res, "retried": True}
+                    try:
+                        res = await hc.interact(ctx["sid"], actor, st.get("spawn"), st.get("entry"), False)
+                        return {**res, "retried": True}
+                    except ClientError:
+                        if st.get("spawn") or not st.get("entry"):
+                            raise
+                        res = await self._interact_other_copy(ctx, actor, realm, int(st["entry"]))
+                        if res is None:
+                            raise
+                        return res
             except ClientError as e:
                 # say why the NPC didn't answer: its live state (dead, fighting, gone) from mod-farsight
                 info = ""
