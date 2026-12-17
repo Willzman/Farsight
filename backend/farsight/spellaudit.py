@@ -446,8 +446,8 @@ class SpellAudit:
     async def _run(self, a: dict, only: list[int] | None) -> None:
         rn, hc, realm = self.fs.runner, self.fs.headless, a["realm"]
         actor = f"audit:{a['actor']}"
-        self._proc_list = []
         async with rn.lock:
+            self._proc_list = []
             self.current = a
             rn.current = {"run": None, "scenario": f"spell audit {a['id']}", "step": None, "t_start": now_ms()}
             a["status"] = "running"
