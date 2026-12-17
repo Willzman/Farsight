@@ -179,6 +179,17 @@ like the others, but are not nightly. Each scenario:
      as from a normal kill. This needs `Die.Command.Mode = 0` (set on DEV on 2026-12-13); with 1,
      `.die` gives no credit or loot. Kills are capped at 12.
    - Item objectives: `.additem`.
+   - Kill objectives on spell click NPCs (rescued, not killed): `spellclick` each spawn.
+   - Event quests with no objectives (2026-12-17):
+     - a SmartAI credit on a spell click: go there, `spellclick` it;
+     - the quest's own item with a spell (`SourceItemId`): go to the creature the item spell's conditions
+       name, else the nearest spell focus object it needs, else the quest's objective POI, and `use_item`;
+     - an escort (the giver walks a path: SmartAI waypoints on accept, or a C++ script on npc_escortAI): `follow`
+       it, killing hostile attackers;
+     - a follower (FollowerAI, e.g. Mist 938): `follow` with `lead` at the quest ender, walking there with it;
+     - another scripted event at the giver (C++ script or SmartAI on accept): `follow` it (stay by it, fight
+       off what attacks it) until the script completes the quest;
+     - else wait up to 240 s for a script to complete it.
    - Anything else: `.quest complete`.
 6. **Hand in.** Teleport to the quest ender, hand in, and check the quest is rewarded.
 
@@ -186,8 +197,18 @@ Everything done by GM help is listed in `generated.assisted`. A test with nothin
 whole quest. One with assisted parts proves accept, turn-in and rewards.
 
 Before talking to an NPC the test waits for the map, stops combat and `.respawn`s nearby creatures; an
-NPC that doesn't answer gets one retry at its live position (NPCs that walk around), and the error then
-says what the NPC is doing (dead, in combat, gone).
+NPC that doesn't answer gets one retry at its live position (NPCs that walk around), then another spawn of the
+same NPC elsewhere on the map (phased copies), and the error then says what the NPC is doing (dead, in combat,
+gone). When none is in sight, the error adds the character's phases right then (`.gps`) and `why visible`'s
+verdict per spawn (2026-12-17), so phase bugs show in the failure itself.
+
+**Why can't it see the NPC?** `farsight why visible ENTRY --char NAME --realm dev [--live]`: each spawn's
+phases against the character's, with where each of the character's phases comes from (`phase_area` rows and
+conditions, phase auras, `spell_area` rules and why each one fits or not). `--live` reads the real phases with
+`.gps` (it waits for a running test).
+
+Vehicles are not generated yet: the `vehicle` step (wait, drive, cast slot, exit) is there for hand-written
+scenarios.
 
 Phases: when a quest's giver or ender is only in phases that its own chain doesn't turn on (`spell_area`
 auras that give a phase), the generator also gives the earlier quest whose `spell_area` row turns one on

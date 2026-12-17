@@ -182,18 +182,20 @@ def _ms(s: WorldSession) -> int:
     return int((time.monotonic() - s.started) * 1000)
 
 
-async def move_to(s: WorldSession, x: float, y: float, z: float, speed: float = RUN_SPEED) -> dict:
-    """Run in a straight line to (x, y, z): face, start forward, heartbeats, stop."""
+async def move_to(s: WorldSession, x: float, y: float, z: float, speed: float = RUN_SPEED,
+                  mover: int | None = None, start: tuple | None = None) -> dict:
+    """Run in a straight line to (x, y, z): face, start forward, heartbeats, stop. `mover`/`start`: drive the
+    vehicle the character controls (its guid and position) instead of walking."""
     if s.state != "in_world" or not s.character:
         raise WorldError("not in the world")
     p = s.position
-    x0, y0, z0 = p["x"], p["y"], p["z"]
+    x0, y0, z0 = start if start else (p["x"], p["y"], p["z"])
     dist = math.dist((x0, y0, z0), (x, y, z))
     if dist > MAX_MOVE_YARDS:
         raise WorldError(f"{dist:.0f} yards is too far for one move (max {MAX_MOVE_YARDS:.0f})")
     speed = max(1.0, min(float(speed), RUN_SPEED))
     o = math.atan2(y - y0, x - x0) % (2 * math.pi)
-    g = s.character.guid
+    g = mover or s.character.guid
     s.send("MSG_MOVE_SET_FACING", movement_packet("MSG_MOVE_SET_FACING", g, x0, y0, z0, o, 0, _ms(s)))
     s.send("MSG_MOVE_START_FORWARD", movement_packet("MSG_MOVE_START_FORWARD", g, x0, y0, z0, o, MOVEFLAG_FORWARD, _ms(s)))
     await s._w.drain()
@@ -427,6 +429,14 @@ async def attack_stop(s: WorldSession) -> None:
     await s._w.drain()
 
 
+async def vehicle_exit(s: WorldSession) -> None:
+    """Leave the vehicle (CMSG_REQUEST_VEHICLE_EXIT, no body); the seat must allow it."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    s.send("CMSG_REQUEST_VEHICLE_EXIT", b"")
+    await s._w.drain()
+
+
 async def gossip_hello(s: WorldSession, guid: int) -> dict:
     if s.state != "in_world":
         raise WorldError("not in the world")
@@ -607,7 +617,9 @@ async def use_item(s: WorldSession, bag: int, slot: int, item_guid: int, spell: 
                 return {"spell": e.data["spell"], "ok": True, "result": "cast",
                         "ms": int((time.monotonic() - t0) * 1000), "hits": len(e.data["hits"]),
                         "misses": e.data["misses"]}
-    return {"spell": spell, "ok": False, "result": "no_answer"}
+    seen = [(e.kind, e.data.get("spell"), e.data.get("cast_count")) for e in s.events_since(seen_from)
+            if e.kind in ("spell_go", "cast_failed", "spell_start", "aura_applied", "equip_error")][:12]
+    return {"spell": spell, "ok": False, "result": "no_answer", "cast_count": n, "seen": seen}
 
 
 SPELL_MISS = {1: "miss", 2: "resist", 3: "dodge", 4: "parry", 5: "block", 6: "evade", 7: "immune", 8: "immune",

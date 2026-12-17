@@ -145,6 +145,67 @@ class QuestGen:
         r = self._q("SELECT name, spellid_1 FROM item_template WHERE entry = %s AND spellid_1 > 0", (item,))
         return {"item": item, "name": r[0]["name"], "spell": int(r[0]["spellid_1"])} if r else None
 
+    def _script_kind(self, script_name: str) -> str | None:
+        """What a C++ creature script is built on: "escort" (npc_escortAI: walks a path once a quest is taken) or
+        "follower" (FollowerAI: follows the player), from the fork's source in [runner] src_dir; None if neither."""
+        if not script_name:
+            return None
+        cache = getattr(self, "_script_kinds", None)
+        if cache is None:
+            cache = self._script_kinds = {}
+        if script_name in cache:
+            return cache[script_name]
+        kind = None
+        root = Path(self.cfg.runner_src_dir or "") / "src" / "server" / "scripts"
+        pat = re.compile(r"class\s+" + re.escape(script_name) + r"\s*:\s*public\s+CreatureScript(.*?)(?=\nclass\s+\w+\s*:\s*public\s+\w+Script|\Z)", re.S)
+        try:
+            for f in root.rglob("*.cpp"):
+                t = f.read_text(errors="ignore")
+                if f'"{script_name}"' not in t:
+                    continue
+                m = pat.search(t)
+                body = m.group(1) if m else ""
+                kind = ("escort" if re.search(r"npc_escortAI|EscortAI", body) else
+                        "follower" if "FollowerAI" in body else None)
+                break
+        except OSError:
+            pass
+        cache[script_name] = kind
+        return kind
+
+    def _starter_kind(self, starter: int) -> str | None:
+        r = self._q("SELECT ScriptName FROM creature_template WHERE entry = %s", (starter,))
+        return self._script_kind(str(r[0]["ScriptName"] or "")) if r else None
+
+    def _scripted_event(self, quest_id: int, starter: int) -> bool:
+        """The starter runs the event: a C++ script that names the quest, or SmartAI on accepting it."""
+        if self._q("SELECT 1 FROM smart_scripts WHERE source_type = 0 AND entryorguid = %s AND event_type = 19 AND "
+                   "event_param1 IN (0, %s) LIMIT 1", (starter, quest_id)):
+            return True
+        r = self._q("SELECT ScriptName FROM creature_template WHERE entry = %s", (starter,))
+        return bool(r) and bool(r[0]["ScriptName"])
+
+    def _ender_spawn(self, quest_id: int, near: tuple | None) -> dict | None:
+        best = None
+        for e in self._q("SELECT id FROM creature_questender WHERE quest = %s", (quest_id,)):
+            sp = self._spawns(int(e["id"]), near, limit=1)
+            if sp and (best is None or (near and (sp[0]["map"] != near[0],
+                                                  (sp[0]["x"] - near[1]) ** 2 + (sp[0]["y"] - near[2]) ** 2)
+                                        < (best["map"] != near[0], (best["x"] - near[1]) ** 2 + (best["y"] - near[2]) ** 2))):
+                best = sp[0]
+        return best
+
+    def _escort(self, quest_id: int, starter: int | None) -> bool:
+        """An escort quest: the starter walks a path once it is taken (SmartAI: on accept, start waypoints; or a
+        C++ script on npc_escortAI)."""
+        if not starter:
+            return False
+        if self._q("SELECT 1 FROM smart_scripts WHERE source_type = 0 AND entryorguid = %s AND event_type = 19 AND "
+                   "event_param1 IN (0, %s) AND action_type = 53 LIMIT 1", (starter, quest_id)):
+            return True
+        r = self._q("SELECT ScriptName FROM creature_template WHERE entry = %s", (starter,))
+        return bool(r) and self._script_kind(str(r[0]["ScriptName"] or "")) == "escort"
+
     def _spell_focus(self, spell: int) -> int:
         """The spell focus object type a spell needs (Spell.dbc r[12] -> SpellCastingRequirements r[6]), or 0."""
         if getattr(self, "_focus", None) is None:
@@ -544,7 +605,7 @@ class QuestGen:
                               {"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 60}]
                 elif item:
                     tgt = self._item_target(quest_id, item["spell"], near)
-                    use = {"do": "use_item", "item": item["item"], "wait": 3}
+                    use = {"do": "use_item", "item": item["item"], "wait": 3, "allow_fail": True}
                     if tgt and "spawn" in tgt:
                         steps.append({"do": "gm", "command": self._go(tgt["spawn"]), "wait": 2})
                         if "creature" in tgt:
@@ -556,6 +617,22 @@ class QuestGen:
                         p = tgt["poi"]
                         steps.append({"do": "gm", "command": f"go xyz {p['x']:.0f} {p['y']:.0f}", "wait": 3})
                     steps += [use, {"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 60}]
+                elif self._escort(quest_id, start_entry):
+                    # walk along with it and fight off the ambushes (the follow step), until the quest completes
+                    steps.append({"do": "follow", "entry": int(start_entry), "quest": quest_id, "timeout": 900})
+                elif start_entry and self._starter_kind(start_entry) == "follower":
+                    # the NPC follows the character: walk to the quest's ender with it (lead), fighting off attackers
+                    end = self._ender_spawn(quest_id, near)
+                    if end:
+                        steps.append({"do": "follow", "entry": int(start_entry), "quest": quest_id, "timeout": 900,
+                                      "lead": {"x": round(end["x"], 1), "y": round(end["y"], 1),
+                                               "z": round(end["z"], 1)}})
+                    else:
+                        steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
+                elif start_entry and self._scripted_event(quest_id, start_entry):
+                    # a scripted event at the starter (waves to fight off, a ritual to guard): stay by it and kill
+                    # what attacks it until the script completes the quest
+                    steps.append({"do": "follow", "entry": int(start_entry), "quest": quest_id, "timeout": 600})
                 else:
                     steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
         if need_complete:

@@ -35,8 +35,9 @@ SWEEP_BEFORE = "sweep-before"   # DEV as it was before the last sweep (put back 
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "gossip", "quest",
-              "cast", "equip",
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "follow", "vehicle",
+              "gossip",
+              "quest", "cast", "equip",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
@@ -638,6 +639,10 @@ class Runner:
         if do == "sleep":
             await asyncio.sleep(max(0.0, min(float(st.get("seconds", 1)), 300)))
             return {}
+        if do == "follow":
+            return await self._follow(ctx, actor, st)
+        if do == "vehicle":
+            return await self._vehicle(ctx, actor, st)
         if do == "wait":
             return await self._wait(ctx, st)
         if do == "check":
@@ -710,6 +715,128 @@ class Runner:
         if not best:
             raise StepFail(f"no living creature {entry} within {max_dist:.0f} yards in the live feed")
         return best
+
+    async def _vehicle(self, ctx: dict, actor: str, st: dict) -> dict:
+        """Vehicle steps (after boarding with spellclick or a script): action "wait" (until the character controls
+        a vehicle, `timeout`), "drive" to x, y, z, "cast" the spell on action bar `slot` 1-8 (creature_template
+        spell1-8 of the vehicle) at a target spawn/entry or none, "exit"."""
+        hc = self.fs.headless
+        act = st.get("action", "wait")
+        if act == "wait":
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < float(st.get("timeout", 15)):
+                v = await hc.vehicle_info(ctx["sid"])
+                if v.get("vehicle"):
+                    return v
+                await asyncio.sleep(0.5)
+            raise StepFail(f"no vehicle within {float(st.get('timeout', 15)):.0f} s (the character controls none)")
+        if act == "drive":
+            return await hc.drive(ctx["sid"], actor, float(st["x"]), float(st["y"]), float(st["z"]),
+                                  float(st.get("speed", 7.0)))
+        if act == "exit":
+            return await hc.vehicle_exit(ctx["sid"], actor)
+        if act == "cast":
+            v = await hc.vehicle_info(ctx["sid"])
+            if not v.get("vehicle"):
+                raise StepFail("vehicle cast: the character controls no vehicle")
+            slot = int(st.get("slot", 1))
+            spell = int(st.get("spell") or (v.get("spells") or [0] * 8)[slot - 1])
+            if not spell:
+                raise StepFail(f"vehicle {v.get('entry')} has no spell in slot {slot}")
+            res = await hc.cast(ctx["sid"], actor, spell, st.get("spawn"), False, face=False,
+                                wait=float(st.get("cast_wait", 4)))
+            if not res.get("ok") and not st.get("allow_fail"):
+                raise StepFail(f"vehicle spell {spell} (slot {slot}): {res.get('result')}", res)
+            return {**res, "vehicle": v.get("entry"), "slot": slot}
+        raise StepError(f"vehicle: unknown action {act!r}")
+
+    async def _follow(self, ctx: dict, actor: str, st: dict) -> dict:
+        """Escort: stay with a moving NPC (entry) until the quest reaches a status (`until`, default complete) or
+        `timeout` (default 600 s). Each tick the character is put back next to the NPC when it is further than
+        `dist` yards (GM teleport, as a player keeping up), and with `defend` (default true) creatures hostile to
+        the character that are in combat within 20 yards of the NPC are killed (.die), as a player would fight
+        off the ambushes. Fails when the NPC is gone (dead, despawned) before the quest is done."""
+        hc, realm = self.fs.headless, ctx["realm"]
+        entry = int(st["entry"])
+        until = st.get("until") or {"id": int(st["quest"]), "status": "complete"}
+        timeout = max(10.0, min(float(st.get("timeout", 600)), 1800))
+        dist = float(st.get("dist", 6))
+        defend = st.get("defend", True)
+        if not hasattr(self, "_hostility"):
+            from .hostility import Hostility
+            self._hostility = Hostility(self.cfg.dbc_dir)
+        w = self._world(ctx)
+        race = w.character.race if hasattr(w.character, "race") else None
+        if race is None:
+            rows = await asyncio.to_thread(self.fs.names.query, self.cfg.realms[realm].characters_db,
+                                           "SELECT race FROM characters WHERE name = %s", (ctx["char"],))
+            race = int(rows[0]["race"]) if rows else 1
+        factions: dict[int, int] = {}
+        t0 = time.monotonic()
+        stats = {"ticks": 0, "teleports": 0, "killed": [], "lost_s": 0.0}
+        lead = st.get("lead")   # a follower quest: the NPC follows the character, who walks to `lead` {x, y, z}
+        if lead:
+            stats["walked"] = 0.0
+        escort_guid, lost_since = None, None
+        while True:
+            try:
+                res = (await self._check(ctx, {"quest": until}))["quest"]
+                return {"matched": True, "seconds": round(time.monotonic() - t0, 1), "quest": res, **stats}
+            except StepFail as e:
+                last = e
+            if time.monotonic() - t0 >= timeout:
+                raise StepFail(f"escort: after {timeout:.0f} s: {last}", stats)
+            stats["ticks"] += 1
+            w = self._world(ctx)
+            u = (await hc.units(realm, w.character.guid, None, 100)).get("units", [])
+            esc = [x for x in u if x["entry"] == entry and x["alive"]]
+            if escort_guid:
+                esc = [x for x in esc if int(x["guid"]) == escort_guid] or esc
+            if not esc:
+                lost_since = lost_since or time.monotonic()
+                if time.monotonic() - lost_since > float(st.get("lost_timeout", 20)):
+                    raise StepFail(f"escort: NPC {entry} is gone (dead, despawned or out of phase) for "
+                                   f"{time.monotonic() - lost_since:.0f} s; {last}", stats)
+                await asyncio.sleep(1.5)
+                continue
+            if lost_since:
+                stats["lost_s"] += time.monotonic() - lost_since
+                lost_since = None
+            e = esc[0]
+            escort_guid = int(e["guid"])
+            x, y, z = e["pos"]
+            if lead:
+                # walk on (navmesh path, up to 40 yards a leg) while the follower keeps up; wait for it otherwise
+                p = w.position
+                left = math.dist((p["x"], p["y"], p["z"]), (lead["x"], lead["y"], lead["z"]))
+                if e["dist"] <= 15 and left > 3:
+                    f = min(1.0, 40.0 / left)
+                    tx, ty, tz = (p["x"] + (lead["x"] - p["x"]) * f, p["y"] + (lead["y"] - p["y"]) * f,
+                                  p["z"] + (lead["z"] - p["z"]) * f)
+                    try:
+                        r = await hc.move(ctx["sid"], actor, tx, ty, tz if f >= 1.0 else p["z"], True)
+                    except ClientError:
+                        r = await hc.move(ctx["sid"], actor, tx, ty, tz, False)
+                    stats["walked"] = round(stats["walked"] + r.get("yards", 0), 1)
+            elif e["dist"] > dist:
+                await hc.gm(realm, actor, f"go xyz {x - 2:.1f} {y:.1f} {z + 0.5:.1f} {w.position['map']}", 0,
+                            ctx["char"], 0.5)
+                stats["teleports"] += 1
+            if defend:
+                for m in u:
+                    if not m["alive"] or not m["in_combat"] or m["entry"] == entry:
+                        continue
+                    if ((m["pos"][0] - x) ** 2 + (m["pos"][1] - y) ** 2) ** 0.5 > 20:
+                        continue
+                    if m["entry"] not in factions:
+                        rows = await asyncio.to_thread(self.fs.names.query, self.cfg.realms[realm].world_db,
+                                                       "SELECT faction_A, faction_H FROM creature_template WHERE entry = %s",
+                                                       (m["entry"],))
+                        factions[m["entry"]] = int(rows[0]["faction_A"]) if rows else 0
+                    if factions[m["entry"]] and self._hostility.creature_vs_race(factions[m["entry"]], race):
+                        await hc.gm(realm, actor, "die", int(m["guid"]), ctx["char"], 0.3)
+                        stats["killed"].append(m["entry"])
+            await asyncio.sleep(1.5)
 
     async def _wait(self, ctx: dict, st: dict) -> dict:
         realm = ctx["realm"]

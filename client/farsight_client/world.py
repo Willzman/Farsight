@@ -323,6 +323,23 @@ class WorldSession:
             self.position.update(x=round(mv["x"], 2), y=round(mv["y"], 2), z=round(mv["z"], 2),
                                  o=round(mv.get("o", 0.0), 3))
             self._event("teleported", **{k: self.position[k] for k in ("map", "x", "y", "z")})
+        elif name == "SMSG_CLIENT_CONTROL_UPDATE" and data:
+            # Player::SetClientControl: mask 2,7, allowMove, mask 0,3,6,5,1,4, bytes 1,5,7,4,2,6,3,0. The
+            # character now moves this unit (a vehicle it drives), or itself again
+            from .bits import Reader
+            r = Reader(data)
+            m, v = [0] * 8, [0] * 8
+            r.guid_mask(m, 2, 7)
+            allow = r.bit()
+            r.guid_mask(m, 0, 3, 6, 5, 1, 4)
+            r.guid_bytes(m, v, 1, 5, 7, 4, 2, 6, 3, 0)
+            g = Reader.guid(v)
+            me = self.character.guid if self.character else 0
+            if allow:
+                self.mover = None if g == me else g
+            elif g == getattr(self, "mover", None):
+                self.mover = None
+            self._event("control", guid=g, allow=bool(allow), vehicle=g != me)
         elif name == "SMSG_INVENTORY_CHANGE_FAILURE" and data:
             from .actions import parse_equip_error
             self._event("equip_error", **parse_equip_error(data))

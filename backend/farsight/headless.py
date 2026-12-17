@@ -972,6 +972,58 @@ class HeadlessClients:
         self.store.audit(actor, "client_attack", {"session": sid, "spawn": spawn, "entry": entry})
         return {"attack": "started", "guid": guid}
 
+    async def vehicle_info(self, sid: int) -> dict:
+        """The vehicle the character controls (SMSG_CLIENT_CONTROL_UPDATE), with its entry, live position and
+        action bar spells (creature_template spell1-8), or {"vehicle": None}."""
+        s = self._acting(sid)
+        w = s["world"]
+        g = getattr(w, "mover", None)
+        if not g:
+            return {"vehicle": None}
+        u = (await self.units(s["realm"], w.character.guid, None, 30)).get("units", [])
+        me = next((x for x in u if int(x["guid"]) == g), None)
+        if not me:
+            return {"vehicle": g, "entry": None, "note": "the vehicle is not in the live units list"}
+        rows = await asyncio.to_thread(self.names.query, self.cfg.realms[s["realm"]].world_db,
+                                       "SELECT " + ", ".join(f"spell{i}" for i in range(1, 9)) +
+                                       " FROM creature_template WHERE entry = %s", (me["entry"],))
+        spells = [int(rows[0][f"spell{i}"]) for i in range(1, 9)] if rows else []
+        return {"vehicle": g, "entry": me["entry"], "name": me["name"], "pos": me["pos"], "spells": spells}
+
+    async def drive(self, sid: int, actor: str, x: float, y: float, z: float, speed: float = 7.0) -> dict:
+        """Drive the controlled vehicle to (x, y, z) in straight legs of up to 250 yards (its own movement
+        packets, as the client sends them for the unit it moves)."""
+        s = self._acting(sid)
+        w = s["world"]
+        v = await self.vehicle_info(sid)
+        if not v.get("vehicle") or not v.get("pos"):
+            raise ClientError("the character controls no vehicle" if not v.get("vehicle") else v["note"])
+        start = tuple(v["pos"])
+        total, legs = math.dist(start, (x, y, z)), 0
+        try:
+            while True:
+                d = math.dist(start, (x, y, z))
+                if d < 1:
+                    break
+                f = min(1.0, 250.0 / d)
+                to = tuple(a + (b - a) * f for a, b in zip(start, (x, y, z)))
+                await actions.move_to(w, *to, speed=speed, mover=v["vehicle"], start=start)
+                start, legs = to, legs + 1
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        v2 = await self.vehicle_info(sid)
+        self.store.audit(actor, "client_drive", {"session": sid, "vehicle": v.get("entry"), "to": [x, y, z]})
+        return {"vehicle": v.get("entry"), "yards": round(total, 1), "legs": legs, "now": v2.get("pos")}
+
+    async def vehicle_exit(self, sid: int, actor: str) -> dict:
+        s = self._acting(sid)
+        try:
+            await actions.vehicle_exit(s["world"])
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        await asyncio.sleep(1.0)
+        return {"exited": getattr(s["world"], "mover", None) is None}
+
     async def _face_point(self, w, pt: dict) -> float:
         p = w.position
         o = math.atan2(pt["y"] - p["y"], pt["x"] - p["x"]) % (2 * math.pi)

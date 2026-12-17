@@ -1,0 +1,42 @@
+"""Is a creature hostile to a player? FactionTemplateEntry::IsHostileTo with the client's FactionTemplate.dbc
+(ID, faction, flags, our mask, friend mask, hostile mask, enemies[4], friends[4]) and ChrRaces.dbc (r[2]: the
+race's faction template). Reputation (at war) is not looked at. Used by the escort step to defend the NPC."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from .dbc import Dbc
+
+
+class Hostility:
+    def __init__(self, dbc_dir: str):
+        self.dir = Path(dbc_dir).expanduser()
+        self._lock = threading.Lock()
+        self.ft: dict[int, tuple] | None = None
+        self.race_ft: dict[int, int] = {}
+
+    def ensure(self) -> "Hostility":
+        with self._lock:
+            if self.ft is None:
+                self.race_ft = {r[0]: r[2] for r in Dbc(self.dir / "ChrRaces.dbc").rows()}
+                self.ft = {r[0]: r for r in Dbc(self.dir / "FactionTemplate.dbc").rows()}
+        return self
+
+    def hostile(self, a_ft: int, b_ft: int) -> bool:
+        """Is faction template a hostile to b (as the core's IsHostileTo)?"""
+        self.ensure()
+        a, b = self.ft.get(a_ft), self.ft.get(b_ft)
+        if not a or not b or a[0] == b[0]:
+            return False
+        if b[1]:
+            if b[1] in a[6:10]:
+                return True
+            if b[1] in a[10:14]:
+                return False
+        return bool(a[5] & b[3])
+
+    def creature_vs_race(self, creature_ft: int, race: int) -> bool:
+        self.ensure()
+        p = self.race_ft.get(race, 0)
+        return self.hostile(creature_ft, p) or self.hostile(p, creature_ft)
