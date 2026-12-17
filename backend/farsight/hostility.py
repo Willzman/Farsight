@@ -36,6 +36,26 @@ class Hostility:
                 return False
         return bool(a[5] & b[3])
 
+    def friendly(self, a_ft: int, b_ft: int) -> bool:
+        """Is faction template a friendly to b (as the core's IsFriendlyTo)?"""
+        self.ensure()
+        a, b = self.ft.get(a_ft), self.ft.get(b_ft)
+        if not a or not b:
+            return False
+        if a[0] == b[0]:
+            return True
+        if b[1]:
+            if b[1] in a[6:10]:
+                return False
+            if b[1] in a[10:14]:
+                return True
+        return bool(a[4] & b[3])
+
+    def friendly_to_all(self, creature_ft: int) -> bool:
+        """Friendly to both Alliance (Human) and Horde (Orc) players: a creature no player can attack."""
+        self.ensure()
+        return all(self.friendly(creature_ft, self.race_ft.get(r, 0)) for r in (1, 2))
+
     def creature_vs_race(self, creature_ft: int, race: int) -> bool:
         self.ensure()
         p = self.race_ft.get(race, 0)

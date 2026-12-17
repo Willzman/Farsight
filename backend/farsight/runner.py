@@ -326,6 +326,7 @@ class Runner:
         try:
             w = self._world(ctx)
             from farsight_client import actions as _a
+            _a.set_selection(w, w.character.guid)   # .gps reports the selected unit: the character itself
             lv = parse_gps(await _a.gm(w, "gps", 1.5))
             res = await asyncio.to_thread(self.fs.phasewhy.visible, realm, ctx["char"],
                                           None if st.get("spawn") else int(st["entry"]),
@@ -604,13 +605,13 @@ class Runner:
             # a quest started from an item: accept it with the item's guid as the quest giver (the server
             # allows items there); the item is found in the character's bags after a .save
             await hc.gm(realm, actor, "save", 0, ctx["char"], 1)
-            rows = await asyncio.to_thread(
-                self.fs.armory.q, self.cfg.realms[realm].characters_db,
-                "SELECT ii.guid FROM item_instance ii JOIN characters c ON c.guid = ii.owner_guid "
-                "WHERE c.name = %s AND ii.itemEntry = %s LIMIT 1", (ctx["char"], int(st["item"])))
-            if not rows:
+            # the copy in the backpack or a bag (an owner match alone can find one in the mail or bank, or a
+            # stale row, which the server ignores without a word)
+            w = self._world(ctx)
+            pos = await asyncio.to_thread(hc._item_pos, realm, w.character.guid & 0xFFFFFFFF, int(st["item"]))
+            if not pos:
                 raise StepFail(f"item {st['item']} is not in {ctx['char']}'s bags")
-            res = await hc.quest_from_item(ctx["sid"], actor, int(rows[0]["guid"]), int(st["quest"]))
+            res = await hc.quest_from_item(ctx["sid"], actor, int(pos["item_low"]), int(st["quest"]))
             if not res.get("ok") and not st.get("allow_fail"):
                 raise StepFail(f"quest {st['quest']} from item: {res.get('result')}"
                                + (f" ({res['reason']})" if res.get("reason") else ""), res)
@@ -795,6 +796,19 @@ class Runner:
             except StepFail as e:
                 last = e
             if time.monotonic() - t0 >= timeout:
+                try:   # what is around the NPC now, for the failure report
+                    w = self._world(ctx)
+                    u = (await hc.units(realm, w.character.guid, None, 100)).get("units", [])
+                    e = next((x for x in u if x["entry"] == entry), None)
+                    if e:
+                        stats["around_npc"] = [
+                            {"entry": x["entry"], "name": x["name"], "alive": x["alive"], "in_combat": x["in_combat"],
+                             "yd": round(math.dist(x["pos"][:2], e["pos"][:2]), 1)}
+                            for x in u if x is not e and math.dist(x["pos"][:2], e["pos"][:2]) <= 60][:15]
+                    else:
+                        stats["around_npc"] = "the NPC is not in sight"
+                except Exception:  # noqa: BLE001
+                    pass
                 raise StepFail(f"escort: after {timeout:.0f} s: {last}", stats)
             stats["ticks"] += 1
             w = self._world(ctx)

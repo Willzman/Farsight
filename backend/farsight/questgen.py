@@ -78,7 +78,7 @@ class QuestGen:
 
     def _spawns(self, entry: int, near: tuple | None = None, limit: int = 20) -> list[dict]:
         rows = self._q("SELECT guid, map, position_x x, position_y y, position_z z FROM creature WHERE id = %s "
-                       "LIMIT 500", (entry,))
+                       "AND spawnMask <> 0 LIMIT 500", (entry,))
         if near:
             rows.sort(key=lambda r: (r["map"] != near[0], (r["x"] - near[1]) ** 2 + (r["y"] - near[2]) ** 2))
         return rows[:limit]
@@ -98,16 +98,28 @@ class QuestGen:
     def _credit_only(self, entry: int) -> bool:
         """A kill objective on a credit marker: a not selectable creature (UNIT_FLAG_NOT_SELECTABLE) or one
         named "... Credit"/"... Target"/"... Bunny", which a scripted event (vehicle, spell, gossip) credits."""
-        r = self._q("SELECT name, unit_flags FROM creature_template WHERE entry = %s", (entry,))
+        r = self._q("SELECT name, unit_flags, faction_A FROM creature_template WHERE entry = %s", (entry,))
         if not r:
             return False
         name = str(r[0]["name"] or "")
+        # friendly to every player (Shu 55212, faction 35): no player can kill it, a script gives the credit
+        if self._friendly_to_all(int(r[0]["faction_A"] or 0)):
+            return True
         if int(r[0]["unit_flags"] or 0) & 0x02000000 or re.search(r"\b(credit|target|bunny|trigger)\b", name, re.I):
             return True
         # its own SmartAI gives the credit (action 33 for its entry: a sparring partner that yields at 1 hp, a
         # guest pleased by a spell, a sailor carried to safety): a GM kill can't count
         return bool(self._q("SELECT 1 FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 "
                             "AND action_type = 33 AND action_param1 = %s LIMIT 1", (entry, entry)))
+
+    def _friendly_to_all(self, ft: int) -> bool:
+        if getattr(self, "_host", None) is None:
+            from .hostility import Hostility
+            self._host = Hostility(self.cfg.dbc_dir)
+        try:
+            return self._host.friendly_to_all(ft)
+        except (OSError, ValueError):
+            return False
 
     def _spellclick_npc(self, entry: int) -> bool:
         """UNIT_NPC_FLAG_SPELLCLICK with an npc_spellclick_spells row: the player clicks it (to rescue, to ride)."""
@@ -639,7 +651,7 @@ class QuestGen:
                 elif start_entry and self._scripted_event(quest_id, start_entry):
                     # a scripted event at the starter (waves to fight off, a ritual to guard): stay by it and kill
                     # what attacks it until the script completes the quest
-                    steps.append({"do": "follow", "entry": int(start_entry), "quest": quest_id, "timeout": 600})
+                    steps.append({"do": "follow", "entry": int(start_entry), "quest": quest_id, "timeout": 240})
                 else:
                     steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
         if need_complete:
