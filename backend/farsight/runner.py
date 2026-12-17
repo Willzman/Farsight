@@ -336,10 +336,20 @@ class Runner:
             return f"; phase check: {res['error']}"
         ph = res["character_phases"]["actual"]
         sp = [x for x in res["spawns"] if x["map"] == res["where"]["map"]][:3]
+        wh, cp = res["where"], w.position
+        pos = ""
+        if "x" in wh:
+            pos = f"; server position {wh['x']:.1f} {wh['y']:.1f} {wh['z']:.1f}"
+            off = math.dist((wh["x"], wh["y"], wh["z"]), (cp["x"], cp["y"], cp["z"]))
+            if off > 5:
+                pos += (f" but the client thinks {cp['x']:.1f} {cp['y']:.1f} {cp['z']:.1f} ({off:.0f} yd apart: "
+                        "a teleport that didn't take, or the character is moved by a vehicle, taxi or script)")
+            if getattr(w, "mover", None):
+                pos += f"; the character controls another unit ({w.mover:#x}: a vehicle or possession)"
         parts = [f"spawn {x['guid']} phases {x['phases'] or 'none'} at {x['distance']} yd: "
                  + ("visible" if x["visible"] else x["reason"]) for x in sp]
         src = sorted({x["from"] for x in res["sources"] if x.get("applies")})[:4]
-        return (f"; phases now {ph or 'none'} (area {res['where'].get('area')}"
+        return (f"{pos}; phases now {ph or 'none'} (area {res['where'].get('area')}"
                 + (f"; from {', '.join(src)}" if src else "") + "); " + ("; ".join(parts) or "no spawn on this map"))
 
     async def _interact_other_copy(self, ctx: dict, actor: str, realm: str, entry: int) -> dict | None:

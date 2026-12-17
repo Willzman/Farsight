@@ -228,7 +228,11 @@ class QuestGen:
             if int(c["t"]) == 3 and int(c["e"]):
                 sp = self._spawns(int(c["e"]), near, limit=1)
                 if sp:
-                    return {"creature": int(c["e"]), "spawn": sp[0]}
+                    # "not alive" (condition 36, negated): the item is used on the corpse (Voodoo Charm 2561)
+                    dead = bool(self._q("SELECT 1 FROM conditions WHERE SourceTypeOrReferenceId IN (13, 17) AND "
+                                        "SourceEntry = %s AND ConditionTypeOrReference = 36 AND NegativeCondition = 1 "
+                                        "LIMIT 1", (spell,)))
+                    return {"creature": int(c["e"]), "spawn": sp[0], "dead": dead}
         focus = self._spell_focus(spell)
         if focus:
             rows = self._q("SELECT g.guid, g.id, g.map, g.position_x x, g.position_y y, g.position_z z FROM gameobject g "
@@ -610,6 +614,9 @@ class QuestGen:
                         steps.append({"do": "gm", "command": self._go(tgt["spawn"]), "wait": 2})
                         if "creature" in tgt:
                             steps.append({"do": "gm", "command": "respawn", "wait": 1.5})
+                            if tgt.get("dead"):
+                                steps.append({"do": "gm", "command": "die", "target_entry": tgt["creature"],
+                                              "radius": 40, "wait": 1.5})
                             use["entry"] = tgt["creature"]
                     elif tgt and near and tgt["poi"]["map"] == near[0]:
                         # no z and no map (".go xyz X Y Z MAP" takes the third word as z): the ground at x, y on
