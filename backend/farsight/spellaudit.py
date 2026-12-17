@@ -54,6 +54,15 @@ COST_SLACK = {"energy": 6, "focus": 6}
 MANA_SLACK = 0.003                       # of the mana pool (~900 of 300,000: regeneration before the reading)
 COOLDOWN_PROBE_MAX_MS = 30000           # cooldowns up to this are probed for their end, not only their start
 MAX_CLASSES = 12
+# proc auras (SPELL_AURA_PROC_TRIGGER_SPELL, _PROC_TRIGGER_DAMAGE, _PROC_TRIGGER_SPELL_WITH_VALUE)
+PROC_AURAS = {42: "trigger_spell", 43: "trigger_damage", 231: "trigger_spell_with_value"}
+# the ProcFlags (SpellAuraOptions.ProcTypeMask) a hit of the audited spells can match, by damage class
+PROC_DIRECT = {(0, False): 0x1000, (0, True): 0x400, (1, False): 0x10000, (1, True): 0x4000,
+               (2, False): 0x10, (2, True): 0x10, (3, False): 0x100, (3, True): 0x100}
+PROC_MAINHAND, PROC_OFFHAND = 0x400000, 0x800000
+PROC_DONE_PERIODIC = 0x40000
+PROC_EX_NORMAL_HIT, PROC_EX_CRITICAL_HIT = 0x1, 0x2
+PROC_FLAG_P0 = 0.01                     # flagged when "never fired" had less than this chance
 GCD_S = 1.6                              # wait out the global cooldown between casts
 DRUID_FORMS = (768, 5487)               # Cat Form, Bear Form
 MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}
@@ -126,6 +135,14 @@ class SpellData:
                 continue
             self.power.setdefault(r[1], []).append({"type": _i(r[3]), "cost": _i(r[4]), "per_level": r[5],
                                                     "pct": round(f(r[9]), 3), "form_spell": r[11]})
+        # SpellAuraOptions: proc chance, ProcTypeMask, charges, internal cooldown, real-PPM id
+        self.aura_opts = {}
+        fp = d / "SpellAuraOptions.dbc"
+        if fp.is_file():
+            for r in Dbc(fp).rows():
+                if not r[2]:
+                    self.aura_opts[r[1]] = {"chance": r[4], "charges": r[5], "flags": r[6], "icd_ms": r[7],
+                                            "rppm": r[8]}
         self.item_damage = {}
         for name in ITEM_DAMAGE_FILES:
             fp = d / f"ItemDamage{name}.dbc"
@@ -191,6 +208,34 @@ class SpellData:
             if e["effect"] == APPLY_AURA and e["aura"] in PERIODIC_TRIGGER and e["trigger"] in self.spell:
                 out += [(e["trigger"], t) for t in self.effects.get(e["trigger"], []) if t["effect"] == SCHOOL_DAMAGE]
         return out
+
+    def proc_info(self, sid: int) -> dict | None:
+        """A proc aura in the client data: its SpellAuraOptions (chance, ProcTypeMask, internal cooldown,
+        real-PPM id) and the proc effects with the spell each triggers and the class mask of the spells that can
+        set it off (EffectSpellClassMask; all zero = any spell)."""
+        o = self.aura_opts.get(sid)
+        if not o or not o["flags"]:
+            return None
+        effs = [e for e in self.effects.get(sid, []) if e["effect"] == APPLY_AURA and e["aura"] in PROC_AURAS]
+        if not effs:
+            return None
+        trig = []
+        for e in effs:
+            t = sid if e["aura"] == 43 else e["trigger"]
+            if t in self.spell:
+                trig.append({"effect": e["index"], "aura": PROC_AURAS[e["aura"]], "trigger": t,
+                             "trigger_name": self.spell[t]["name"], "mask": list(e["mask"]),
+                             "observable": self.observable(t)})
+        if not trig:
+            return None
+        return {"spell": sid, "name": self.spell[sid]["name"], "chance": o["chance"], "flags": o["flags"],
+                "icd_ms": o["icd_ms"], "rppm": o["rppm"], "charges": o["charges"], "effects": trig}
+
+    def observable(self, sid: int) -> bool:
+        """Whether the headless client can see spell sid go off: it applies an aura (aura events) or deals
+        damage or healing (combat log). Energize, dummy and script-only spells it can't see."""
+        return any(e["effect"] == APPLY_AURA or e["effect"] in (SCHOOL_DAMAGE, HEAL) or e["effect"] in WEAPON_EFFECTS
+                   for e in self.effects.get(sid, []))
 
     def autorepeat(self, sid: int) -> bool:
         """Auto Shot, Shoot, Throw: started and repeated by the client, no single cast to measure."""
@@ -401,6 +446,7 @@ class SpellAudit:
     async def _run(self, a: dict, only: list[int] | None) -> None:
         rn, hc, realm = self.fs.runner, self.fs.headless, a["realm"]
         actor = f"audit:{a['actor']}"
+        self._proc_list = []
         async with rn.lock:
             self.current = a
             rn.current = {"run": None, "scenario": f"spell audit {a['id']}", "step": None, "t_start": now_ms()}
@@ -445,12 +491,14 @@ class SpellAudit:
                         continue
                     todo.append(spid)
                 a["planned"] = len(todo)
+                self._proc_list = await self._procs(a, w, fam)
                 for gm in ("cheat power on", "cheat casttime on", "combatstop"):
                     await hc.gm(realm, actor, gm, 0, a["character"], 1)
                 for spid in todo:
                     rec = await self._audit_spell(a, sid, actor, spid, sp_power, rap if data.dmg_class(spid) == 3 else ap)
                     a["spells"].append(rec)
                     self._write(a)
+                a["procs"] = self._proc_report(a)
                 a["status"] = "done"
             except Exception as e:  # noqa: BLE001
                 log.exception("audit %s", a["id"])
@@ -466,6 +514,11 @@ class SpellAudit:
                 a["summary"] = {"spells": len(a["spells"]), "flagged": len(flags),
                                 "ok": sum(1 for s in a["spells"] if s.get("verdict") == "ok"),
                                 "flags": {s["spell"]: s["flag"] for s in flags}}
+                if a.get("procs"):
+                    pf = [p for p in a["procs"] if p.get("flag")]
+                    a["summary"]["procs"] = {"checked": len(a["procs"]), "flagged": len(pf),
+                                             "fired": sum(1 for p in a["procs"] if p["verdict"] == "fired"),
+                                             "flags": {p["spell"]: p["flag"] for p in pf}}
                 self._write(a)
                 self.current = None
                 rn.current = None
@@ -620,6 +673,7 @@ class SpellAudit:
             if not res.get("ok"):
                 break
         self._check_aura_and_ticks(rec, w, ev0, data, spid)
+        self._proc_seen(rec, w, ev0, spid)
         # cooldown: an immediate second cast must be refused when the client data has a cooldown >= 2 s
         if rec["cooldown_ms"] >= 2000 and rec["casts"] and rec["casts"][0]["ok"]:
             await hc.gm(realm, actor, "cooldown", 0, a["character"], GCD_S)
@@ -641,6 +695,131 @@ class SpellAudit:
         self._verdict(rec)
         await asyncio.sleep(GCD_S)
         return rec
+
+    async def _procs(self, a: dict, w, fam: int | None) -> list[dict]:
+        """The class's proc auras on the character now (talents, spec and class passives, glyphs, buffs), from the
+        client data, with the world DB's spell_proc_event row when it has one (the server uses that instead)."""
+        data, out = self.data, []
+        for sid in sorted(self._have(w)):
+            p = data.proc_info(sid)
+            if not p or (fam is not None and data.family(sid)[0] != fam):
+                continue
+            try:
+                row = await asyncio.to_thread(
+                    self.fs.names.query, self.cfg.realms[a["realm"]].world_db,
+                    "SELECT SpellFamilyName fam, SpellFamilyMask0 m0, SpellFamilyMask1 m1, SpellFamilyMask2 m2, "
+                    "SpellFamilyMask3 m3, procFlags, procEx, ppmRate, CustomChance, Cooldown FROM spell_proc_event "
+                    "WHERE entry = %s", (sid,))
+            except Exception:  # noqa: BLE001
+                row = []
+            if row:
+                r = row[0]
+                srv = {"family": int(r["fam"]), "mask": [int(r["m0"]), int(r["m1"]), int(r["m2"]), int(r["m3"])],
+                       "flags": int(r["procFlags"]), "proc_ex": int(r["procEx"]), "ppm": float(r["ppmRate"]),
+                       "chance": float(r["CustomChance"]), "cooldown_s": int(r["Cooldown"])}
+                p["server"] = {k: v for k, v in srv.items() if v and (k != "mask" or any(v))}
+            out.append(p)
+        return out
+
+    def _proc_chances(self, p: dict, spid: int, rec: dict) -> int:
+        """How many times the audited casts of spid could set proc p off: its hits whose kind is in the proc
+        flags (direct hits by damage class, periodic ticks), only crits when the server's procEx wants crits, and
+        none when the proc's class mask leaves the spell out."""
+        data = self.data
+        srv = p.get("server") or {}
+        flags = srv.get("flags") or p["flags"]
+        sfam, smask = data.family(spid)
+        pfam = data.family(p["spell"])[0]
+
+        def allowed(mask: list, fam: int) -> bool:
+            return not any(mask) or (sfam == fam and any(x & y for x, y in zip(mask, smask)))
+
+        if srv.get("mask"):
+            if not allowed(srv["mask"], srv.get("family") or pfam):
+                return 0
+        elif not any(allowed(e["mask"], pfam) for e in p["effects"]):
+            return 0
+        ex = srv.get("proc_ex", 0)
+        crit_only = bool(ex & PROC_EX_CRITICAL_HIT) and not ex & PROC_EX_NORMAL_HIT
+        dc = data.dmg_class(spid)
+        direct_ok = bool(flags & PROC_DIRECT.get((dc, bool(rec["heal"])), 0)) or (
+            dc == 2 and bool(flags & (PROC_OFFHAND if data.offhand(spid) else PROC_MAINHAND)))
+        periodic_ok = bool(flags & PROC_DONE_PERIODIC)
+        n = 0
+        for c in rec["casts"]:
+            for x in c.get("lines", []):
+                if x["spell"] != spid:
+                    continue
+                direct, ticks = max(0, x["hits"] - x["periodic"]), x["periodic"]
+                if crit_only:
+                    n += x["crits"] if (direct and direct_ok) or (ticks and periodic_ok) else 0
+                else:
+                    n += (direct if direct_ok else 0) + (ticks if periodic_ok else 0)
+        return n
+
+    def _proc_seen(self, rec: dict, w, ev0: int, spid: int) -> None:
+        """For each proc aura: the chances this spell's casts gave it, and how often what it triggers was seen
+        (an aura the character applied, or a combat-log line of the triggered spell)."""
+        procs = getattr(self, "_proc_list", None) or []
+        if not procs:
+            return
+        me = w.character.guid
+        applied: dict[int, int] = {}
+        for e in w.events_since(ev0):
+            if e.kind == "aura_applied" and e.data.get("caster") == me:
+                applied[e.data.get("spell")] = applied.get(e.data.get("spell"), 0) + 1
+        lines: dict[int, int] = {}
+        for c in rec["casts"]:
+            for x in c.get("lines", []):
+                lines[x["spell"]] = lines.get(x["spell"], 0) + x["count"]
+        out = {}
+        for p in procs:
+            trig = {e["trigger"] for e in p["effects"] if e["observable"] and e["trigger"] != spid}
+            n = self._proc_chances(p, spid, rec)
+            k = sum(applied.get(t, 0) + lines.get(t, 0) for t in trig)
+            if n or k:
+                out[str(p["spell"])] = {"chances": n, "fired": k}
+        if out:
+            rec["procs"] = out
+
+    def _proc_report(self, a: dict) -> list[dict]:
+        """One verdict per proc aura over the whole audit. Flagged only when it never fired although, with its
+        chance and the chances it got, that had less than a 1% likelihood; procs by (real) procs per minute,
+        procs whose triggered spell the client can't see, and procs with no chance are reported, not flagged."""
+        out = []
+        for p in getattr(self, "_proc_list", None) or []:
+            key = str(p["spell"])
+            per = [(s["spell"], s["procs"][key]) for s in a["spells"] if key in (s.get("procs") or {})]
+            chances = sum(x["chances"] for _, x in per)
+            fired = sum(x["fired"] for _, x in per)
+            srv = p.get("server") or {}
+            chance = srv.get("chance") or p["chance"]
+            icd = srv.get("cooldown_s", 0) * 1000 or p["icd_ms"]
+            # with an internal cooldown, at most one chance per audited spell (each spell takes longer than it)
+            eff = sum(min(x["chances"], 1) if icd else x["chances"] for _, x in per)
+            r = {**p, "chances": chances, "fired": fired, "by_spell": {str(sid): x for sid, x in per}}
+            if not any(e["observable"] for e in p["effects"]):
+                r["verdict"], r["note"] = "not_observable", "what it triggers (energize, dummy, script) isn't seen by the client"
+            elif fired:
+                r["verdict"] = "fired"
+            elif not chances:
+                r["verdict"] = "no_chance"
+            elif p["rppm"] or srv.get("ppm"):
+                r["verdict"], r["note"] = "ppm", "procs per minute: not compared"
+            elif chance <= 0:
+                r["verdict"], r["note"] = "no_chance", "proc chance 0"
+            else:
+                p0 = (1 - min(chance, 100) / 100) ** eff
+                r["p_none"] = round(p0, 4)
+                if p0 < PROC_FLAG_P0:
+                    r["verdict"] = "missing"
+                    r["flag"] = (f"{p['name']} ({p['spell']}) never fired in {chances} chances "
+                                 f"({chance:g}% each" + (f", {icd / 1000:g} s cooldown" if icd else "")
+                                 + f"; {p0:.1%} likely)")
+                else:
+                    r["verdict"] = "not_seen"
+            out.append(r)
+        return out
 
     def _have(self, w) -> set[int]:
         """Spells whose modifiers apply to the character now: its known passives (talents, spec and class
