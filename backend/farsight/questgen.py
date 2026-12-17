@@ -137,13 +137,52 @@ class QuestGen:
                 return {**sp[0], "guid": sp[0]["guid"] if eid < 0 else None}
         return None
 
-    def _use_item(self, q: dict) -> str | None:
+    def _use_item(self, q: dict) -> dict | None:
         """The quest's own item when using it is the objective (a totem to cleanse a well, a primer to read)."""
         item = int(q.get("SourceItemId") or 0)
         if not item:
             return None
-        r = self._q("SELECT name FROM item_template WHERE entry = %s AND spellid_1 > 0", (item,))
-        return f"{item} {r[0]['name']}" if r else None
+        r = self._q("SELECT name, spellid_1 FROM item_template WHERE entry = %s AND spellid_1 > 0", (item,))
+        return {"item": item, "name": r[0]["name"], "spell": int(r[0]["spellid_1"])} if r else None
+
+    def _spell_focus(self, spell: int) -> int:
+        """The spell focus object type a spell needs (Spell.dbc r[12] -> SpellCastingRequirements r[6]), or 0."""
+        if getattr(self, "_focus", None) is None:
+            self._focus = {}
+            try:
+                d = Path(self.cfg.dbc_dir).expanduser()
+                req = {r[0]: r[6] for r in Dbc(d / "SpellCastingRequirements.dbc").rows() if r[6]}
+                self._focus = {r[0]: req[r[12]] for r in Dbc(d / "Spell.dbc").rows() if r[12] in req}
+            except (OSError, ValueError, IndexError):
+                pass
+        return self._focus.get(spell, 0)
+
+    def _item_target(self, quest_id: int, spell: int, near: tuple | None) -> dict | None:
+        """Where (and on what) to use a quest item: a creature the spell's conditions name (source 13/17, an
+        object entry condition), the nearest object of the spell focus it needs (a well, a brazier), or the
+        quest's objective point of interest (no z: .go xyz finds the ground). None: where the quest was taken."""
+        for c in self._q("SELECT ConditionValue1 t, ConditionValue2 e FROM conditions WHERE SourceTypeOrReferenceId "
+                         "IN (13, 17) AND SourceEntry = %s AND ConditionTypeOrReference = 31 AND NegativeCondition = 0",
+                         (spell,)):
+            if int(c["t"]) == 3 and int(c["e"]):
+                sp = self._spawns(int(c["e"]), near, limit=1)
+                if sp:
+                    return {"creature": int(c["e"]), "spawn": sp[0]}
+        focus = self._spell_focus(spell)
+        if focus:
+            rows = self._q("SELECT g.guid, g.id, g.map, g.position_x x, g.position_y y, g.position_z z FROM gameobject g "
+                           "JOIN gameobject_template t ON t.entry = g.id WHERE t.type = 8 AND t.data0 = %s LIMIT 500",
+                           (focus,))
+            if near:
+                rows.sort(key=lambda r: (r["map"] != near[0], (r["x"] - near[1]) ** 2 + (r["y"] - near[2]) ** 2))
+            if rows:
+                return {"focus": focus, "spawn": rows[0]}
+        pts = self._q("SELECT p.mapid map, AVG(pp.x) x, AVG(pp.y) y FROM quest_poi p JOIN quest_poi_points pp "
+                      "ON pp.questId = p.questId AND pp.id = p.id WHERE p.questId = %s AND p.objIndex <> -1 "
+                      "GROUP BY p.id, p.mapid ORDER BY p.id LIMIT 1", (quest_id,))
+        if pts:
+            return {"poi": {"map": int(pts[0]["map"]), "x": float(pts[0]["x"]), "y": float(pts[0]["y"])}}
+        return None
 
     @staticmethod
     def _go(sp: dict) -> str:
@@ -504,8 +543,19 @@ class QuestGen:
                                                        else {"entry": click["id"]}), "wait": 3},
                               {"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 60}]
                 elif item:
-                    assisted.append(f"event objective: using item {item} (not in the test client yet): completed by GM")
-                    need_complete = True
+                    tgt = self._item_target(quest_id, item["spell"], near)
+                    use = {"do": "use_item", "item": item["item"], "wait": 3}
+                    if tgt and "spawn" in tgt:
+                        steps.append({"do": "gm", "command": self._go(tgt["spawn"]), "wait": 2})
+                        if "creature" in tgt:
+                            steps.append({"do": "gm", "command": "respawn", "wait": 1.5})
+                            use["entry"] = tgt["creature"]
+                    elif tgt and near and tgt["poi"]["map"] == near[0]:
+                        # no z and no map (".go xyz X Y Z MAP" takes the third word as z): the ground at x, y on
+                        # the map the character is on (the giver's)
+                        p = tgt["poi"]
+                        steps.append({"do": "gm", "command": f"go xyz {p['x']:.0f} {p['y']:.0f}", "wait": 3})
+                    steps += [use, {"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 60}]
                 else:
                     steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
         if need_complete:

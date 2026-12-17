@@ -35,7 +35,8 @@ SWEEP_BEFORE = "sweep-before"   # DEV as it was before the last sweep (put back 
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "gossip", "quest", "cast", "equip",
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "gossip", "quest",
+              "cast", "equip",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
@@ -317,6 +318,29 @@ class Runner:
                 "members": sorted(({"name": q.get("name"), "level": q.get("level"), "class": q.get("class"),
                                     "map": q.get("map")} for q in mem), key=lambda m: str(m["name"]))}
 
+    async def _phase_hint(self, ctx: dict, realm: str, st: dict) -> str:
+        """When an NPC can't be found: the character's live phases (.gps now, mid-test) against the NPC's spawns
+        (farsight why visible), in one line for the step's error."""
+        from .phasewhy import parse_gps
+        try:
+            w = self._world(ctx)
+            from farsight_client import actions as _a
+            lv = parse_gps(await _a.gm(w, "gps", 1.5))
+            res = await asyncio.to_thread(self.fs.phasewhy.visible, realm, ctx["char"],
+                                          None if st.get("spawn") else int(st["entry"]),
+                                          int(st["spawn"]) if st.get("spawn") else None, lv)
+        except Exception as e:  # noqa: BLE001
+            return f"; phase check failed: {e}"
+        if "error" in res:
+            return f"; phase check: {res['error']}"
+        ph = res["character_phases"]["actual"]
+        sp = [x for x in res["spawns"] if x["map"] == res["where"]["map"]][:3]
+        parts = [f"spawn {x['guid']} phases {x['phases'] or 'none'} at {x['distance']} yd: "
+                 + ("visible" if x["visible"] else x["reason"]) for x in sp]
+        src = sorted({x["from"] for x in res["sources"] if x.get("applies")})[:4]
+        return (f"; phases now {ph or 'none'} (area {res['where'].get('area')}"
+                + (f"; from {', '.join(src)}" if src else "") + "); " + ("; ".join(parts) or "no spawn on this map"))
+
     async def _interact_other_copy(self, ctx: dict, actor: str, realm: str, entry: int) -> dict | None:
         """The NPC isn't here for this character: often one copy per phase stands on different spots (Nodd
         Codejack on the airship in phase 1740, and in Paw'don Village for everyone after The Mission). Go to the
@@ -547,11 +571,20 @@ class Runner:
                         f"{x['name']} {'alive' if x['alive'] else 'DEAD'} hp {x['hp_pct']}%"
                         + (" IN COMBAT" if x["in_combat"] else "") + f" {x['dist']} yd" for x in near)
                         or "none within 30 yards")
+                    if not near:
+                        info += await self._phase_hint(ctx, realm, st)
                 except Exception:  # noqa: BLE001
                     pass
                 raise StepError(f"{e}{info}") from e
         if do == "spellclick":
             res = await hc.spell_click(ctx["sid"], actor, st.get("spawn"), st.get("entry"), st.get("approach", True))
+            await asyncio.sleep(float(st.get("wait", 2)))
+            return res
+        if do == "use_item":
+            res = await hc.use_item(ctx["sid"], actor, int(st["item"]), st.get("spawn"), st.get("entry"),
+                                    bool(st.get("self")), float(st.get("cast_wait", 8)))
+            if not res.get("ok") and not st.get("expect") and not st.get("allow_fail"):
+                raise StepFail(f"using item {st['item']} ({res.get('name')}): {res.get('result')}", res)
             await asyncio.sleep(float(st.get("wait", 2)))
             return res
         if do == "gossip":
@@ -1099,10 +1132,7 @@ class Runner:
 
     def sweeps(self, limit: int = 20) -> list[dict]:
         rows = self.store.q("SELECT * FROM sweeps ORDER BY id DESC LIMIT ?", (max(1, min(limit, 200)),))
-        for r in rows:
-            for k in ("summary", "notes"):
-                r[k] = json.loads(r[k]) if r.get(k) else None
-        return rows
+        return [self.sweeps_row(r) for r in rows]
 
     def sweep_report(self, sid: int) -> dict:
         rows = self.store.q("SELECT * FROM sweeps WHERE id=?", (sid,))

@@ -63,6 +63,9 @@ PROC_MAINHAND, PROC_OFFHAND = 0x400000, 0x800000
 PROC_DONE_PERIODIC = 0x40000
 PROC_EX_NORMAL_HIT, PROC_EX_CRITICAL_HIT = 0x1, 0x2
 PROC_FLAG_P0 = 0.01                     # flagged when "never fired" had less than this chance
+AUTO_SHOT = 75                           # hunters' ranged auto attack (an autorepeat spell)
+AUTO_ATTACK_S = 45                       # auto attack phase of an audit: long enough for 15-30 swings
+PROC_MELEE_AUTO, PROC_RANGED_AUTO = 0x4, 0x40
 GCD_S = 1.6                              # wait out the global cooldown between casts
 DRUID_FORMS = (768, 5487)               # Cat Form, Bear Form
 MANA_CLASSES = {2, 5, 7, 8, 9, 10, 11}
@@ -498,6 +501,9 @@ class SpellAudit:
                     rec = await self._audit_spell(a, sid, actor, spid, sp_power, rap if data.dmg_class(spid) == 3 else ap)
                     a["spells"].append(rec)
                     self._write(a)
+                if not only and a.get("auto_attack_s", AUTO_ATTACK_S) and a["weapons"].get("main"):
+                    a["auto_attack"] = await self._auto_attack(a, sid, actor)
+                    self._write(a)
                 a["procs"] = self._proc_report(a)
                 a["status"] = "done"
             except Exception as e:  # noqa: BLE001
@@ -696,6 +702,49 @@ class SpellAudit:
         await asyncio.sleep(GCD_S)
         return rec
 
+    async def _auto_attack(self, a: dict, sid: int, actor: str) -> dict:
+        """Auto attack the dummy for a while (melee next to it; hunters Auto Shot from range) with the combat log
+        on, so the procs that fire on white hits (The Art of War, Sudden Death, Maelstrom Weapon, ...) get their
+        chances. Recorded like an audited spell (spell 0 melee, 75 Auto Shot), for the proc report only."""
+        hc, realm = self.fs.headless, a["realm"]
+        ranged = a["weapons"]["main"]["kind"] == "ranged"
+        spid = AUTO_SHOT if ranged else 0
+        secs = int(a.get("auto_attack_s", AUTO_ATTACK_S))
+        rec = {"spell": spid, "name": "Auto Shot" if ranged else "Auto attack", "heal": False, "casts": [],
+               "seconds": secs}
+        await hc.gm(realm, actor, "combatstop", 0, a["character"], 0.5)
+        await hc.gm(realm, actor, RANGED_SPOT if ranged else MELEE_SPOT, 0, a["character"], 2)
+        w = hc._acting(sid)["world"]
+        ev0 = w.event_count
+        await self.fs.combat.start(realm, [a["character"]])
+        res: dict = {}
+        try:
+            if ranged:
+                res = await hc.cast(sid, actor, AUTO_SHOT, DUMMY_SPAWN, False, face=True, wait=3)
+            else:
+                res = {**await hc.attack(sid, actor, DUMMY_SPAWN), "ok": True}
+            await asyncio.sleep(secs)
+        finally:
+            try:
+                await hc.attack(sid, actor, stop=True)
+                await hc.gm(realm, actor, "combatstop", 0, a["character"], 0.5)
+            finally:
+                summ = await self.fs.combat.stop(realm)
+        me = (summ.get("characters") or [{}])[0]
+        c = {"result": res.get("result") or res.get("attack"), "ok": bool(res.get("ok"))}
+        for x in me.get("spells", []):
+            if not x["pet"]:
+                c.setdefault("lines", []).append({k: x[k] for k in ("spell", "kind", "count", "hits", "crits", "amount",
+                                                                      "over", "periodic", "max", "misses")})
+        rec["casts"].append(c)
+        swings = sum(x["hits"] + sum((x.get("misses") or {}).values()) if isinstance(x.get("misses"), dict)
+                     else x["hits"] for x in c.get("lines", []) if x["spell"] == spid)
+        rec["swings"] = swings
+        if not swings:
+            rec["note"] = "no white hits in the combat log: the dummy was not attacked"
+        self._proc_seen(rec, w, ev0, spid)
+        return rec
+
     async def _procs(self, a: dict, w, fam: int | None) -> list[dict]:
         """The class's proc auras on the character now (talents, spec and class passives, glyphs, buffs), from the
         client data, with the world DB's spell_proc_event row when it has one (the server uses that instead)."""
@@ -728,6 +777,19 @@ class SpellAudit:
         data = self.data
         srv = p.get("server") or {}
         flags = srv.get("flags") or p["flags"]
+        ex = srv.get("proc_ex", 0)
+        crit_only = bool(ex & PROC_EX_CRITICAL_HIT) and not ex & PROC_EX_NORMAL_HIT
+        if spid == 0 or (spid == AUTO_SHOT and rec.get("seconds")):
+            # white hits: no spell family, so any class mask leaves them out; physical school
+            if srv.get("mask") or any(any(e["mask"]) for e in p["effects"]):
+                return 0
+            if srv.get("school") and not srv["school"] & 1:
+                return 0
+            want = (PROC_MELEE_AUTO | PROC_MAINHAND) if spid == 0 else PROC_RANGED_AUTO
+            if not flags & want:
+                return 0
+            return sum((x["crits"] if crit_only else x["hits"]) for c in rec["casts"] for x in c.get("lines", [])
+                       if x["spell"] == spid and not x["periodic"])
         sfam, smask = data.family(spid)
         pfam = data.family(p["spell"])[0]
 
@@ -743,8 +805,6 @@ class SpellAudit:
             sp = data.spell.get(spid)
             if not (data.school.get(sp["misc"], 0) if sp else 0) & srv["school"]:
                 return 0
-        ex = srv.get("proc_ex", 0)
-        crit_only = bool(ex & PROC_EX_CRITICAL_HIT) and not ex & PROC_EX_NORMAL_HIT
         dc = data.dmg_class(spid)
         direct_ok = bool(flags & PROC_DIRECT.get((dc, bool(rec["heal"])), 0)) or (
             dc == 2 and bool(flags & (PROC_OFFHAND if data.offhand(spid) else PROC_MAINHAND)))
@@ -793,7 +853,8 @@ class SpellAudit:
         out = []
         for p in getattr(self, "_proc_list", None) or []:
             key = str(p["spell"])
-            per = [(s["spell"], s["procs"][key]) for s in a["spells"] if key in (s.get("procs") or {})]
+            recs = a["spells"] + ([a["auto_attack"]] if a.get("auto_attack") else [])
+            per = [(s["spell"], s["procs"][key]) for s in recs if key in (s.get("procs") or {})]
             chances = sum(x["chances"] for _, x in per)
             fired = sum(x["fired"] for _, x in per)
             srv = p.get("server") or {}

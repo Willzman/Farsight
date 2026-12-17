@@ -888,6 +888,54 @@ class HeadlessClients:
         self.store.audit(actor, "client_quest_accept_item", {"session": sid, "quest": quest, "result": res["result"]})
         return {**res, "from_item": item_low}
 
+    def _item_pos(self, realm: str, char_guid: int, entry: int) -> dict | None:
+        """Where an item of `entry` is in the bags, as CMSG_USE_ITEM addresses it: backpack items are bag 255,
+        slot 23-38; items in an equipped bag are bag 19-22 (the bag's own slot), slot 0-35. Saved data: .save first."""
+        rows = self.names.query(
+            self.cfg.realms[realm].characters_db,
+            "SELECT ci.item AS item_low, ci.bag, ci.slot, ii.itemEntry AS item, it.spellid_1, it.spellid_2, it.name, "
+            "(SELECT b.slot FROM character_inventory b WHERE b.guid = ci.guid AND b.bag = 0 AND b.item = ci.bag) AS bag_slot "
+            "FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+            "LEFT JOIN " + self.cfg.realms[realm].world_db + ".item_template it ON it.entry = ii.itemEntry "
+            "WHERE ci.guid = %s AND ii.itemEntry = %s ORDER BY ci.bag, ci.slot", (char_guid, entry))
+        for r in rows:
+            if r["bag"] == 0 and 23 <= r["slot"] <= 38:
+                return {**r, "pkt_bag": 255, "pkt_slot": r["slot"]}
+            if r["bag"] and r["bag_slot"] is not None and 19 <= r["bag_slot"] <= 22:
+                return {**r, "pkt_bag": r["bag_slot"], "pkt_slot": r["slot"]}
+        return None
+
+    async def use_item(self, sid: int, actor: str, entry: int, target_spawn: int | None = None,
+                       target_entry: int | None = None, target_self: bool = False, wait: float = 6.0) -> dict:
+        """Use the first item of `entry` in the bags, on an NPC (spawn, or the nearest live one of an entry),
+        on the character, or with no target."""
+        s = self._acting(sid)
+        w = s["world"]
+        cg = w.character.guid & 0xFFFFFFFF
+        try:
+            await actions.gm(w, "save", 1.0)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        pos = await asyncio.to_thread(self._item_pos, s["realm"], cg, entry)
+        if not pos:
+            raise ClientError(f"item {entry} is not in {w.character.name}'s backpack or bags")
+        spell = int(pos["spellid_1"] or pos["spellid_2"] or 0)
+        target = 0
+        if target_spawn or target_entry:
+            target, info = await self._npc_live(s["realm"], w, target_spawn, target_entry)
+            await self._face_point(w, info.get("live_pos") or info["spawn_pos"])
+        elif target_self:
+            target = w.character.guid
+        try:
+            res = await actions.use_item(w, pos["pkt_bag"], pos["pkt_slot"], pos["item_low"] | (0x400 << 52), spell,
+                                         target, max(0.5, min(float(wait), 30.0)))
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_use_item", {"session": sid, "item": entry, "spell": spell,
+                                                    "target_spawn": target_spawn, "target_entry": target_entry,
+                                                    "result": res["result"]})
+        return {**res, "item": entry, "name": pos["name"], "bag": pos["pkt_bag"], "slot": pos["pkt_slot"]}
+
     async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,
                    target_self: bool = False, face: bool = True, wait: float = 6.0) -> dict:
         s = self._acting(sid)
@@ -906,6 +954,23 @@ class HeadlessClients:
         self.store.audit(actor, "client_cast", {"session": sid, "spell": spell, "target_spawn": target_spawn,
                                                 "result": res["result"]})
         return res
+
+    async def attack(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
+                     stop: bool = False) -> dict:
+        """Start auto attack on an NPC (facing it first), or stop it."""
+        s = self._acting(sid)
+        w = s["world"]
+        try:
+            if stop:
+                await actions.attack_stop(w)
+                return {"attack": "stopped"}
+            guid, info = await self._npc_live(s["realm"], w, spawn, entry)
+            await self._face_point(w, info.get("live_pos") or info["spawn_pos"])
+            await actions.attack(w, guid)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_attack", {"session": sid, "spawn": spawn, "entry": entry})
+        return {"attack": "started", "guid": guid}
 
     async def _face_point(self, w, pt: dict) -> float:
         p = w.position

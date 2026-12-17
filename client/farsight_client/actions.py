@@ -403,6 +403,30 @@ async def spell_click(s: WorldSession, guid: int) -> None:
     await s._w.drain()
 
 
+async def attack(s: WorldSession, guid: int) -> None:
+    """Start auto attack on a unit (CMSG_ATTACKSWING: mask 6,5,7,0,3,1,4,2, bytes 6,7,1,3,2,0,4,5)."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    set_selection(s, guid)
+    gb = [(guid >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    for i in (6, 5, 7, 0, 3, 1, 4, 2):
+        w.bit(gb[i] != 0)
+    for i in (6, 7, 1, 3, 2, 0, 4, 5):
+        if gb[i]:
+            w.u8(gb[i] ^ 1)
+    s.send("CMSG_ATTACKSWING", w.bytes())
+    await s._w.drain()
+
+
+async def attack_stop(s: WorldSession) -> None:
+    """Stop auto attack (CMSG_ATTACKSTOP, no body)."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    s.send("CMSG_ATTACKSTOP", b"")
+    await s._w.drain()
+
+
 async def gossip_hello(s: WorldSession, guid: int) -> dict:
     if s.state != "in_world":
         raise WorldError("not in the world")
@@ -511,6 +535,78 @@ async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) 
                 if e.data["spell"] != spell:
                     out["cast_as"] = e.data["spell"]    # the server cast a replacement (talent, glyph, spec)
                 return out
+    return {"spell": spell, "ok": False, "result": "no_answer"}
+
+
+async def use_item(s: WorldSession, bag: int, slot: int, item_guid: int, spell: int, target: int = 0,
+                   wait: float = 6.0) -> dict:
+    """Use an item in the bags (CMSG_USE_ITEM, as SkyFire's ReadUseItemRequest reads it): bag 255 is the
+    backpack (slot 23-38), bags 19-22 are the equipped bags (slot 0-35). `item_guid` is the full item GUID,
+    `spell` the item's spell (the server casts the item's own spells; the id only names the cast). The answer
+    is the cast's, as for `cast`: spell_go (ok) or cast_failed for our cast counter, else no_answer."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    if target:
+        set_selection(s, target)
+    n = (getattr(s, "_cast_count", 0) % 255) + 1
+    s._cast_count = n
+    ib = [(item_guid >> (8 * i)) & 0xFF for i in range(8)]
+    tb = [(target >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    w.u8(slot).u8(bag)
+    w.bit(1)              # no elevation
+    w.bit(ib[6] != 0)
+    w.bit(1)              # no target string
+    w.bit(ib[1] != 0)
+    w.bit(1)              # no cast flags
+    w.bit(0)              # no dest location
+    w.bit(ib[2] != 0)
+    w.bit(ib[7] != 0)
+    w.bit(ib[0] != 0)
+    w.bit(0)              # has target mask
+    w.bit(1)              # no missile speed
+    w.bit(0)              # no movement
+    w.bit(0)              # has cast count
+    w.bit(0)              # has spell id
+    w.bit(0)              # unknown
+    w.bit(1)              # no glyph index
+    w.bit(0)              # unknown
+    w.bit(ib[4] != 0)
+    w.bit(0)              # no src location
+    w.bit(ib[3] != 0)
+    w.bit(ib[5] != 0)
+    w.bits(0, 2)          # research data count
+    for i in (1, 0, 5, 3, 6, 4, 7, 2):
+        w.bit(tb[i] != 0)
+    for _ in range(8):    # item target guid: empty
+        w.bit(0)
+    w.bits(0x2 if target else 0x0, 20)   # TARGET_FLAG_UNIT or none
+    for i in (0, 5, 6, 3, 4, 2, 1):
+        if ib[i]:
+            w.u8(ib[i] ^ 1)
+    if ib[7]:
+        w.u8(ib[7] ^ 1)
+    w.u32(spell)
+    for i in (1, 4, 3, 6, 2, 0, 7, 5):
+        if tb[i]:
+            w.u8(tb[i] ^ 1)
+    w.u8(n)
+    seen_from = s.event_count
+    t0 = time.monotonic()
+    s.send("CMSG_USE_ITEM", w.bytes())
+    await s._w.drain()
+    deadline = t0 + wait
+    while time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+        for e in s.events_since(seen_from):
+            if e.kind == "cast_failed" and (e.data.get("cast_count") == n or e.data.get("spell") == spell):
+                return {"spell": spell, "ok": False, "result": e.data["result"]}
+            if e.kind == "equip_error":
+                return {"spell": spell, "ok": False, "result": e.data.get("result", "equip_error")}
+            if e.kind == "spell_go" and e.data.get("cast_count") == n:
+                return {"spell": e.data["spell"], "ok": True, "result": "cast",
+                        "ms": int((time.monotonic() - t0) * 1000), "hits": len(e.data["hits"]),
+                        "misses": e.data["misses"]}
     return {"spell": spell, "ok": False, "result": "no_answer"}
 
 
