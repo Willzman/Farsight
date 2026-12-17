@@ -351,8 +351,9 @@ class QuestGen:
                                        "AND deleteDate IS NULL AND gender = %s ORDER BY level", (gender,))
         except Exception:  # noqa: BLE001
             have = []
-        # a death knight only when the quest wants one: its baseline is a level 55 in Acherus
-        have.sort(key=lambda h: int(h["class"]) == 6)
+        # a death knight only for death knight quests: its baseline is a level 55 in Acherus
+        dk_quest = ok_class == [6] or int(q.get("ZoneOrSort") or 0) == -372
+        have = [h for h in have if (int(h["class"]) == 6) == dk_quest]
         for h in have:
             # (its level doesn't matter: every run restores its low-level baseline save first)
             if int(h["race"]) in ok_race and int(h["class"]) in ok_class:
