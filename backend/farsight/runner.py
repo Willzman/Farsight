@@ -1125,6 +1125,11 @@ class Runner:
         for k in ("summary", "notes"):
             if isinstance(r.get(k), str):
                 r[k] = json.loads(r[k])
+        plan = r.pop("plan", None)
+        if plan:
+            plan = json.loads(plan)
+            r["planned"] = len(plan.get("scenarios", []))
+            r["tags"] = plan.get("tags")
         return r
 
     # ------------------------------------------------------------------ build checks (PR test runs)

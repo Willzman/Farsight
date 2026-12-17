@@ -216,10 +216,13 @@ def main(argv=None) -> None:
     p.add_argument("--realm")
     p.add_argument("--limit", type=int, default=50)
     p = sub.add_parser("why", help="why can't a character take a quest; what drives an NPC")
-    p.add_argument("what", choices=["quest", "npc", "spawn"])
-    p.add_argument("id", type=int, help="quest id, creature entry, or creature spawn guid")
+    p.add_argument("what", choices=["quest", "npc", "spawn", "visible"])
+    p.add_argument("id", type=int, help="quest id, creature entry, or creature spawn guid (visible: entry)")
     p.add_argument("--realm", required=True)
-    p.add_argument("--char", help="with quest: check this character")
+    p.add_argument("--char", help="with quest: check this character; with visible: required")
+    p.add_argument("--guid", type=int, help="visible: one spawn instead of every spawn of the entry")
+    p.add_argument("--live", action="store_true", help="visible: real phases and area from .gps as the character "
+                   "(DEV, Farsight's own characters; waits for a running test)")
     p = sub.add_parser("dev", help="DEV tools: dev snapshot list|save|restore|delete")
     p.add_argument("tool", choices=["snapshot"])
     p.add_argument("action", choices=["list", "save", "restore", "delete"])
@@ -579,8 +582,13 @@ def main(argv=None) -> None:
     elif a.cmd == "cmd-log":
         out = call("/api/commands/log", {"realm": a.realm, "limit": a.limit})
     elif a.cmd == "why":
-        path = {"quest": "quest", "npc": "npc", "spawn": "spawn"}[a.what]
-        out = call(f"/api/{a.realm}/why/{path}/{a.id}", {"char": a.char})
+        if a.what == "visible":
+            if not a.char:
+                die("why visible needs --char")
+            out = call(f"/api/{a.realm}/why/visible/{a.id}", {"char": a.char, "guid": a.guid,
+                       "live": "true" if a.live else None}, timeout=400)
+        else:
+            out = call(f"/api/{a.realm}/why/{a.what}/{a.id}", {"char": a.char})
     elif a.cmd == "dev":
         base = "/api/dev/snapshots"
         if a.action == "list":

@@ -81,6 +81,33 @@ def register(app, ctx, require_admin) -> None:
             raise HTTPException(404, res["error"])
         return {**env(realm), **res}
 
+    @app.get("/api/{realm}/why/visible/{entry}")
+    async def why_visible(realm: str, entry: int, char: str, guid: int | None = None, live: bool = False,
+                          actor: str = Depends(require_admin)):
+        """Which spawns of creature `entry` (or spawn `guid`) the character can see, and where each phase comes
+        from. live=true runs .save and .gps as the character (Farsight's own characters, DEV), after the
+        running test if any."""
+        from .phasewhy import parse_gps
+        realm = realm_ok(realm)
+        lv = None
+        if live:
+            if realm != ctx.cfg.devtools_realm:
+                raise HTTPException(400, "live checks run on DEV only")
+            try:
+                async with ctx.runner.lock:
+                    await ctx.headless.gm(realm, actor, "save", 0, char)
+                    g = await ctx.headless.gm(realm, actor, "gps", 0, char, wait=2.0)
+            except ClientError as e:
+                raise HTTPException(409, f"live: {e}") from e
+            lv = parse_gps(g["output"])
+            lv["output"] = g["output"]
+        res = await run(ctx.phasewhy.visible, realm, char, None if guid else entry, guid, lv)
+        if "error" in res:
+            raise HTTPException(404, res["error"])
+        if lv:
+            res["gps"] = lv["output"]
+        return {**env(realm), **res}
+
     # ---------------- single test characters: saved states (DEV, Farsight's own characters) ----------------
     from .charsaves import SaveError
 

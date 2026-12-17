@@ -22,6 +22,7 @@ from .spellaudit import SpellAudit
 from .questgen import QuestGen
 from .devtools import DevTools
 from .why import Why
+from .phasewhy import PhaseWhy
 from .runner import Runner
 from .issues import Issues
 from .combat import Combat
@@ -57,6 +58,7 @@ class Farsight:
         self.appearance = Appearance(cfg, self.names.query)
         self.commands = Commands(cfg, self.store)
         self.why = Why(cfg, self.names, self.lookups)
+        self.phasewhy = PhaseWhy(cfg, self.why, self.lookups)
         self.devtools = DevTools(cfg, self.store, self.commands, self.armory)
         self.clientdata = ClientData(cfg.dbc_dir)
         self.datachecks = DataChecks(cfg, self.names, self.store, self.game, self.clientdata)

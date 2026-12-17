@@ -334,6 +334,8 @@ class Why:
             return n >= max(1, v2), f"has item {v1} x{n}, needs {max(1, v2)}"
         if t == 43:
             return v1 in c["daily"], f"daily {v1} done today"
+        if t == 1 and "auras" in c:
+            return v1 in c["auras"], f"has aura {v1} ({lk.spell(v1)['name']}; saved auras)"
         if t == 12:
             return None, f"game event {v1} active? (see `farsight events {realm}`)"
         return None, f"{CONDITION_NAMES.get(t, f'type {t}')}: needs the running game to check"
