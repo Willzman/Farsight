@@ -103,6 +103,12 @@ class Issues:
         title = f"[test] {run['scenario']}: " + (f"step {run['failed_step']} ({step['do']}) " if step else "") + \
                 (run.get("error") or run["status"])[:120]
         rows = self.store.q("SELECT * FROM known_issues WHERE signature=?", (sig,))
+        if rows and rows[0]["status"] == "ignored":
+            # Ignored stays ignored (a duplicate or a known non-bug): count it, but don't reopen or comment.
+            self.store.exec("UPDATE known_issues SET last_t=?, count=count+1, last_rev=?, last_run=? WHERE id=?",
+                            (t, rev, run["id"], rows[0]["id"]))
+            self.store.exec("UPDATE test_runs SET issue=? WHERE id=?", (rows[0]["id"], run["id"]))
+            return
         if rows:
             ki = rows[0]
             new_build = rev and rev != ki["last_rev"]
@@ -121,6 +127,9 @@ class Issues:
             return
         if not ki["github"] and ki["count"] >= self.cfg.issues_min_failures:
             await self._try(iid, self._open(ki, run, sc))
+            ki = self.store.q("SELECT * FROM known_issues WHERE id=?", (iid,))[0]
+            if ki["github"]:
+                await self._supersede(ki, run)
         elif ki["github"] and (reopened or new_build):
             await self._try(iid, self._update(ki, run, reopened))
 
@@ -168,6 +177,25 @@ class Issues:
         await self._gh("POST", f"/issues/{ki['github']}/comments", {"body":
             ("Failing again" if reopened else "Still failing") + f" on build `{run.get('rev') or '?'}` "
             f"(run {run['id']}, {ki['count']} failures so far): {md(run.get('error') or run['status'])}"})
+
+    async def _supersede(self, ki: dict, run: dict) -> None:
+        """The scenario now fails somewhere else often enough to get its own GitHub issue: the scenario's other
+        open known issues (an earlier step that a fix got past, or the same error at a renumbered step) are
+        replaced by this one. Resolve them and close their GitHub issues pointing here. If an old failure comes
+        back, after_run reopens it as usual."""
+        for old in self.store.q("SELECT * FROM known_issues WHERE scenario=? AND status='open' AND id<>?",
+                                (ki["scenario"], ki["id"])):
+            self.store.exec("UPDATE known_issues SET status='resolved', resolved_t=?, resolved_rev=? WHERE id=?",
+                            (now_ms(), run.get("rev"), old["id"]))
+            self.store.audit("farsight", "issue_superseded", {"known_issue": old["id"], "by": ki["id"]})
+            if old["github"]:
+                await self._try(old["id"], self._close_superseded(old, ki, run))
+
+    async def _close_superseded(self, old: dict, new: dict, run: dict) -> None:
+        await self._gh("POST", f"/issues/{old['github']}/comments", {"body":
+            f"Superseded: on build `{run.get('rev') or '?'}` (run {run['id']}) `{run['scenario']}` no longer stops "
+            f"here and now fails as tracked in #{new['github']}; closing. Reopened if this failure comes back."})
+        await self._gh("PATCH", f"/issues/{old['github']}", {"state": "closed", "state_reason": "not_planned"})
 
     async def _close(self, ki: dict, rev: str | None, rid: int) -> None:
         await self._gh("POST", f"/issues/{ki['github']}/comments",
