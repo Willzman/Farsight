@@ -86,6 +86,7 @@ class Config:
     sweep_baseline: str = ""          # DEV snapshot restored before each sweep; "" = no restore
     sweep_tags: list[str] = field(default_factory=list)  # only scenarios with one of these tags; [] = all nightly
     sweep_put_back: bool = True       # after a sweep with a baseline, restore DEV as it was before the sweep
+    sweep_resume: bool = True         # a sweep stopped by a backend restart carries on at the next start
     build_check: bool = True          # when the DEV build changes, run the smoke tests + the scenarios of its PRs
     build_check_tags: list[str] = field(default_factory=lambda: ["smoke"])
     build_check_settle_s: int = 180   # wait this long on a new build before testing it
@@ -203,6 +204,7 @@ def load(path: str | None = None) -> Config:
         sweep_baseline=str(raw.get("runner", {}).get("sweep_baseline", "")),
         sweep_tags=[str(t) for t in raw.get("runner", {}).get("sweep_tags", [])],
         sweep_put_back=bool(raw.get("runner", {}).get("sweep_put_back", True)),
+        sweep_resume=bool(raw.get("runner", {}).get("sweep_resume", True)),
         nightly_quests=bool(raw.get("runner", {}).get("nightly_quests", True)),
         nightly_quests_max=int(raw.get("runner", {}).get("nightly_quests_max", 150)),
         nightly_audits=[str(c) for c in raw.get("runner", {}).get("nightly_audits", [])],

@@ -80,6 +80,9 @@ class Store:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(sweeps)")}
+        if "plan" not in cols:   # added 2026-12-17: what a sweep runs, so it can resume after a backend restart
+            self.db.execute("ALTER TABLE sweeps ADD COLUMN plan TEXT")
 
     # --- meta ---
     def get_meta(self, key: str, default=None):

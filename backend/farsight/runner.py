@@ -112,7 +112,11 @@ class Runner:
         try:
             self.store.exec("UPDATE test_runs SET status = 'error', t_end = ?, error = 'interrupted: the Farsight "
                             "backend restarted during the run' WHERE status IN ('running', 'queued')", (t,))
-            for sw in self.store.q("SELECT id FROM sweeps WHERE status = 'running'"):
+            for sw in self.store.q("SELECT id, plan FROM sweeps WHERE status IN ('running', 'resuming')"):
+                if sw.get("plan") and self.cfg.sweep_resume:
+                    # resumed by resume_interrupted() once the event loop runs
+                    self.store.exec("UPDATE sweeps SET status = 'resuming' WHERE id = ?", (sw["id"],))
+                    continue
                 rows = self.store.q("SELECT status, COUNT(*) n FROM test_runs WHERE sweep = ? GROUP BY status", (sw["id"],))
                 self.store.exec("UPDATE sweeps SET status = 'interrupted', t_end = ?, summary = ? WHERE id = ?",
                                 (t, json.dumps({r["status"]: r["n"] for r in rows}), sw["id"]))
@@ -923,18 +927,83 @@ class Runner:
             raise LookupError("no scenarios to sweep")
         if self.lock.locked() and not scheduled:
             raise RuntimeError("a test is running; try again when it's done")
-        sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status) VALUES(?,?,?,?)",
-                              (realm, actor, now_ms(), "running"))
+        plan = {"scenarios": [s["name"] for s in scenarios], "baseline": baseline or None, "tags": tags}
+        sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status,plan) VALUES(?,?,?,?,?)",
+                              (realm, actor, now_ms(), "running", json.dumps(plan)))
         asyncio.create_task(self._sweep(sid, actor, realm, baseline, scenarios), name=f"sweep-{sid}")
         return {"sweep": sid, "scenarios": [s["name"] for s in scenarios], "baseline": baseline or None}
 
+    def _plan_set(self, sid: int, **kv) -> None:
+        rows = self.store.q("SELECT plan FROM sweeps WHERE id=?", (sid,))
+        if rows and rows[0].get("plan"):
+            plan = json.loads(rows[0]["plan"])
+            plan.update(kv)
+            self.store.exec("UPDATE sweeps SET plan=? WHERE id=?", (json.dumps(plan), sid))
+
+    def sweep_finished(self, sid: int, rev: str | None) -> set[str]:
+        """Scenarios this sweep already finished on build rev (an interrupted run doesn't count)."""
+        return {r["scenario"] for r in self.store.q(
+            "SELECT scenario FROM test_runs WHERE sweep=? AND rev IS ? AND status IN ('pass','fail','error') "
+            "AND (error IS NULL OR error NOT LIKE 'interrupted%')", (sid, rev))}
+
+    async def resume_interrupted(self) -> None:
+        """At startup: carry on the sweeps a backend restart (e.g. a deploy) stopped, from the first unfinished test."""
+        await asyncio.sleep(5)
+        for sw in self.store.q("SELECT * FROM sweeps WHERE status = 'resuming' ORDER BY id"):
+            try:
+                await self.resume(sw["id"], auto=True)
+            except Exception as e:  # noqa: BLE001
+                log.exception("resume sweep %s", sw["id"])
+                self.store.exec("UPDATE sweeps SET status='interrupted', t_end=?, notes=? WHERE id=?",
+                                (now_ms(), json.dumps(self._notes(sw) + [f"resume failed: {e}"]), sw["id"]))
+
+    @staticmethod
+    def _notes(sw: dict) -> list[str]:
+        try:
+            return json.loads(sw.get("notes") or "[]")
+        except ValueError:
+            return []
+
+    async def resume(self, sid: int, auto: bool = False) -> dict:
+        """Carry on sweep sid (interrupted, or resuming after a restart) with the tests it hasn't finished."""
+        rows = self.store.q("SELECT * FROM sweeps WHERE id=?", (sid,))
+        if not rows:
+            raise LookupError(f"no sweep {sid}")
+        sw = rows[0]
+        if sw["status"] not in ("interrupted", "resuming", "error"):
+            raise ValueError(f"sweep {sid} is {sw['status']}; only an interrupted sweep can be resumed")
+        if not sw.get("plan"):
+            raise ValueError(f"sweep {sid} has no saved plan (started before sweeps could resume)")
+        if any(t.get_name() == f"sweep-{sid}" for t in asyncio.all_tasks()):
+            raise RuntimeError(f"sweep {sid} is already running")
+        plan = json.loads(sw["plan"])
+        realm = sw["realm"]
+        self._dev(realm)
+        names = set(self._names())
+        scenarios = [self.scenario(n) for n in plan["scenarios"] if n in names]
+        notes = self._notes(sw)
+        gone = len(plan["scenarios"]) - len(scenarios)
+        notes.append(("resumed after a Farsight restart" if auto else "resumed by hand")
+                     + (f" ({gone} scenarios no longer exist)" if gone else ""))
+        self.store.exec("UPDATE sweeps SET status='running', t_end=NULL, notes=? WHERE id=?", (json.dumps(notes), sid))
+        asyncio.create_task(self._sweep(sid, sw["actor"], realm, plan.get("baseline"), scenarios, notes,
+                                        resume=plan), name=f"sweep-{sid}")
+        return {"sweep": sid, "scenarios": len(scenarios)}
+
+    def _names(self) -> list[str]:
+        return [m["name"] for m in self.scenarios() if "error" not in m]
+
     async def _sweep(self, sid: int, actor: str, realm: str, baseline: str | None, scenarios: list[dict],
-                     notes0: list[str] | None = None) -> None:
+                     notes0: list[str] | None = None, resume: dict | None = None) -> None:
         notes = list(notes0 or [])
-        put_back = None
+        put_back = (resume or {}).get("put_back")
         done: dict = {"quests": [], "audits": []}
         try:
-            if baseline:
+            if resume:
+                # the realm may be restarting (a deploy often comes with a DEV restart): wait for it
+                if not await self._realm_live(realm) and not await self._wait_realm(realm, 900):
+                    raise RuntimeError("the DEV realm was not up within 15 minutes of the resume")
+            elif baseline:
                 await self.fs.headless.shutdown_realm_sessions(realm)
                 if self.cfg.sweep_put_back:
                     # keep the realm's own state (players' and bots' progress) to put back after the tests
@@ -944,6 +1013,7 @@ class Runner:
                     await asyncio.to_thread(dv.save, f"sweep:{actor}", SWEEP_BEFORE,
                                             f"DEV before sweep {sid}; put back after it")
                     put_back = SWEEP_BEFORE
+                    self._plan_set(sid, put_back=put_back)
                     notes.append(f"saved DEV as {SWEEP_BEFORE}")
                 res = await asyncio.to_thread(self.fs.devtools.restore, f"sweep:{actor}", baseline, True)
                 notes.append(f"restored {baseline} in {res['seconds']} s")
@@ -951,8 +1021,19 @@ class Runner:
                     raise RuntimeError("the DEV realm did not come back within 10 minutes of the restore")
                 notes.append("realm is back")
             rev, _ = self._build(realm)
-            self.store.exec("UPDATE sweeps SET rev=? WHERE id=?", (rev, sid))
             t0 = time.monotonic()
+            if resume:
+                old_rev = self.store.q("SELECT rev FROM sweeps WHERE id=?", (sid,))[0]["rev"]
+                if old_rev and old_rev != rev:
+                    notes.append(f"the DEV build changed ({old_rev} -> {rev}): tests finished on {old_rev} run again")
+                t_start = self.store.q("SELECT t_start FROM sweeps WHERE id=?", (sid,))[0]["t_start"]
+                t0 -= max(0.0, (now_ms() - t_start) / 1000)   # the nightly time budget counts from the first start
+                skip = self.sweep_finished(sid, rev)
+                if skip:
+                    notes.append(f"{len([s for s in scenarios if s['name'] in skip])} tests already done, skipped")
+                scenarios = [s for s in scenarios if s["name"] not in skip]
+                self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
+            self.store.exec("UPDATE sweeps SET rev=? WHERE id=?", (rev, sid))
             for sc in scenarios:
                 await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
             if actor == "nightly":

@@ -86,6 +86,11 @@ def register(app, ctx, require_admin) -> None:
         tags = b.get("tags")
         return env({'realm': realm}, await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None)))
 
+    @app.post("/api/{realm}/tests/sweeps/{sid}/resume")
+    async def sweep_resume(realm: str, sid: int, actor: str = Depends(require_admin)):
+        """Carry on an interrupted sweep with the tests it hasn't finished on the current build."""
+        return env({'realm': realm}, await guard(rn.resume(sid)))
+
     @app.post("/api/{realm}/tests/build-check")
     async def build_check(realm: str, actor: str = Depends(require_admin)):
         """Test the current DEV build now: smoke scenarios + the scenarios of every open PR in the build."""

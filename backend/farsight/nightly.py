@@ -65,7 +65,10 @@ class Nightly:
         done = {"quests": [], "audits": []}
         if self.cfg.nightly_quests:
             names = self.passing_quests()[: self.cfg.nightly_quests_max]
-            for name in names:
+            rev, _ = rn._build(realm)
+            already = rn.sweep_finished(sid, rev)   # a resumed nightly doesn't repeat them
+            done["quests"] += [n for n in names if n in already]
+            for name in [n for n in names if n not in already]:
                 if time.monotonic() - t0 > budget:
                     notes.append(f"time budget reached after {len(done['quests'])} of {len(names)} quest tests")
                     break

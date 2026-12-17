@@ -304,6 +304,9 @@ def main(argv=None) -> None:
     t.add_argument("--no-restore", action="store_true", help="run on the DEV characters as they are")
     t.add_argument("--tag", action="append", help="only scenarios with this tag (repeatable)")
     t.add_argument("--confirm", action="store_true", help="needed when a snapshot is restored")
+    t = tsub.add_parser("sweep-resume", help="carry on an interrupted sweep (tests finished on this build are skipped; "
+                        "sweeps stopped by a Farsight restart resume by themselves)")
+    t.add_argument("sweep", type=int)
     t = tsub.add_parser("build-check", help="test the current DEV build now: smoke scenarios + scenarios of the open "
                         "PRs in it (also automatic a few minutes after the DEV build changes)")
     t = tsub.add_parser("pr", help="latest result of each scenario of a fork PR (scenario field prs)")
@@ -670,6 +673,8 @@ def main(argv=None) -> None:
             elif a.baseline:
                 b["baseline"] = a.baseline
             out = call("/api/dev/tests/sweep", method="POST", body=b, timeout=120)
+        elif a.action == "sweep-resume":
+            out = call(f"/api/dev/tests/sweeps/{a.sweep}/resume", method="POST", timeout=60)
         elif a.action == "nightly":
             out = call("/api/tests/nightly") if a.list else call(f"/api/tests/nightly/{a.sweep or 'latest'}", timeout=60)
         elif a.action == "sweeps":

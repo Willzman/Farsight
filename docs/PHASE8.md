@@ -112,6 +112,13 @@ restarts the DEV worldserver), waits for the realm, then runs every nightly scen
 ID` lists its runs and compares it with the previous sweep on another build. With no baseline
 snapshot the nightly sweep runs without a restore and raises an alert saying so.
 
+**Resume** (`[runner] sweep_resume = true`, the default; 2026-12-17): a sweep saves its plan (the
+scenario list, baseline, and whether DEV is to be put back). When the Farsight backend restarts during a
+sweep (a deploy), it carries on at the next start: it waits for the realm, skips the tests the sweep already
+finished on the current DEV build, runs the rest, then puts DEV back as planned. A nightly sweep keeps its
+time budget from its first start. `farsight test sweep-resume ID` does the same by hand for an interrupted
+sweep. Sweeps from before the change have no plan and can't resume.
+
 **Put back afterwards** (`[runner] sweep_put_back = true`, the default): before restoring the
 baseline the sweep saves DEV as snapshot `sweep-before`, and after the tests it restores that, so
 whatever players and bots did on DEV that day survives (a second worldserver restart). If putting it
