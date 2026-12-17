@@ -35,7 +35,13 @@ ALLIANCE = [1, 3, 4, 7, 11, 22, 25]
 HORDE = [2, 5, 6, 8, 9, 10, 26]
 # starting zones only one race plays: Wandering Isle (pandaren), Kezan and the Lost Isles (goblin),
 # Gilneas and Gilneas City (worgen)
-ZONE_RACES = {5736: (24, 25, 26), 4737: (9,), 4720: (9,), 4714: (22,), 4755: (22,)}
+ZONE_RACES = {5736: (24, 25, 26), 4737: (9,), 4720: (9,), 4714: (22,), 4755: (22,),
+              # the other starting zones: a quest there that names no race is still only for the zone's races
+              # (a human sent to Eversong finds Horde NPCs that won't talk to it)
+              12: (1,), 9: (1,), 1: (3, 7), 14: (2, 8), 215: (6,), 85: (5,), 141: (4,), 3430: (10,),
+              3524: (11,)}
+# test and removed quests: never in the 5.4.8 game (Kobold Camp Cleanup [Programming Test] 14032)
+TEST_QUEST = re.compile(r"\[(DEPRECATED|UNUSED|PH|NYI|[^]]*TEST)[^]]*\]|<(UNUSED|TEST)", re.I)
 # a class every race can be (warrior; monk for pandaren is fine too)
 MAX_KILLS = 12
 OBJ = {0: "kill", 1: "item", 2: "gameobject", 3: "talk", 4: "currency", 5: "spell", 6: "reputation",
@@ -361,6 +367,8 @@ class QuestGen:
         if not qs:
             raise LookupError(f"no quest {quest_id}")
         q = qs[0]
+        if TEST_QUEST.search(str(q["Title"] or "")):
+            raise GenError(f"quest {quest_id} ({q['Title']}) is a test or removed quest, not in the 5.4.8 game")
         assisted: list[str] = []
         # start clean: this quest and the quests that follow it (a later chain quest in the log or
         # rewarded blocks taking this one again); .save so the DB (read by the checks) agrees
@@ -528,7 +536,7 @@ class QuestGen:
         made, failed, removed = [], [], []
         for row in self.zone_quests(zone, limit):
             title = str(row["title"] or "")
-            if re.search(r"\[(DEPRECATED|UNUSED|PH|NYI|[^]]*TEST)[^]]*\]|<(UNUSED|TEST)", title, re.I) or not self._q(
+            if TEST_QUEST.search(title) or not self._q(
                     "SELECT 1 FROM creature_questender WHERE quest = %s UNION SELECT 1 FROM gameobject_questender "
                     "WHERE quest = %s LIMIT 1", (row["id"], row["id"])):
                 removed.append(row["id"])     # not in the 5.4.8 game (no one ends it): not a gap
