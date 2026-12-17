@@ -421,6 +421,20 @@ class QuestGen:
         starters = [r["id"] for r in self._q("SELECT id FROM creature_queststarter WHERE quest = %s", (quest_id,))]
         cands = [(e, self._spawns(e, limit=500)) for e in starters]
         cands = [(e, sps) for e, sps in cands if sps]
+        # spawns that only exist during a game event (game_event_creature, positive entry) don't count: Vanira of
+        # the Zalazane's Fall quests (25444...) stands in Sen'jin only during that Cataclysm pre-launch event
+        if cands:
+            ev = {int(r["guid"]): (int(r["eventEntry"]), str(r["description"] or "")) for r in self._q(
+                "SELECT g.guid, g.eventEntry, e.description FROM game_event_creature g JOIN game_event e "
+                "ON e.eventEntry = g.eventEntry WHERE g.eventEntry > 0 AND g.guid IN ("
+                + ",".join(str(int(sp["guid"])) for _, sps in cands for sp in sps) + ")")}
+            plain = [(e, [sp for sp in sps if int(sp["guid"]) not in ev]) for e, sps in cands]
+            plain = [(e, sps) for e, sps in plain if sps]
+            if not plain:
+                names = sorted({f"{x[0]} {x[1]}" for x in ev.values()})
+                raise GenError(f"quest {quest_id}: its giver is only spawned during game event "
+                               f"{', '.join(names)}: an event quest (start the event to test it)")
+            cands = plain
         maps = self._zone_maps(q["ZoneOrSort"])
         cands.sort(key=lambda c: (not any(sp["map"] in maps for sp in c[1]), len(c[1])))
         start_entry = cands[0][0] if cands else None
