@@ -834,9 +834,12 @@ class Runner:
                 stats["teleports"] += 1
             if defend:
                 for m in u:
-                    if not m["alive"] or not m["in_combat"] or m["entry"] == entry:
+                    if not m["alive"] or m["entry"] == entry:
                         continue
-                    if ((m["pos"][0] - x) ** 2 + (m["pos"][1] - y) ** 2) ** 0.5 > 20:
+                    near_npc = ((m["pos"][0] - x) ** 2 + (m["pos"][1] - y) ** 2) ** 0.5
+                    # attackers in combat within 20 yards, or any hostile within 10 (summoned waves that the
+                    # server doesn't flag in combat yet)
+                    if near_npc > 20 or (not m["in_combat"] and near_npc > 10):
                         continue
                     if m["entry"] not in factions:
                         rows = await asyncio.to_thread(self.fs.names.query, self.cfg.realms[realm].world_db,
@@ -846,6 +849,10 @@ class Runner:
                     if factions[m["entry"]] and self._hostility.creature_vs_race(factions[m["entry"]], race):
                         await hc.gm(realm, actor, "die", int(m["guid"]), ctx["char"], 0.3)
                         stats["killed"].append(m["entry"])
+                    else:
+                        seen = stats.setdefault("not_hostile", {})
+                        seen[str(m["entry"])] = {"faction": factions[m["entry"]], "in_combat": m["in_combat"],
+                                                 "yd": round(near_npc, 1)}
             await asyncio.sleep(1.5)
 
     async def _wait(self, ctx: dict, st: dict) -> dict:
