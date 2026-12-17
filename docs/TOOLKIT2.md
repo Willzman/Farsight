@@ -189,7 +189,15 @@ like the others, but are not nightly. Each scenario:
      - a follower (FollowerAI, e.g. Mist 938): `follow` with `lead` at the quest ender, walking there with it;
      - another scripted event at the giver (C++ script or SmartAI on accept): `follow` it (stay by it, fight
        off what attacks it) until the script completes the quest;
-     - else wait up to 240 s for a script to complete it.
+     - else give it 20 s to complete by itself, then `.quest complete` (listed as assisted: nothing found that
+       drives the event, e.g. a chance-on-hit quest weapon in 12720).
+   - Kill objectives that aren't kills (2026-12-17): a creature friendly to every player (Shu 55212) or a
+     credit marker is scripted credit, completed by GM; when the giver has a script, it first gets 240 s to give
+     the credits itself (the balloon ride of 29791). A creature whose own SmartAI gives the credit at a health
+     threshold (event 2 + action 33: the Master Li Fei duel 54734) is brought under it with `hurt`. Spawn rows
+     with `spawnMask` 0 (disabled, never spawned) are never used as targets.
+   - Scripted givers and enders (`ScriptName` set) get `offer_wait` on accept and hand-in: a private copy that
+     plays a scene and pushes the quest window (Doc Zapnozzle, 14239) is found and used.
    - Anything else: `.quest complete`.
 6. **Hand in.** Teleport to the quest ender, hand in, and check the quest is rewarded.
 

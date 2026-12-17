@@ -37,7 +37,7 @@ log = logging.getLogger("farsight.runner")
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "follow", "vehicle",
               "gossip",
-              "quest", "cast", "equip",
+              "quest", "cast", "equip", "hurt",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
@@ -350,6 +350,16 @@ class Runner:
         parts = [f"spawn {x['guid']} phases {x['phases'] or 'none'} at {x['distance']} yd: "
                  + ("visible" if x["visible"] else x["reason"]) for x in sp]
         src = sorted({x["from"] for x in res["sources"] if x.get("applies")})[:4]
+        # phase auras on the character right now (a vehicle ride, a quest aura, a script's leftover)
+        try:
+            pd = self.fs.phasewhy.data.ensure()
+            for a in self.fs.headless.unit_auras(ctx["sid"], None):
+                for kind, v in pd.auras.get(int(a["spell"]), []):
+                    src.append(f"aura {a['spell']} {self.fs.phasewhy._spell_name(int(a['spell']))} ({kind} {v})")
+        except Exception:  # noqa: BLE001
+            pass
+        if ph and not src:
+            src.append("no area row or aura: set by a script (SmartAI action 44, SetPhased) or a GM command")
         return (f"{pos}; phases now {ph or 'none'} (area {res['where'].get('area')}"
                 + (f"; from {', '.join(src)}" if src else "") + "); " + ("; ".join(parts) or "no spawn on this map"))
 
@@ -503,7 +513,8 @@ class Runner:
                     alive.sort(key=lambda x: (not x["alive"], float(x.get("hp_pct", 100)) < 50,
                                               bool(x.get("in_combat")), float(x.get("dist", 0))))
                 if not alive or (not alive[0]["alive"] and str(st["command"]).split()[0] in ("die", "damage")):
-                    raise StepFail(f"no live creature {st['target_entry']} within {st.get('radius', 80)} yards")
+                    hint = "" if alive else await self._phase_hint(ctx, realm, {"entry": int(st["target_entry"])})
+                    raise StepFail(f"no live creature {st['target_entry']} within {st.get('radius', 80)} yards{hint}")
                 target = int(alive[0]["guid"])
                 ctx["target_unit"] = alive[0]
             elif st.get("target_spawn") or (st.get("on_target") and ctx.get("target_spawn")):
@@ -583,7 +594,16 @@ class Runner:
                         f"{x['name']} {'alive' if x['alive'] else 'DEAD'} hp {x['hp_pct']}%"
                         + (" IN COMBAT" if x["in_combat"] else "") + f" {x['dist']} yd" for x in near)
                         or "none within 30 yards")
-                    if not near:
+                    if not near and st.get("entry"):
+                        # wandered off: further away, maybe pulled into a fight (Orithos 28647 at Death's Breach)
+                        far = [x for x in (await hc.units(realm, w.character.guid, int(st["entry"]), 150)).get(
+                            "units", []) if not st.get("spawn") or x["spawn"] == int(st["spawn"])][:2]
+                        if far:
+                            info += "; further away: " + ", ".join(
+                                f"{x['name']} {'alive' if x['alive'] else 'DEAD'} hp {x['hp_pct']}%"
+                                + (" IN COMBAT" if x["in_combat"] else "") + f" {x['dist']} yd at "
+                                f"{x['pos'][0]:.0f} {x['pos'][1]:.0f}" for x in far)
+                    if not near and "further away" not in info:
                         info += await self._phase_hint(ctx, realm, st)
                 except Exception:  # noqa: BLE001
                     pass
@@ -656,6 +676,8 @@ class Runner:
             return await self._follow(ctx, actor, st)
         if do == "vehicle":
             return await self._vehicle(ctx, actor, st)
+        if do == "hurt":
+            return await self._hurt(ctx, actor, st)
         if do == "wait":
             try:
                 return await self._wait(ctx, st)
@@ -717,6 +739,54 @@ class Runner:
         if "left_at_least_s" in a and (got["left_s"] is None or got["left_s"] < float(a["left_at_least_s"])):
             raise StepFail(f"aura {spell} has {got['left_s']} s left, expected at least {a['left_at_least_s']}", got)
         return got
+
+    async def _hurt(self, ctx: dict, actor: str, st: dict) -> dict:
+        """Bring a creature below `pct` % health while it fights the character: duels and sparring partners give
+        the credit from a health event (SmartAI event 2 at 20 %: Master Li Fei 54734), not on death. Attacks it
+        (so the character is its victim), then .damage in steps sized from how far the last one moved it."""
+        hc, realm = self.fs.headless, ctx["realm"]
+        entry, pct = int(st["entry"]), float(st.get("pct", 15))
+        w = self._world(ctx)
+
+        async def live(guid=None):
+            u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
+            u = [x for x in u if x["alive"] and (guid is None or int(x["guid"]) == guid)]
+            return min(u, key=lambda x: x.get("dist", 0)) if u else None
+
+        x = await live()
+        if not x:
+            raise StepFail(f"no live creature {entry} within {st.get('radius', 60)} yards")
+        guid = int(x["guid"])
+        try:
+            await hc.attack(ctx["sid"], actor, None, entry)
+        except ClientError:
+            pass    # a GM .damage still puts it in combat with the character
+        await asyncio.sleep(1)
+        amt, hits, hp = 100, [], float(x["hp_pct"])
+        for _ in range(int(st.get("max_hits", 15))):
+            if hp <= pct:
+                break
+            await hc.gm(realm, actor, f"damage {int(amt)}", guid, ctx["char"], 0.8)
+            x = await live(guid)
+            if not x:      # gone: it despawns once it gives the credit (or died)
+                hits.append({"damage": int(amt), "hp_pct": None})
+                hp = 0
+                break
+            now = float(x["hp_pct"])
+            hits.append({"damage": int(amt), "hp_pct": now})
+            drop = hp - now
+            # aim a few percent under the threshold, never at zero
+            amt = amt * 10 if drop <= 0 else max(1, amt / drop * (now - max(pct - 5, 1)))
+            hp = now
+        try:
+            await hc.attack(ctx["sid"], actor, stop=True)
+        except ClientError:
+            pass
+        res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
+        if hp > pct:
+            raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
+        await asyncio.sleep(float(st.get("wait", 2)))
+        return res
 
     def _quest_state(self, ctx: dict, qid: int) -> int | None:
         p = self.fs.feeds[ctx["realm"]].players_by_name.get(ctx["char"].lower())

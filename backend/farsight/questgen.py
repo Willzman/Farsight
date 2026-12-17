@@ -112,6 +112,13 @@ class QuestGen:
         return bool(self._q("SELECT 1 FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 "
                             "AND action_type = 33 AND action_param1 = %s LIMIT 1", (entry, entry)))
 
+    def _hp_credit(self, entry: int) -> int:
+        """Its own SmartAI gives the kill credit at a health threshold (event 2, health 0-N %, action 33 for its
+        entry): the % to bring it under, or 0."""
+        r = self._q("SELECT event_param2 FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 AND "
+                    "event_type = 2 AND action_type = 33 AND action_param1 = %s LIMIT 1", (entry, entry))
+        return int(r[0]["event_param2"] or 0) if r else 0
+
     def _friendly_to_all(self, ft: int) -> bool:
         if getattr(self, "_host", None) is None:
             from .hostility import Hostility
@@ -570,6 +577,7 @@ class QuestGen:
         # objectives
         near = (start_sp["map"], start_sp["x"], start_sp["y"]) if start_sp else None
         need_complete = False
+        credit_markers = False
         objectives = self._q("SELECT `index`, type, objectId, amount, description FROM quest_objective "
                              "WHERE questId = %s ORDER BY `index`", (quest_id,))
         for o in objectives:
@@ -585,10 +593,20 @@ class QuestGen:
                                   {"do": "gm", "command": "respawn", "wait": 1.5},
                                   {"do": "spellclick", "spawn": int(sp["guid"]), "wait": 3}]
                     continue
+                hp = self._hp_credit(obj) if sps and n <= MAX_KILLS else 0
+                if hp:
+                    # the credit comes when it drops under hp % fighting the character (a duel): hurt it, no kill
+                    for i in range(n):
+                        sp = sps[i % len(sps)]
+                        steps += [{"do": "gm", "command": self._go(sp), "wait": 2},
+                                  {"do": "gm", "command": "respawn", "wait": 1.5},
+                                  {"do": "hurt", "entry": obj, "pct": max(1, hp - 2), "wait": 2}]
+                    continue
                 if sps and self._credit_only(obj):
                     assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): a credit marker "
                                     "or scripted credit (not a kill): completed by GM")
                     need_complete = True
+                    credit_markers = True
                     continue
                 if sps and n <= MAX_KILLS:
                     for i in range(n):
@@ -663,6 +681,13 @@ class QuestGen:
                                   "allow_fail": True})
                     assisted.append("event objective: no NPC, item or click found that starts it, completed by GM")
                     need_complete = True
+        if need_complete and credit_markers and start_entry and self._scripted_event(quest_id, start_entry) \
+                and not any(st.get("do") in ("follow", "wait") for st in steps):
+            # the giver's script runs the event that gives these credits (a ride, a scene, a talk: the hot air
+            # balloon of 29791 carries the character to the ender): let it run first, GM-complete only after
+            steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240,
+                          "allow_fail": True})
+            assisted.append("the giver's script was given 240 s to give the credits first")
         if need_complete:
             steps.append({"do": "gm", "command": f"quest complete {quest_id}"})
         steps += [{"do": "sleep", "seconds": 1.5}, {"do": "check", "quest": {"id": quest_id, "status": "complete"}}]
