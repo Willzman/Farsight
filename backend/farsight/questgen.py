@@ -109,6 +109,11 @@ class QuestGen:
         return bool(self._q("SELECT 1 FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 "
                             "AND action_type = 33 AND action_param1 = %s LIMIT 1", (entry, entry)))
 
+    def _spellclick_npc(self, entry: int) -> bool:
+        """UNIT_NPC_FLAG_SPELLCLICK with an npc_spellclick_spells row: the player clicks it (to rescue, to ride)."""
+        return bool(self._q("SELECT 1 FROM creature_template t JOIN npc_spellclick_spells s ON s.npc_entry = t.entry "
+                            "WHERE t.entry = %s AND t.npcflag & 0x01000000 LIMIT 1", (entry,)))
+
     def _spellclick_credit(self, quest_id: int) -> dict | None:
         """The spawn whose SmartAI gives the quest credit (action 15/26) when a player spell clicks it (event 73,
         directly or through linked rows): Ultrasafe Personnel Launcher 25839, Sanitron 500 27635."""
@@ -434,6 +439,15 @@ class QuestGen:
             kind, obj, n = OBJ.get(int(o["type"]), str(o["type"])), int(o["objectId"]), int(o["amount"] or 1)
             if kind == "kill":
                 sps = self._spawns(obj, near, limit=n)
+                if sps and n <= MAX_KILLS and self._spellclick_npc(obj):
+                    # a creature the player clicks for the credit (Injured Razor Hill Grunt 39270: rescued, not
+                    # killed): click each one as a player would
+                    for i in range(n):
+                        sp = sps[i % len(sps)]
+                        steps += [{"do": "gm", "command": self._go(sp), "wait": 2},
+                                  {"do": "gm", "command": "respawn", "wait": 1.5},
+                                  {"do": "spellclick", "spawn": int(sp["guid"]), "wait": 3}]
+                    continue
                 if sps and self._credit_only(obj):
                     assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): a credit marker "
                                     "or scripted credit (not a kill): completed by GM")
