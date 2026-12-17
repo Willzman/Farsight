@@ -52,6 +52,11 @@ class GenError(Exception):
     pass
 
 
+# apprentice rank of each profession by skill line (for quests with a RequiredSkillId)
+PROFESSION_SPELLS = {171: 2259, 164: 2018, 185: 2550, 333: 7411, 202: 4036, 129: 3273, 356: 7620, 182: 2366,
+                     773: 45357, 755: 25229, 165: 2108, 186: 2575, 393: 8613, 197: 3908, 794: 78670}
+
+
 class QuestGen:
     def __init__(self, fs):
         self.fs = fs
@@ -352,7 +357,7 @@ class QuestGen:
 
     def generate(self, quest_id: int) -> dict:
         qs = self._q("SELECT Id, Title, Level, MinLevel, RequiredRaces, RequiredClasses, PrevQuestId, ZoneOrSort, "
-                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain, SourceItemId FROM quest_template WHERE Id = %s", (quest_id,))
+                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain, SourceItemId, RequiredSkillId, RequiredSkillPoints FROM quest_template WHERE Id = %s", (quest_id,))
         if not qs:
             raise LookupError(f"no quest {quest_id}")
         q = qs[0]
@@ -371,6 +376,15 @@ class QuestGen:
                      {"do": "gm", "command": "combatstop"}]
         if ch["class"] == 6:
             steps.insert(0, {"do": "gm", "command": "learn 50977"})   # Death Gate: lets a new DK leave Acherus
+        skill = int(q.get("RequiredSkillId") or 0)
+        if skill:
+            # a profession quest (Beer Basted Boar Ribs 384 wants Cooking): learn its apprentice rank, then the
+            # points it asks for (.setskill only works on a known skill)
+            pts = max(int(q.get("RequiredSkillPoints") or 1), 1)
+            if skill in PROFESSION_SPELLS:
+                steps += [{"do": "gm", "command": f"learn {PROFESSION_SPELLS[skill]}"},
+                          {"do": "gm", "command": f"setskill {skill} {pts} {max(75, pts)}"}]
+                assisted.append(f"needs skill {skill} at {pts}: learned by GM")
         steps.append({"do": "gm", "command": "save"})
         # earlier quests, found recursively and given in order (GM-made, "assisted"): PrevQuestId > 0 must be
         # rewarded, < 0 must be active; and a quest whose NextQuestId is this one must be rewarded (often one per
