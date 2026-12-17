@@ -679,9 +679,12 @@ class QuestGen:
                     end_entry, end_sp, best = e, sp[0], d
         if not end_sp:
             raise GenError(f"quest {quest_id} has no spawned creature to hand it in to (enders: {enders or 'none'})")
+        hand_in = {"do": "quest", "action": "complete", "quest": quest_id,
+                   "reward": int(q["RewardChoiceItemId1"] or 0)}   # a quest with choices needs one picked
+        if self._q("SELECT 1 FROM creature_template WHERE entry = %s AND ScriptName <> '' LIMIT 1", (end_entry,)):
+            hand_in.update(entry=end_entry, offer_wait=90)   # a private copy may take the hand-in (14239)
         steps += self._talk(end_sp, end_entry) + [
-                  {"do": "quest", "action": "complete", "quest": quest_id,
-                   "reward": int(q["RewardChoiceItemId1"] or 0)},   # a quest with choices needs one picked
+                  hand_in,
                   {"do": "sleep", "seconds": 2},
                   {"do": "check", "quest": {"id": quest_id, "status": "rewarded"}},
                   {"do": "gm", "command": "cheat god off"}]

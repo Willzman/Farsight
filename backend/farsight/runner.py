@@ -619,7 +619,7 @@ class Runner:
         if do == "quest":
             res = await hc.quest(ctx["sid"], actor, str(st.get("action", "accept")), int(st["quest"]),
                                  int(st.get("reward", 0)))
-            if st.get("offer_wait") and st.get("entry") and str(st.get("action", "accept")) == "accept":
+            if st.get("offer_wait") and st.get("entry"):
                 res = await self._offer_wait(ctx, actor, st, res)
             if not res.get("ok") and not st.get("expect") and not st.get("allow_fail"):
                 raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}"
@@ -728,11 +728,15 @@ class Runner:
     async def _offer_wait(self, ctx: dict, actor: str, st: dict, res: dict) -> dict:
         """A scripted quest giver that offers the quest itself after a scene (Doc Zapnozzle 36608: the static spawn
         is an invisible spawner, a private copy revives the player and pushes the quest window): until the quest is
-        in the log, keep accepting at every live creature of the giver's entry near the character, private copies
-        included, for up to `offer_wait` seconds."""
+        in the log (accept) or has left it (complete), keep trying at every live creature of the NPC's entry near
+        the character, private copies included, for up to `offer_wait` seconds."""
         hc, qid = self.fs.headless, int(st["quest"])
+        act = str(st.get("action", "accept"))
+        # accepted: the quest is in the log; handed in: it has left the log
+        done = (lambda: self._quest_state(ctx, qid) is not None) if act == "accept" else \
+               (lambda: self._quest_state(ctx, qid) is None)
         await asyncio.sleep(1.5)
-        if self._quest_state(ctx, qid) is not None:
+        if done():
             return res
         w = self._world(ctx)
         sess = hc._acting(ctx["sid"])
@@ -743,11 +747,11 @@ class Runner:
                 sess["npc"] = int(x["guid"])
                 tries += 1
                 try:
-                    res = await hc.quest(ctx["sid"], actor, "accept", qid)
+                    res = await hc.quest(ctx["sid"], actor, act, qid, int(st.get("reward", 0)))
                 except ClientError:
                     continue
                 await asyncio.sleep(1.5)
-                if self._quest_state(ctx, qid) is not None:
+                if done():
                     return {**res, "offer_wait_s": round(time.monotonic() - t0, 1), "tries": tries}
             await asyncio.sleep(3)
         return {**res, "offer_wait_s": round(time.monotonic() - t0, 1), "tries": tries, "ok": False,
