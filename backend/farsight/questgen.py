@@ -556,8 +556,12 @@ class QuestGen:
         start_entry = cands[0][0] if cands else None
         start_sp = (next((sp for sp in cands[0][1] if sp["map"] in maps), cands[0][1][0]) if cands else None)
         if start_sp:
+            acc = {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True}   # auto-accept quests
+            if self._q("SELECT 1 FROM creature_template WHERE entry = %s AND ScriptName <> '' LIMIT 1", (start_entry,)):
+                # a scripted giver may offer the quest itself after a scene (a private copy): keep trying
+                acc.update(entry=start_entry, offer_wait=90)
             steps += self._talk(start_sp, start_entry) + [
-                      {"do": "quest", "action": "accept", "quest": quest_id, "allow_fail": True},   # auto-accept quests
+                      acc,
                       {"do": "sleep", "seconds": 1.5}]
         else:
             steps += self._add_quest(quest_id)
@@ -653,7 +657,12 @@ class QuestGen:
                     # what attacks it until the script completes the quest
                     steps.append({"do": "follow", "entry": int(start_entry), "quest": quest_id, "timeout": 240})
                 else:
-                    steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
+                    # nothing found that drives the event (a chance-on-hit quest weapon, a script elsewhere): give
+                    # it a short chance to complete by itself, then complete it by GM and say so
+                    steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 20,
+                                  "allow_fail": True})
+                    assisted.append("event objective: no NPC, item or click found that starts it, completed by GM")
+                    need_complete = True
         if need_complete:
             steps.append({"do": "gm", "command": f"quest complete {quest_id}"})
         steps += [{"do": "sleep", "seconds": 1.5}, {"do": "check", "quest": {"id": quest_id, "status": "complete"}}]

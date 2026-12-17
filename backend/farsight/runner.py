@@ -619,6 +619,8 @@ class Runner:
         if do == "quest":
             res = await hc.quest(ctx["sid"], actor, str(st.get("action", "accept")), int(st["quest"]),
                                  int(st.get("reward", 0)))
+            if st.get("offer_wait") and st.get("entry") and str(st.get("action", "accept")) == "accept":
+                res = await self._offer_wait(ctx, actor, st, res)
             if not res.get("ok") and not st.get("expect") and not st.get("allow_fail"):
                 raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}"
                                + (f" (reason {res['code']})" if res.get("code") is not None else ""), res)
@@ -655,7 +657,12 @@ class Runner:
         if do == "vehicle":
             return await self._vehicle(ctx, actor, st)
         if do == "wait":
-            return await self._wait(ctx, st)
+            try:
+                return await self._wait(ctx, st)
+            except StepFail as e:
+                if not st.get("allow_fail"):
+                    raise
+                return {"ok": False, "result": "timeout", "error": str(e)}
         if do == "check":
             return await self._check(ctx, st)
         if do == "combatlog":
@@ -710,6 +717,41 @@ class Runner:
         if "left_at_least_s" in a and (got["left_s"] is None or got["left_s"] < float(a["left_at_least_s"])):
             raise StepFail(f"aura {spell} has {got['left_s']} s left, expected at least {a['left_at_least_s']}", got)
         return got
+
+    def _quest_state(self, ctx: dict, qid: int) -> int | None:
+        p = self.fs.feeds[ctx["realm"]].players_by_name.get(ctx["char"].lower())
+        for qq in (p or {}).get("quests", []):
+            if qq[0] == qid:
+                return qq[1]
+        return None
+
+    async def _offer_wait(self, ctx: dict, actor: str, st: dict, res: dict) -> dict:
+        """A scripted quest giver that offers the quest itself after a scene (Doc Zapnozzle 36608: the static spawn
+        is an invisible spawner, a private copy revives the player and pushes the quest window): until the quest is
+        in the log, keep accepting at every live creature of the giver's entry near the character, private copies
+        included, for up to `offer_wait` seconds."""
+        hc, qid = self.fs.headless, int(st["quest"])
+        await asyncio.sleep(1.5)
+        if self._quest_state(ctx, qid) is not None:
+            return res
+        w = self._world(ctx)
+        sess = hc._acting(ctx["sid"])
+        t0, tries = time.monotonic(), 0
+        while time.monotonic() - t0 < min(float(st["offer_wait"]), 600):
+            u = await hc.units(ctx["realm"], w.character.guid, int(st["entry"]), 40)
+            for x in [x for x in u.get("units", []) if x["alive"]]:
+                sess["npc"] = int(x["guid"])
+                tries += 1
+                try:
+                    res = await hc.quest(ctx["sid"], actor, "accept", qid)
+                except ClientError:
+                    continue
+                await asyncio.sleep(1.5)
+                if self._quest_state(ctx, qid) is not None:
+                    return {**res, "offer_wait_s": round(time.monotonic() - t0, 1), "tries": tries}
+            await asyncio.sleep(3)
+        return {**res, "offer_wait_s": round(time.monotonic() - t0, 1), "tries": tries, "ok": False,
+                "result": "never_offered"}
 
     def _nearest_live(self, ctx: dict, entry: int, max_dist: float) -> dict:
         """The nearest living creature of an entry around the test character, from the live feed."""
