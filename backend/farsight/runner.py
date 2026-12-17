@@ -35,7 +35,7 @@ SWEEP_BEFORE = "sweep-before"   # DEV as it was before the last sweep (put back 
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "gossip", "quest", "cast", "equip",
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "gossip", "quest", "cast", "equip",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
@@ -546,6 +546,10 @@ class Runner:
                 except Exception:  # noqa: BLE001
                     pass
                 raise StepError(f"{e}{info}") from e
+        if do == "spellclick":
+            res = await hc.spell_click(ctx["sid"], actor, st.get("spawn"), st.get("entry"), st.get("approach", True))
+            await asyncio.sleep(float(st.get("wait", 2)))
+            return res
         if do == "gossip":
             return await hc.gossip(ctx["sid"], actor, int(st["index"]), st.get("menu"), str(st.get("code", "")))
         if do == "quest" and st.get("item"):

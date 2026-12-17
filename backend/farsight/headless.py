@@ -829,6 +829,27 @@ class HeadlessClients:
         self.store.audit(actor, "client_interact", {"session": sid, **{k: info[k] for k in ("spawn", "entry")}})
         return {**info, **res}
 
+    async def spell_click(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
+                          approach: bool = True) -> dict:
+        """Spell click an NPC (a launcher, a vehicle to board): walk to where it is now, then click it."""
+        s = self._acting(sid)
+        w = s["world"]
+        guid, info = await self._npc_live(s["realm"], w, spawn, entry)
+        sp = info.get("live_pos") or info["spawn_pos"]
+        p = w.position
+        d = math.dist((p["x"], p["y"], p["z"]), (sp["x"], sp["y"], sp["z"]))
+        if approach and d > 4:
+            f = (d - 2.5) / d
+            await self.move(sid, actor, p["x"] + (sp["x"] - p["x"]) * f, p["y"] + (sp["y"] - p["y"]) * f,
+                            p["z"] + (sp["z"] - p["z"]) * f)
+            d = 2.5
+        try:
+            await actions.spell_click(w, guid)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_spell_click", {"session": sid, **{k: info[k] for k in ("spawn", "entry")}})
+        return {**info, "distance": round(d, 1), "clicked": True}
+
     async def gossip(self, sid: int, actor: str, index: int, menu: int | None = None, code: str = "") -> dict:
         s = self._acting(sid)
         if not s.get("npc"):

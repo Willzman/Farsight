@@ -385,6 +385,24 @@ def parse_gossip(data: bytes) -> dict:
     return {"npc_guid": Reader.guid(v), "menu": menu, "text_id": text_id, "options": options, "quests": quests}
 
 
+async def spell_click(s: WorldSession, guid: int) -> None:
+    """Click an NPC with a spell click (CMSG_SPELLCLICK: board a vehicle, use a launcher, ...); no reply."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    gb = [(guid >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    for i in (7, 4, 0, 3, 6, 5):
+        w.bit(gb[i] != 0)
+    w.bit(False)                       # tryAutoDismount
+    for i in (1, 2):
+        w.bit(gb[i] != 0)
+    for i in (6, 1, 5, 4, 7, 2, 3, 0):
+        if gb[i]:
+            w.u8(gb[i] ^ 1)
+    s.send("CMSG_SPELLCLICK", w.bytes())
+    await s._w.drain()
+
+
 async def gossip_hello(s: WorldSession, guid: int) -> dict:
     if s.state != "in_world":
         raise WorldError("not in the world")

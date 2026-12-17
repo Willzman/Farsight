@@ -49,6 +49,7 @@ not an error)):
 | `cmd` | `command`, `expect_output` | a console command over RA (DEV) |
 | `move` | `x`, `y`, `z`, `straight` | run there along the navmesh |
 | `interact` | `spawn` or `entry`, `approach` | talk to an NPC |
+| `spellclick` | `spawn` or `entry`, `approach` (default true), `wait` (2 s) | spell click an NPC (a launcher, a vehicle to board), as a right click on it |
 | `gossip` | `index`, `menu`, `code` | pick a gossip option |
 | `quest` | `action` (`accept`/`complete`), `quest`, `reward` (item id) | accept or hand in at the NPC talked to last; fails unless `ok` (or give `expect`) |
 | `cast` | `spell`, `target_spawn` or `target_entry` (+ `range`, default 40), `self` | cast (turning to the target first); `target_entry` picks the nearest living creature of that entry from the live feed, since creatures roam away from their spawn point; `wait` (default 6 s) for the server's answer; fails on a cast error or no answer unless `expect` is given; the step result has the server's `hits` and `misses` |

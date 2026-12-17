@@ -98,6 +98,37 @@ class QuestGen:
         return bool(self._q("SELECT 1 FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 "
                             "AND action_type = 33 AND action_param1 = %s LIMIT 1", (entry, entry)))
 
+    def _spellclick_credit(self, quest_id: int) -> dict | None:
+        """The spawn whose SmartAI gives the quest credit (action 15/26) when a player spell clicks it (event 73,
+        directly or through linked rows): Ultrasafe Personnel Launcher 25839, Sanitron 500 27635."""
+        rows = self._q("SELECT entryorguid, source_type, id, event_type FROM smart_scripts WHERE action_type IN "
+                       "(15, 26) AND action_param1 = %s AND source_type = 0", (quest_id,))
+        for r in rows:
+            eid, ev, rid = int(r["entryorguid"]), int(r["event_type"]), int(r["id"])
+            for _ in range(10):          # SMART_EVENT_LINK (61): back to the row that links to this one
+                if ev != 61:
+                    break
+                up = self._q("SELECT id, event_type FROM smart_scripts WHERE entryorguid = %s AND source_type = 0 "
+                             "AND link = %s LIMIT 1", (eid, rid))
+                if not up:
+                    break
+                ev, rid = int(up[0]["event_type"]), int(up[0]["id"])
+            if ev != 73:
+                continue
+            sp = self._q("SELECT guid, id, map, position_x x, position_y y, position_z z FROM creature WHERE "
+                         + ("guid = %s" if eid < 0 else "id = %s") + " LIMIT 1", (abs(eid),))
+            if sp:
+                return {**sp[0], "guid": sp[0]["guid"] if eid < 0 else None}
+        return None
+
+    def _use_item(self, q: dict) -> str | None:
+        """The quest's own item when using it is the objective (a totem to cleanse a well, a primer to read)."""
+        item = int(q.get("SourceItemId") or 0)
+        if not item:
+            return None
+        r = self._q("SELECT name FROM item_template WHERE entry = %s AND spellid_1 > 0", (item,))
+        return f"{item} {r[0]['name']}" if r else None
+
     @staticmethod
     def _go(sp: dict) -> str:
         return f"go xyz {sp['x']:.1f} {sp['y']:.1f} {sp['z'] + 0.5:.1f} {sp['map']}"
@@ -321,7 +352,7 @@ class QuestGen:
 
     def generate(self, quest_id: int) -> dict:
         qs = self._q("SELECT Id, Title, Level, MinLevel, RequiredRaces, RequiredClasses, PrevQuestId, ZoneOrSort, "
-                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain FROM quest_template WHERE Id = %s", (quest_id,))
+                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain, SourceItemId FROM quest_template WHERE Id = %s", (quest_id,))
         if not qs:
             raise LookupError(f"no quest {quest_id}")
         q = qs[0]
@@ -411,7 +442,19 @@ class QuestGen:
                 assisted.append("exploration objective (area trigger): completed by GM")
                 need_complete = True
             elif not objectives:
-                steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
+                click = self._spellclick_credit(quest_id)
+                item = self._use_item(q)
+                if click:
+                    steps += [{"do": "gm", "command": self._go(click), "wait": 2},
+                              {"do": "gm", "command": "respawn", "wait": 1.5},
+                              {"do": "spellclick", **({"spawn": click["guid"]} if click.get("guid")
+                                                       else {"entry": click["id"]}), "wait": 3},
+                              {"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 60}]
+                elif item:
+                    assisted.append(f"event objective: using item {item} (not in the test client yet): completed by GM")
+                    need_complete = True
+                else:
+                    steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240})
         if need_complete:
             steps.append({"do": "gm", "command": f"quest complete {quest_id}"})
         steps += [{"do": "sleep", "seconds": 1.5}, {"do": "check", "quest": {"id": quest_id, "status": "complete"}}]
