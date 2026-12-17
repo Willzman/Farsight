@@ -751,6 +751,8 @@ class HeadlessClients:
             guid = int(x["guid"])
             if x.get("spawn") and x["spawn"] != info["spawn"]:
                 info = {**info, "spawn": x["spawn"], "visible_copy_of": info["spawn"]}
+            if x.get("pos"):   # where it is now: NPCs on a waypoint path are rarely at their spawn point
+                info = {**info, "live_pos": {"x": x["pos"][0], "y": x["pos"][1], "z": x["pos"][2]}}
         return guid, info
 
     async def units(self, realm: str, char_guid: int, entry: int | None = None, radius: float = 50) -> dict:
@@ -800,17 +802,29 @@ class HeadlessClients:
         s = self._acting(sid)
         w = s["world"]
         guid, info = await self._npc_live(s["realm"], w, spawn, entry)
-        if approach and info["distance"] > 4:
-            sp = info["spawn_pos"]
-            f = (info["distance"] - 3) / info["distance"]
+        tries = 3 if approach else 1
+        for attempt in range(tries):
+            # walk to where the NPC is now (a walking NPC leaves its spawn point; the server answers within 5 yd)
+            sp = info.get("live_pos") or info["spawn_pos"]
             p = w.position
-            await self.move(sid, actor, p["x"] + (sp["x"] - p["x"]) * f, p["y"] + (sp["y"] - p["y"]) * f,
-                            p["z"] + (sp["z"] - p["z"]) * f)
-            info["distance"] = 3.0
-        try:
-            res = await actions.gossip_hello(w, guid)
-        except WorldError as e:
-            raise ClientError(f"{e}; NPC is {info['distance']} yards away (spawn position)") from e
+            d = math.dist((p["x"], p["y"], p["z"]), (sp["x"], sp["y"], sp["z"]))
+            info["distance"] = round(d, 1)
+            if approach and d > 4:
+                f = (d - 2.5) / d
+                await self.move(sid, actor, p["x"] + (sp["x"] - p["x"]) * f, p["y"] + (sp["y"] - p["y"]) * f,
+                                p["z"] + (sp["z"] - p["z"]) * f)
+                info["distance"] = 2.5
+            try:
+                res = await actions.gossip_hello(w, guid)
+                break
+            except WorldError as e:
+                if attempt + 1 < tries:
+                    guid, info = await self._npc_live(s["realm"], w, spawn, entry)   # it may have walked on
+                    continue
+                where = "live position" if info.get("live_pos") else "spawn position"
+                raise ClientError(f"{e}; NPC is {info['distance']} yards away ({where})") from e
+        if attempt:
+            info["tries"] = attempt + 1
         s["npc"] = guid
         self.store.audit(actor, "client_interact", {"session": sid, **{k: info[k] for k in ("spawn", "entry")}})
         return {**info, **res}
