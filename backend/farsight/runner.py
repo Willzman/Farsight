@@ -757,31 +757,39 @@ class Runner:
         if not x:
             raise StepFail(f"no live creature {entry} within {st.get('radius', 60)} yards")
         guid = int(x["guid"])
+        # one swing makes the character its victim; then stop, or the character's own hits overshoot the
+        # threshold and kill it (a kill is not the health event; 29421 got a plain kill credit that way)
         try:
             await hc.attack(ctx["sid"], actor, None, entry)
+            await asyncio.sleep(0.4)
+            await hc.attack(ctx["sid"], actor, stop=True)
         except ClientError:
             pass    # a GM .damage still puts it in combat with the character
         await asyncio.sleep(1)
+        x = await live(guid) or x
         amt, hits, hp = 100, [], float(x["hp_pct"])
+        hp_start = hp
         for _ in range(int(st.get("max_hits", 15))):
             if hp <= pct:
                 break
             await hc.gm(realm, actor, f"damage {int(amt)}", guid, ctx["char"], 0.8)
             x = await live(guid)
-            if not x:      # gone: it despawns once it gives the credit (or died)
-                hits.append({"damage": int(amt), "hp_pct": None})
+            if not x:      # gone: it despawns once it gives the credit, or the hit killed it
+                u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
+                dead = any(int(d["guid"]) == guid and not d["alive"] for d in u)
+                hits.append({"damage": int(amt), "hp_pct": 0 if dead else None})
+                if dead:
+                    raise StepFail(f"creature {entry} died before its {pct:.0f} % health event (a kill, not the "
+                                   "event: the steps overshot)", {"entry": entry, "hits": hits})
                 hp = 0
                 break
             now = float(x["hp_pct"])
             hits.append({"damage": int(amt), "hp_pct": now})
             drop = hp - now
             # aim a few percent under the threshold, never at zero
-            amt = amt * 10 if drop <= 0 else max(1, amt / drop * (now - max(pct - 5, 1)))
+            # (at most half the way down per hit, so a misjudged first hit can't kill it)
+            amt = amt * 10 if drop <= 0 else max(1, amt / drop * min(now - max(pct - 4, 1), now / 2 + 1))
             hp = now
-        try:
-            await hc.attack(ctx["sid"], actor, stop=True)
-        except ClientError:
-            pass
         res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)

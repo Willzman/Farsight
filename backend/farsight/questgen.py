@@ -682,7 +682,7 @@ class QuestGen:
                     assisted.append("event objective: no NPC, item or click found that starts it, completed by GM")
                     need_complete = True
         if need_complete and credit_markers and start_entry and self._scripted_event(quest_id, start_entry) \
-                and not any(st.get("do") in ("follow", "wait") for st in steps):
+                and not any(st.get("do") == "follow" or (st.get("do") == "wait" and "quest" in st) for st in steps):
             # the giver's script runs the event that gives these credits (a ride, a scene, a talk: the hot air
             # balloon of 29791 carries the character to the ender): let it run first, GM-complete only after
             steps.append({"do": "wait", "quest": {"id": quest_id, "status": "complete"}, "timeout": 240,
