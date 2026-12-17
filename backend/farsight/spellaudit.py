@@ -707,14 +707,14 @@ class SpellAudit:
             try:
                 row = await asyncio.to_thread(
                     self.fs.names.query, self.cfg.realms[a["realm"]].world_db,
-                    "SELECT SpellFamilyName fam, SpellFamilyMask0 m0, SpellFamilyMask1 m1, SpellFamilyMask2 m2, "
+                    "SELECT SchoolMask, SpellFamilyName fam, SpellFamilyMask0 m0, SpellFamilyMask1 m1, SpellFamilyMask2 m2, "
                     "SpellFamilyMask3 m3, procFlags, procEx, ppmRate, CustomChance, Cooldown FROM spell_proc_event "
                     "WHERE entry = %s", (sid,))
             except Exception:  # noqa: BLE001
                 row = []
             if row:
                 r = row[0]
-                srv = {"family": int(r["fam"]), "mask": [int(r["m0"]), int(r["m1"]), int(r["m2"]), int(r["m3"])],
+                srv = {"school": int(r["SchoolMask"]), "family": int(r["fam"]), "mask": [int(r["m0"]), int(r["m1"]), int(r["m2"]), int(r["m3"])],
                        "flags": int(r["procFlags"]), "proc_ex": int(r["procEx"]), "ppm": float(r["ppmRate"]),
                        "chance": float(r["CustomChance"]), "cooldown_s": int(r["Cooldown"])}
                 p["server"] = {k: v for k, v in srv.items() if v and (k != "mask" or any(v))}
@@ -739,6 +739,10 @@ class SpellAudit:
                 return 0
         elif not any(allowed(e["mask"], pfam) for e in p["effects"]):
             return 0
+        if srv.get("school"):
+            sp = data.spell.get(spid)
+            if not (data.school.get(sp["misc"], 0) if sp else 0) & srv["school"]:
+                return 0
         ex = srv.get("proc_ex", 0)
         crit_only = bool(ex & PROC_EX_CRITICAL_HIT) and not ex & PROC_EX_NORMAL_HIT
         dc = data.dmg_class(spid)
@@ -811,7 +815,14 @@ class SpellAudit:
             else:
                 p0 = (1 - min(chance, 100) / 100) ** eff
                 r["p_none"] = round(p0, 4)
-                if p0 < PROC_FLAG_P0:
+                # with no class mask in the client data or the server row, the core often limits the proc to some
+                # spells itself (a SpellIconID check in Unit's proc code: Improved Counterspell only from
+                # Counterspell), which the data doesn't show: reported, not flagged
+                restricted = bool(srv.get("mask")) or any(any(e["mask"]) for e in p["effects"])
+                if p0 < PROC_FLAG_P0 and not restricted:
+                    r["verdict"], r["note"] = "not_seen", ("no class mask in the data: the core may limit it to "
+                                                           "some spells (check its proc code)")
+                elif p0 < PROC_FLAG_P0:
                     r["verdict"] = "missing"
                     r["flag"] = (f"{p['name']} ({p['spell']}) never fired in {chances} chances "
                                  f"({chance:g}% each" + (f", {icd / 1000:g} s cooldown" if icd else "")
