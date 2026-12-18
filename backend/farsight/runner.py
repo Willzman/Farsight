@@ -244,6 +244,15 @@ class Runner:
                         ctx["combat_summary"] = await self.combat.stop(realm)
                     except Exception as e:  # noqa: BLE001
                         ctx["combat_summary"] = {"error": str(e)}
+            if status != "pass" and ctx.get("sid") is not None:
+                # a packet handler that raised leaves the client's view incomplete: say so (a Farsight bug)
+                try:
+                    pe = getattr(self.fs.headless._get(ctx["sid"])["world"], "parse_errors", {})
+                except Exception:  # noqa: BLE001
+                    pe = {}
+                if pe:
+                    error = (error or "") + "; Farsight client parse errors: " + ", ".join(
+                        f"{k} x{n} ({e})" for k, (n, e) in list(pe.items())[:3])
             t1 = now_ms()
             # what the realm said meanwhile: error/fatal log lines, and whether it went down
             logs = [f"{r['source']}: {r['line']}"[:400] for r in

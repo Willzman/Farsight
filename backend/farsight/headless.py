@@ -436,6 +436,8 @@ class HeadlessClients:
         w = s["world"]
         return {"id": sid, "counts": dict(sorted(w.counts.items(), key=lambda kv: -kv[1])),
                 "unknown_opcodes": {f"0x{k:04X}": v for k, v in w.unknown_opcodes.items()},
+                # packets whose handler raised (a Farsight bug: the data from them is missing)
+                "parse_errors": {k: {"count": n, "last": e} for k, (n, e) in getattr(w, "parse_errors", {}).items()},
                 "id_checks": self.id_checks(s["realm"], w)}
 
     def spells(self, sid: int, names=None) -> dict:

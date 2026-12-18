@@ -130,6 +130,7 @@ class WorldSession:
         self.max_events = max_events
         self.counts: dict[str, int] = {}
         self.unknown_opcodes: dict[int, int] = {}
+        self.parse_errors: dict = {}             # opcode -> (count, last error): handler bugs, not server ones
         # ids seen in incoming packets, per kind (spell, item, map) -> {id: [count, first opcode]}, for
         # checking against the client's own data files (the backend does that: the client has no DBCs)
         self.seen_ids: dict[str, dict[int, list]] = {"spell": {}, "item": {}, "map": {}}
@@ -234,6 +235,9 @@ class WorldSession:
                     self._dispatch(name, data)
                 except Exception as e:  # noqa: BLE001  (a parse error must not kill the session)
                     self._event("parse_error", opcode=name or op, error=str(e))
+                    # kept apart from the capped event list: `farsight client packets` shows them
+                    n, _ = self.parse_errors.get(name or op, (0, ""))
+                    self.parse_errors[name or op] = (n + 1, f"{type(e).__name__}: {e}")
         except WorldError as e:
             if self.state not in ("closing", "closed"):
                 self.error = str(e)
@@ -337,7 +341,6 @@ class WorldSession:
         elif name == "SMSG_CLIENT_CONTROL_UPDATE" and data:
             # Player::SetClientControl: mask 2,7, allowMove, mask 0,3,6,5,1,4, bytes 1,5,7,4,2,6,3,0. The
             # character now moves this unit (a vehicle it drives), or itself again
-            from .bits import Reader
             r = Reader(data)
             m, v = [0] * 8, [0] * 8
             r.guid_mask(m, 2, 7)
