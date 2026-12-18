@@ -756,20 +756,9 @@ class Runner:
         return got
 
     async def _hurt(self, ctx: dict, actor: str, st: dict) -> dict:
-        try:
-            return await self._hurt_fight(ctx, actor, st)
-        finally:      # whatever happened, the character stops swinging
-            try:
-                await self.fs.headless.attack(ctx["sid"], actor, stop=True)
-            except ClientError:
-                pass
-
-    async def _hurt_fight(self, ctx: dict, actor: str, st: dict) -> dict:
         """Bring a creature below `pct` % health while it fights the character: duels and sparring partners give
-        the credit from a health event (SmartAI event 2 at 20 %: Master Li Fei 54734), not on death. Swings at it
-        for a moment (so the character is its victim, and it is in combat), then one .damage sized from its exact
-        health (.npc info) to land a few % under `pct`; reads the health back the same way and hits again (after
-        re-engaging if it evaded back to full) up to `max_hits` times."""
+        the credit from a health event (SmartAI event 2 at 20 %: Master Li Fei 54734), not on death. Attacks it
+        (so the character is its victim), then .damage in steps sized from how far the last one moved it."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, pct = int(st["entry"]), float(st.get("pct", 15))
         w = self._world(ctx)
@@ -783,101 +772,74 @@ class Runner:
         if not x:
             raise StepFail(f"no live creature {entry} within {st.get('radius', 60)} yards")
         guid = int(x["guid"])
+        # one swing makes the character its victim; then stop, or the character's own hits overshoot the
+        # threshold and kill it (a kill is not the health event; 29421 got a plain kill credit that way)
         async def engage():
             """Health events only run in combat (SmartScript: SMART_EVENT_HEALT_PCT needs IsInCombat), and a GM
-            .damage doesn't start combat: swing for a moment so the character is its victim, then stop (the
-            character's own hits would overshoot the threshold; it keeps fighting the character). The feed's
-            in_combat is not reliable for this: swing until a blow lands, for up to `engage` seconds."""
+            .damage doesn't start combat: swing until it is in combat, then stop (the character's own hits would
+            overshoot the threshold; it keeps fighting the character)."""
+            nonlocal x
             try:
-                engaged.append(await hc.attack(ctx["sid"], actor, None, entry, approach=bool(st.get("approach", True))))
-            except ClientError as e:
-                engaged.append({"error": str(e)})
-                return
-            # until a swing lands (its health drops: then it is in combat with the character as its victim)
-            # until a blow lands: the feed shows it in combat, or the server stops the attack (it dropped combat
-            # again after the blow: Master Li Fei does at once)
-            t0, landed = time.monotonic(), False
-            while time.monotonic() - t0 < float(st.get("engage", 4)):
-                await asyncio.sleep(0.3)
-                u = await live(guid)
-                if (u and u.get("in_combat")) or "stopped_by_server" in hc.attack_events(ctx["sid"]):
-                    landed = True
+                await hc.attack(ctx["sid"], actor, None, entry)
+            except ClientError:
+                return False
+            for _ in range(12):
+                await asyncio.sleep(0.5)
+                x = await live(guid) or x
+                if x.get("in_combat"):
                     break
-            engaged[-1].update(landed=landed, seconds=round(time.monotonic() - t0, 1))
-            ev = hc.attack_events(ctx["sid"])
-            if ev:
-                engaged[-1]["server"] = sorted(set(ev))
-            # keep swinging through the hits: a creature the character stops fighting evades, and an evading
-            # creature ignores damage (29421: two hits did nothing). A low-level character's swing is well under
-            # the few % of margin each hit leaves below the threshold.
+            try:
+                await hc.attack(ctx["sid"], actor, stop=True)
+            except ClientError:
+                pass
+            return bool(x.get("in_combat"))
 
-        async def health():
-            """(max, current) from .npc info ("Health (base): B. (max): M. (current): C."): exact and server-side
-            (the feed's hp_pct lags a hit by a second or two)."""
+        await engage()
+        hits, hp = [], float(x["hp_pct"])
+        for _ in range(int(st.get("max_hits", 4))):
+            if hp <= pct:
+                break
+            x = await live(guid) or x
+            if not x.get("in_combat"):
+                await engage()
+            # exact health from .npc info ("Health (base): B. (max): M. (current): C."): one hit that lands a few
+            # percent under the threshold (ratios from earlier hits mislead: it regenerates, evades, heals)
             info = await hc.gm(realm, actor, "npc info", guid, ctx["char"], 0.6)
             m = next((re.search(r"\(max\):\s*(\d+).*\(current\):\s*(\d+)", o) for o in info["output"]
                       if "(max)" in o), None)
             if not m:
                 raise StepFail(f"no health in .npc info for creature {entry}", {"output": info["output"][:8]})
-            return int(m.group(1)), int(m.group(2))
-
-        async def gone() -> bool:
-            """Not there any more: a despawn after the credit is fine; a kill is not the health event."""
-            if await live(guid):
-                return False
-            u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
-            if any(int(d["guid"]) == guid and not d["alive"] for d in u):
-                raise StepFail(f"creature {entry} died before its {pct:.0f} % health event (a kill, not the "
-                               "event)", {"entry": entry, "hits": hits})
-            return True
-
-        hits: list = []
-        engaged: list = []
-        qid = int(st["quest"]) if st.get("quest") else None
-
-        def credited() -> bool:
-            return qid is not None and QUEST_STATUS.get(self._quest_state(ctx, qid)) in ("complete", "rewarded")
-
-        hp = 100.0
-        for rnd in range(int(st.get("rounds", 3 if qid else 1))):
-            mx, cur = await health()
-            hp = 100.0 * cur / mx
-            for _ in range(int(st.get("max_hits", 4))):
-                if hp <= pct:
+            mx, cur = int(m.group(1)), int(m.group(2))
+            amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))
+            await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
+            # the GM command goes through the client's chat: read until the health moved and settled
+            x, last = None, None
+            for _ in range(10):
+                x = await live(guid)
+                if not x:
                     break
-                amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))   # one hit landing a few % under the threshold
-                await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
-                await asyncio.sleep(0.5)
-                if await gone():
-                    hits.append({"max": mx, "current": cur, "damage": amt, "despawned": True})
-                    hp = 0
+                v = float(x["hp_pct"])
+                if v != hp and v == last:
                     break
-                mx, cur2 = await health()
-                hp = 100.0 * cur2 / mx
-                hits.append({"round": rnd, "max": mx, "before": cur, "damage": amt, "after": cur2,
-                             "hp_pct": round(hp, 1)})
-                cur = cur2
-            if hp == 0 or hp > pct:
+                last = v
+                await asyncio.sleep(0.4)
+            if not x:      # gone: it despawns once it gives the credit, or the hit killed it
+                u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
+                dead = any(int(d["guid"]) == guid and not d["alive"] for d in u)
+                hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": 0 if dead else None})
+                if dead:
+                    raise StepFail(f"creature {entry} died before its {pct:.0f} % health event (a kill, not the "
+                                   "event)", {"entry": entry, "hits": hits})
+                hp = 0
                 break
-            # now under the threshold: swing until a blow lands. Its health event runs once it is in combat
-            # (Master Li Fei 54734 drops combat right after the first blow, so being in combat before the hit
-            # doesn't last until the hit)
-            await engage()
-            # with the quest given: done when the credit came, else hit and swing again (`rounds` times)
-            t_end = time.monotonic() + float(st.get("wait", 2))
-            while time.monotonic() < t_end and not credited():
-                await asyncio.sleep(0.5)
-            if qid is None or credited() or await gone():
-                break
-        res = {"entry": entry, "pct": pct, "engaged": engaged, "hits": hits, "hp_pct": round(hp, 1)}
-        if qid is not None:
-            res["credited"] = credited()
+            hp = float(x["hp_pct"])
+            hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": hp, "in_combat": x.get("in_combat")})
+        if hp <= pct and x and not x.get("in_combat"):
+            await engage()      # under the threshold but out of combat: the health event waits for combat
+        res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
-        if qid is not None and not res["credited"] and hp != 0:
-            raise StepFail(f"creature {entry} went under {pct:.0f} % and fought the character "
-                           f"{len(engaged)} times, but quest {qid} got no credit (its health event didn't run "
-                           "or gave nothing)", res)
+        await asyncio.sleep(float(st.get("wait", 2)))
         return res
 
     def _quest_state(self, ctx: dict, qid: int) -> int | None:
