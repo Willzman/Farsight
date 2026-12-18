@@ -265,6 +265,10 @@ class WorldSession:
             self.send("CMSG_TIME_SYNC_RESPONSE", struct.pack("<II", counter, ticks))
         elif name == "SMSG_MESSAGECHAT":
             self._event("chat", **parse_chat(data))
+        elif name == "SMSG_PLAYED_TIME":
+            # the answer to CMSG_REQUEST_PLAYED_TIME: actions.gm uses it as a barrier (the server handles a
+            # session's chat and this request in order, so a command's output has all arrived before it)
+            self._event("played_time")
         elif name == "SMSG_ATTACKSWING_ERROR":
             # Player::SendAttackSwingError: 2 bits
             err = Reader(data).bits(2)

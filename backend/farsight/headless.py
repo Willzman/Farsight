@@ -1173,7 +1173,8 @@ class HeadlessClients:
         return sid, s
 
     async def gm(self, realm: str, actor: str, command: str, target: int = 0, character: str | None = None,
-                 wait: float = 1.5) -> dict:
+                 wait: float | None = 1.5) -> dict:
+        """wait=None: return as soon as the server has run it (actions.gm)."""
         sid, s = await self._gm_session(realm, actor, character)
         w = s["world"]
         try:

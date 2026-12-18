@@ -114,14 +114,26 @@ def teleport_ack(s: WorldSession, counter: int) -> None:
     s.send("CMSG_MOVE_TELEPORT_ACK", w.bytes())
 
 
-async def gm(s: WorldSession, command: str, wait: float = 1.5) -> list[str]:
+async def gm(s: WorldSession, command: str, wait: float | None = 1.5) -> list[str]:
     """Run a GM command as the session's character (the account must have the GM level for it). Returns the
-    system messages the server sent back within `wait` seconds."""
+    system messages the server sent back within `wait` seconds. wait=None: return as soon as the command has
+    run: a played-time request sent after it is answered only after the command (the server handles both
+    in order, thread-unsafe), so its output has arrived by then (falls back to 3 s)."""
     if s.state != "in_world":
         raise WorldError("not in the world")
     n = s.event_count
     await s.chat("say", "." + command.lstrip("."))
-    await asyncio.sleep(wait)
+    if wait is None:
+        s.send("CMSG_REQUEST_PLAYED_TIME", b"\x00")
+        await s._w.drain()
+        t_end = time.monotonic() + 3.0
+        while time.monotonic() < t_end:
+            await asyncio.sleep(0.05)
+            if any(e.kind == "played_time" for e in s.events_since(n)):
+                break
+        await asyncio.sleep(0.1)
+    else:
+        await asyncio.sleep(wait)
     out = []
     for e in s.events_since(n):
         if e.kind == "chat" and e.data.get("type") == "system":

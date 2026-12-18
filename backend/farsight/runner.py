@@ -97,6 +97,11 @@ def signature(scenario: str, step: int | None, do: str | None, error: str) -> st
     return f"{scenario}|{step}|{do}|{norm}"
 
 
+# GM commands whose effect comes after the command returns (teleports, database saves, spawns): a gm step
+# without its own wait keeps the old fixed 1.5 s for them; others return as soon as the server has run them
+GM_SLOW = {"go", "tele", "teleport", "recall", "appear", "summon", "save", "saveall", "respawn", "npc", "gobject",
+           "instance", "server", "reload", "pdump", "character"}
+
 # Errors that come from the realm being down or restarting, not from the test: the sweep waits for the realm
 # and runs the test again, and they never become known issues.
 REALM_TROUBLE = ("connection refused", "connect call failed", "ra closed the connection", "world connect failed",
@@ -550,7 +555,11 @@ class Runner:
                     if not live[0]["alive"] and str(st["command"]).split()[0] in ("die", "damage"):
                         raise StepFail(f"creature spawn {spawn} (entry {info['entry']}) is already dead")
                     target = int(live[0]["guid"])
-            res = await hc.gm(realm, actor, str(st["command"]), target, ctx["char"], float(st.get("wait", 1.5)))
+            # no wait given: return once the server has run it (most commands act at once; .go and
+            # .respawn steps give their own wait for what happens after)
+            cmd0 = str(st["command"]).lstrip(".").split()[0].lower() if str(st["command"]).strip() else ""
+            wait = float(st["wait"]) if st.get("wait") is not None else (1.5 if cmd0 in GM_SLOW else None)
+            res = await hc.gm(realm, actor, str(st["command"]), target, ctx["char"], wait)
             out = {"output": res["output"]}
             if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
                 raise StepFail(f"no GM output containing {st['expect_output']!r}: {res['output'][:5]}")
