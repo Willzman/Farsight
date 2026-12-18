@@ -778,16 +778,18 @@ class Runner:
             """Health events only run in combat (SmartScript: SMART_EVENT_HEALT_PCT needs IsInCombat), and a GM
             .damage doesn't start combat: swing for a moment so the character is its victim, then stop (the
             character's own hits would overshoot the threshold; it keeps fighting the character). The feed's
-            in_combat is not reliable for this, so no waiting on it beyond `engage` seconds."""
+            in_combat is not reliable for this: swing until its health drops, for up to `engage` seconds."""
             try:
                 await hc.attack(ctx["sid"], actor, None, entry)
             except ClientError:
                 return
-            t_end = time.monotonic() + float(st.get("engage", 2))
+            # until a swing lands (its health drops: then it is in combat with the character as its victim)
+            t_end = time.monotonic() + float(st.get("engage", 8))
             while time.monotonic() < t_end:
                 await asyncio.sleep(0.4)
                 u = await live(guid)
-                if u and u.get("in_combat"):
+                if u and (u.get("in_combat") or float(u.get("hp_pct", 100)) < 100):
+                    await asyncio.sleep(0.6)
                     break
             try:
                 await hc.attack(ctx["sid"], actor, stop=True)
@@ -834,7 +836,7 @@ class Runner:
             hp = 100.0 * cur2 / mx
             hits.append({"max": mx, "before": cur, "damage": amt, "after": cur2, "hp_pct": round(hp, 1)})
             cur = cur2
-        res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
+        res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": round(hp, 1)}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
         await asyncio.sleep(float(st.get("wait", 2)))
