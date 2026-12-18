@@ -40,9 +40,15 @@ class Nightly:
         gen = {m["name"] for m in rn.scenarios() if m.get("generated") and "error" not in m}
         if not gen:
             return []
-        rows = self.store.q("SELECT scenario, status FROM test_runs WHERE id IN "
-                            "(SELECT MAX(id) FROM test_runs WHERE status IN ('pass','fail','error') GROUP BY scenario)")
-        return sorted(r["scenario"] for r in rows if r["scenario"] in gen and r["status"] == "pass")
+        from .runner import realm_trouble
+        # latest real result per scenario: a run spoiled by the realm being down (or a backend restart) says
+        # nothing about the test, so the one before it counts
+        last: dict = {}
+        for r in self.store.q("SELECT scenario, status, error FROM test_runs WHERE status IN ('pass','fail','error') "
+                              "ORDER BY id"):
+            if r["scenario"] in gen and not realm_trouble(r):
+                last[r["scenario"]] = r["status"]
+        return sorted(n for n, st in last.items() if st == "pass")
 
     def tonight_specs(self, realm: str) -> list[tuple[str, str | None]]:
         """(character, spec) for tonight: each audit character's class specs in turn, by day."""
