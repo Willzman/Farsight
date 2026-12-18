@@ -25,7 +25,7 @@ class Combat:
         self.current: dict = {}   # realm -> {"names": {guid: name}, "ev0": id, "run": rid}
 
     def _dev(self, realm: str) -> None:
-        if realm != self.cfg.devtools_realm:
+        if not self.cfg.test_realm(realm):
             raise PermissionError(f"combat log capture runs on the DEV realm only ({self.cfg.devtools_realm})")
 
     async def _get(self, realm: str, path: str, params: dict | None = None) -> dict:

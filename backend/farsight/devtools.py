@@ -1,7 +1,8 @@
 """DEV-only tools (Phase 5): characters-DB snapshots, test characters, game events.
 
 Snapshot restore is the one place Farsight writes to a game database, and only as a whole-database
-restore of the DEV characters DB with the DEV worldserver stopped. Every guard is here, not in the
+restore of the DEV characters DB with the DEV worldserver stopped (and, for the sweep realm, a
+copy of DEV's world DB and a DEV snapshot into the sweep realm's own two DBs, with it stopped). Every guard is here, not in the
 caller: the realm must be the configured dev realm, the database must be that realm's characters DB
 and no other realm's or the auth DB, and the dump must say it came from that same database.
 
@@ -126,6 +127,100 @@ class DevTools:
 
     def _systemctl(self, *args) -> subprocess.CompletedProcess:
         return subprocess.run(["systemctl", "--no-ask-password", *args], capture_output=True, text=True, timeout=180)
+
+    # ------------------------------------------------------------------ sweep realm
+    def sweep_target(self, realm: str):
+        """The sweep realm's config, after the same guards as DEV: its own two DBs, no other realm's or auth."""
+        if not realm or realm != self.cfg.sweep_realm or realm == self.cfg.devtools_realm or realm not in self.cfg.realms:
+            raise DevError(f"{realm!r} is not the sweep realm ([runner] sweep_realm)")
+        r = self.cfg.realms[realm]
+        others = {self.cfg.auth_db} | {x.world_db for k, x in self.cfg.realms.items() if k != realm} | {
+            x.characters_db for k, x in self.cfg.realms.items() if k != realm}
+        for db in (r.world_db, r.characters_db):
+            if not db or db in others or not re.fullmatch(r"[A-Za-z0-9_]+", db):
+                raise DevError(f"refusing database {db!r}: not the sweep realm's own")
+        if not r.unit:
+            raise DevError(f"sweep realm {realm!r} has no unit")
+        return r
+
+    @staticmethod
+    def mem_available_mb() -> int:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+        return 0
+
+    def unit_active(self, unit: str) -> bool:
+        return self._systemctl("is-active", unit).stdout.strip() == "active"
+
+    def _copy_db(self, src: str, dst: str) -> None:
+        """mysqldump src | mysql dst (consistent: --single-transaction; tables are dropped and made again)."""
+        dump = subprocess.Popen(["mysqldump", *self._mysql_args(), "--single-transaction", "--skip-lock-tables",
+                                 "--no-tablespaces", "--routines", "--triggers", src],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        load = subprocess.run(["mysql", *self._mysql_args(), dst], stdin=dump.stdout, capture_output=True,
+                              timeout=1800)
+        dump.stdout.close()
+        derr = dump.stderr.read().decode(errors="replace").strip()
+        if dump.wait(timeout=60) != 0 or load.returncode != 0:
+            raise DevError(f"copying {src} to {dst} failed: {(derr or load.stderr.decode(errors='replace'))[:500]}")
+
+    def prepare_sweep_realm(self, actor: str, realm: str, baseline: str | None, refresh_world: bool) -> dict:
+        """Stop the sweep realm, give it DEV's world DB (if refresh_world) and the baseline snapshot of DEV's
+        characters (or a copy of DEV's characters DB now), then start it. DEV itself is only read."""
+        r = self.sweep_target(realm)
+        dev = self.dev_realm(self.cfg.devtools_realm)
+        steps, t0 = [], time.time()
+        dump = None
+        if baseline:
+            dump = self.dir / f"{baseline}.sql.gz"
+            if not SNAP_RE.match(baseline) or not dump.is_file():
+                raise DevError(f"no snapshot {baseline!r}")
+            self._check_dump(dump, dev.characters_db)
+        with self.lock:
+            st = self._systemctl("stop", r.unit)
+            if st.returncode != 0:
+                raise DevError(f"couldn't stop {r.unit}: {st.stderr.strip()[:300]}")
+            steps.append(f"stopped {r.unit}")
+            if refresh_world:
+                self._copy_db(dev.world_db, r.world_db)
+                steps.append(f"copied {dev.world_db} to {r.world_db}")
+            if dump:
+                p = subprocess.Popen(["mysql", *self._mysql_args(), r.characters_db], stdin=subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                try:
+                    with gzip.open(dump, "rb") as gz:
+                        shutil.copyfileobj(gz, p.stdin, 1 << 20)
+                    p.stdin.close()
+                except BrokenPipeError:
+                    pass
+                err = p.stderr.read().decode(errors="replace")
+                if p.wait(timeout=1800) != 0:
+                    raise DevError(f"mysql restore failed: {err[:500]}")
+                steps.append(f"restored {r.characters_db} from {baseline}")
+            else:
+                self._copy_db(dev.characters_db, r.characters_db)
+                steps.append(f"copied {dev.characters_db} to {r.characters_db}")
+            st = self._systemctl("start", r.unit)
+            if st.returncode != 0:
+                raise DevError(f"couldn't start {r.unit}: {st.stderr.strip()[:300]}")
+            steps.append(f"started {r.unit}")
+        res = {"realm": realm, "steps": steps, "seconds": round(time.time() - t0, 1)}
+        self.store.audit(actor, "sweep_realm_prepare", res)
+        return res
+
+    def start_sweep_realm(self, realm: str) -> None:
+        r = self.sweep_target(realm)
+        st = self._systemctl("start", r.unit)
+        if st.returncode != 0:
+            raise DevError(f"couldn't start {r.unit}: {st.stderr.strip()[:300]}")
+
+    def stop_sweep_realm(self, realm: str) -> None:
+        r = self.sweep_target(realm)
+        st = self._systemctl("stop", r.unit)
+        if st.returncode != 0:
+            raise DevError(f"couldn't stop {r.unit}: {st.stderr.strip()[:300]}")
 
     def restore(self, actor: str, name: str, confirm: bool = False) -> dict:
         r = self.dev_realm(self.cfg.devtools_realm)

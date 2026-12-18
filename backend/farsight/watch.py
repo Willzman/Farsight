@@ -82,7 +82,10 @@ class Watcher:
                 else:
                     self._active_since.pop(unit, None)
                     since = self._down_since.setdefault(unit, now)
-                    if now - since >= DOWN_ALERT_S:
+                    rcfg = self.cfg.realms.get(realm)
+                    if rcfg is not None and rcfg.on_demand:
+                        pass   # started only for sweeps: being stopped is normal (crashes still alert)
+                    elif now - since >= DOWN_ALERT_S:
                         what = "authserver" if realm == "auth" else f"{realm} worldserver"
                         self.alerts.raise_("realm_down", realm, "critical",
                                            f"{what} is {props.get('ActiveState')} ({props.get('SubState')})",

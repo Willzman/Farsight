@@ -57,9 +57,9 @@ class HeadlessClients:
 
     # ------------------------------------------------------------------ guards
     def _realm(self, realm: str):
-        dev = self.cfg.devtools_realm
-        if realm != dev or realm not in self.cfg.realms:
-            raise ClientError(f"headless client sessions run on the {dev} realm only; {realm!r} refused")
+        if not self.cfg.test_realm(realm):
+            raise ClientError(f"headless client sessions run on the test realms only "
+                              f"({self.cfg.devtools_realm}, sweep realm); {realm!r} refused")
         return self.cfg.realms[realm]
 
     def _creds(self, f: str | None = None) -> tuple[str, str]:
@@ -381,7 +381,7 @@ class HeadlessClients:
                 tries += 1
                 cmds = getattr(self, "commands", None)
                 name = w.character.name if w.character else None
-                own = cmds and name and not s["owner"] and not s["remote"] and s["realm"] == self.cfg.devtools_realm
+                own = cmds and name and not s["owner"] and not s["remote"] and self.cfg.test_realm(s["realm"])
                 if own and "timed out" in str(e):
                     # the server dropped the request (the character is between maps after a far teleport and
                     # stays stuck there): kick it and drop the connection, so the next test starts clean

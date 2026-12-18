@@ -184,8 +184,8 @@ class Runner:
         return h.get("rev"), h.get("branch")
 
     def _dev(self, realm: str) -> None:
-        if realm != self.cfg.devtools_realm:
-            raise PermissionError(f"tests run on the DEV realm only ({self.cfg.devtools_realm})")
+        if not self.cfg.test_realm(realm):
+            raise PermissionError(f"tests run on the test realms only ({self.cfg.devtools_realm}, sweep realm)")
 
     async def start(self, actor: str, realm: str, sc: dict, sweep: int | None = None, wait: bool = False) -> dict:
         self._dev(realm)
@@ -1305,18 +1305,28 @@ class Runner:
 
     async def sweep(self, actor: str, realm: str, baseline: str | None = None, tags: list[str] | None = None,
                     scheduled: bool = False) -> dict:
-        """Restore the baseline DEV snapshot (if any), wait for the realm, then run the scenarios one by one."""
+        """Restore the baseline DEV snapshot (if any), wait for the realm, then run the scenarios one by one.
+        On the sweep realm ([runner] sweep_realm), the baseline goes into its own characters DB instead, with a
+        fresh copy of DEV's world DB, and DEV is left alone."""
         self._dev(realm)
+        pre_notes: list[str] = []
+        if realm == self.cfg.sweep_realm and realm != self.cfg.devtools_realm:
+            free = self.fs.devtools.mem_available_mb()
+            if free < self.cfg.sweep_min_free_mb and not self.fs.devtools.unit_active(self.cfg.realms[realm].unit):
+                pre_notes.append(f"only {free} MB of RAM free (sweep realm needs {self.cfg.sweep_min_free_mb}): "
+                                 f"swept on {self.cfg.devtools_realm} instead")
+                realm = self.cfg.devtools_realm
         scenarios = self.sweep_scenarios(tags)
         if not scenarios:
             raise LookupError("no scenarios to sweep")
         if self.lock.locked() and not scheduled:
             raise RuntimeError("a test is running; try again when it's done")
         plan = {"scenarios": [s["name"] for s in scenarios], "baseline": baseline or None, "tags": tags}
-        sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status,plan) VALUES(?,?,?,?,?)",
-                              (realm, actor, now_ms(), "running", json.dumps(plan)))
-        asyncio.create_task(self._sweep(sid, actor, realm, baseline, scenarios), name=f"sweep-{sid}")
-        return {"sweep": sid, "scenarios": [s["name"] for s in scenarios], "baseline": baseline or None}
+        sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status,plan,notes) VALUES(?,?,?,?,?,?)",
+                              (realm, actor, now_ms(), "running", json.dumps(plan), json.dumps(pre_notes)))
+        asyncio.create_task(self._sweep(sid, actor, realm, baseline, scenarios, pre_notes), name=f"sweep-{sid}")
+        return {"sweep": sid, "realm": realm, "scenarios": [s["name"] for s in scenarios],
+                "baseline": baseline or None, "notes": pre_notes}
 
     def _plan_set(self, sid: int, **kv) -> None:
         rows = self.store.q("SELECT plan FROM sweeps WHERE id=?", (sid,))
@@ -1411,8 +1421,24 @@ class Runner:
         notes = list(notes0 or [])
         put_back = (resume or {}).get("put_back")
         done: dict = {"quests": [], "audits": []}
+        own = realm == self.cfg.sweep_realm and realm != self.cfg.devtools_realm
         try:
-            if resume:
+            if own:
+                dv = self.fs.devtools
+                if resume:
+                    if not await asyncio.to_thread(dv.unit_active, self.cfg.realms[realm].unit):
+                        await asyncio.to_thread(dv.start_sweep_realm, realm)
+                        notes.append("started the sweep realm again")
+                else:
+                    await self.fs.headless.shutdown_realm_sessions(realm)
+                    res = await asyncio.to_thread(dv.prepare_sweep_realm, f"sweep:{actor}", realm, baseline,
+                                                  self.cfg.sweep_refresh_world)
+                    notes.append("; ".join(res["steps"]) + f" ({res['seconds']} s)")
+                self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
+                if not await self._wait_realm(realm, 900):
+                    raise RuntimeError(f"the sweep realm ({realm}) did not come up within 15 minutes")
+                notes.append("sweep realm is up")
+            elif resume:
                 # the realm may be restarting (a deploy often comes with a DEV restart): wait for it
                 if not await self._realm_live(realm) and not await self._wait_realm(realm, 900):
                     raise RuntimeError("the DEV realm was not up within 15 minutes of the resume")
@@ -1480,6 +1506,14 @@ class Runner:
                 log.exception("sweep %s put back", sid)
                 notes.append(f"PUT BACK FAILED: {e}; DEV is still on the baseline, restore {put_back} by hand")
                 status = "error"
+        if own and self.cfg.realms[realm].on_demand:
+            try:
+                await self.fs.headless.shutdown_realm_sessions(realm)
+                await asyncio.to_thread(self.fs.devtools.stop_sweep_realm, realm)
+                notes.append("stopped the sweep realm")
+            except Exception as e:  # noqa: BLE001
+                log.exception("sweep %s stop realm", sid)
+                notes.append(f"couldn't stop the sweep realm: {e}")
         summary = self.sweep_summary(sid)
         if actor == "nightly":
             try:
@@ -1689,7 +1723,7 @@ class Runner:
             if self.store.get_meta("sweep_last_day", "") == today:
                 continue
             self.store.set_meta("sweep_last_day", today)
-            realm = self.cfg.devtools_realm
+            realm = self.cfg.devtools_realm   # wait for DEV: the sweep realm runs DEV's build
             baseline = self.cfg.sweep_baseline or None
             if baseline and not any(s["name"] == baseline for s in self.fs.devtools.snapshots()):
                 self.fs.alerts.raise_("test_sweep", realm, "warning",
@@ -1708,6 +1742,7 @@ class Runner:
             while self.lock.locked() or self.store.q("SELECT id FROM sweeps WHERE status = 'running' LIMIT 1"):
                 await asyncio.sleep(60)
             try:
-                await self.sweep("nightly", realm, baseline, None, scheduled=True)
+                await self.sweep("nightly", self.cfg.sweep_realm if self.cfg.test_realm(self.cfg.sweep_realm) else realm,
+                                 baseline, None, scheduled=True)
             except Exception as e:  # noqa: BLE001
                 log.warning("nightly sweep: %s", e)

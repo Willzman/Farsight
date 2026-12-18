@@ -55,6 +55,22 @@ characters_db = "characters_stable"
 ra_port = 3443
 world_db = "world_stable"
 
+# Optional sweep realm: a third worldserver (DEV's binaries, its own config, world and characters DBs) that
+# sweeps and the nightly run on, so they never restore or restart DEV. on_demand = true: Farsight starts it for
+# a sweep and stops it after, and a stopped unit is not "realm down". See [runner] sweep_realm.
+# [realms.sweep]
+# id = 3
+# name = "Sweeps"
+# feed_url = "http://127.0.0.1:8097"
+# feed_token_file = "/home/william/farsight-secrets/dev.token"   # the same Farsight.Token as DEV
+# unit = "skyfire-world-sweep"
+# log_dir = "/home/william/skyfire/sweep/logs"
+# binary = "/home/william/skyfire/dev/bin/worldserver"
+# characters_db = "characters_sweep"
+# world_db = "world_sweep"
+# ra_port = 3445
+# on_demand = true
+
 [accounts]
 # Game accounts whose username starts with one of these can't sign in (playerbots, AH bot).
 bot_prefixes = ["RNDBOT", "AHBOT"]
@@ -129,6 +145,13 @@ sweep_baseline = "sweep-baseline"
 # nightly_max_minutes = 240
 # nightly_wait_minutes = 120
 # sweep_tags = ["quest", "class"]
+# Sweeps on the sweep realm (a [realms.X] key; empty = on DEV): before each one Farsight stops it, copies DEV's
+# world DB into it (sweep_refresh_world), loads sweep_baseline (or a copy of DEV's characters) into its
+# characters DB and starts it; DEV is only read. With less than sweep_min_free_mb of RAM free the sweep runs on
+# DEV instead, the old way. The Farsight user needs polkit rights to start/stop its unit, like DEV's.
+# sweep_realm = "sweep"
+# sweep_refresh_world = true
+# sweep_min_free_mb = 4500
 combat_max_seconds = 900
 # Build checks: a few minutes after the DEV realm comes up on a new build, run the scenarios tagged with
 # build_check_tags plus every scenario whose "prs" names an open fork PR in that build ([issues] repo).

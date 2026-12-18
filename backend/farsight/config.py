@@ -35,6 +35,7 @@ class RealmConfig:
     characters_db: str
     world_db: str
     ra_port: int = 0  # worldserver remote console (RA) on 127.0.0.1; 0 = no commands on this realm
+    on_demand: bool = False  # the worldserver runs only while Farsight uses it (sweeps): no realm_down alerts
 
 
 @dataclass
@@ -86,6 +87,9 @@ class Config:
     sweep_baseline: str = ""          # DEV snapshot restored before each sweep; "" = no restore
     sweep_tags: list[str] = field(default_factory=list)  # only scenarios with one of these tags; [] = all nightly
     sweep_put_back: bool = True       # after a sweep with a baseline, restore DEV as it was before the sweep
+    sweep_realm: str = ""             # a separate test realm for sweeps and the nightly ("" = sweeps run on DEV)
+    sweep_refresh_world: bool = True  # sweep realm: copy DEV's world DB into its own before each sweep
+    sweep_min_free_mb: int = 4500     # sweep realm: start it only with this much RAM free, else sweep on DEV
     sweep_resume: bool = True         # a sweep stopped by a backend restart carries on at the next start
     build_check: bool = True          # when the DEV build changes, run the smoke tests + the scenarios of its PRs
     build_check_tags: list[str] = field(default_factory=lambda: ["smoke"])
@@ -102,6 +106,10 @@ class Config:
     nightly_audits: list[str] = field(default_factory=list)   # characters audited nightly, one spec a night each
     nightly_max_minutes: int = 240    # stop adding quest tests and audits after this
     nightly_wait_minutes: int = 120   # wait this long for a DEV realm that is down (build, restart) before skipping
+
+    def test_realm(self, realm: str) -> bool:
+        """DEV, or the sweep realm: realms where tests, test sessions and GM commands may run."""
+        return realm in self.realms and realm in (self.devtools_realm, self.sweep_realm)
 
     @property
     def db_path(self) -> Path:
@@ -151,6 +159,7 @@ def load(path: str | None = None) -> Config:
             characters_db=r.get("characters_db", ""),
             world_db=r.get("world_db", ""),
             ra_port=int(r.get("ra_port", 0)),
+            on_demand=bool(r.get("on_demand", False)),
         )
     ret = {"trails_days": 7, "events_days": 30, "logs_days": 14, "alerts_days": 365,
            "audit_days": 365, "ah_stats_days": 30, "disk_warn_percent": 85}
@@ -204,6 +213,9 @@ def load(path: str | None = None) -> Config:
         sweep_baseline=str(raw.get("runner", {}).get("sweep_baseline", "")),
         sweep_tags=[str(t) for t in raw.get("runner", {}).get("sweep_tags", [])],
         sweep_put_back=bool(raw.get("runner", {}).get("sweep_put_back", True)),
+        sweep_realm=str(raw.get("runner", {}).get("sweep_realm", "")),
+        sweep_refresh_world=bool(raw.get("runner", {}).get("sweep_refresh_world", True)),
+        sweep_min_free_mb=int(raw.get("runner", {}).get("sweep_min_free_mb", 4500)),
         sweep_resume=bool(raw.get("runner", {}).get("sweep_resume", True)),
         nightly_quests=bool(raw.get("runner", {}).get("nightly_quests", True)),
         nightly_quests_max=int(raw.get("runner", {}).get("nightly_quests_max", 150)),

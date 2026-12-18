@@ -186,7 +186,7 @@ class Commands:
         store.audit("farsight", "command_allowlist_loaded", {"stable": self.allowlist, "ignored_unknown": unknown})
 
     def stable_realm(self, realm: str) -> bool:
-        return realm != self.cfg.devtools_realm
+        return not self.cfg.test_realm(realm)
 
     def allowed(self, realm: str) -> dict:
         if realm not in self.cfg.realms:
