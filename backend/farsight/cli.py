@@ -313,11 +313,14 @@ def main(argv=None) -> None:
     t.add_argument("--limit", type=int, default=50)
     t = tsub.add_parser("show", help="one run: steps, results, log lines, combat summary")
     t.add_argument("run", type=int)
-    t = tsub.add_parser("sweep", help="run every nightly scenario now (restores the baseline snapshot first)")
+    t = tsub.add_parser("sweep", help="run every nightly scenario now, on the sweep realm when there is one "
+                        "(restores the baseline snapshot first)")
     t.add_argument("--baseline", help="DEV snapshot to restore first (default: [runner] sweep_baseline)")
-    t.add_argument("--no-restore", action="store_true", help="run on the DEV characters as they are")
+    t.add_argument("--no-restore", action="store_true", help="run on the DEV characters as they are "
+                   "(sweep realm: a copy of them)")
+    t.add_argument("--on-dev", action="store_true", help="run on DEV even when there is a sweep realm")
     t.add_argument("--tag", action="append", help="only scenarios with this tag (repeatable)")
-    t.add_argument("--confirm", action="store_true", help="needed when a snapshot is restored")
+    t.add_argument("--confirm", action="store_true", help="needed when a snapshot is restored on DEV")
     t = tsub.add_parser("sweep-resume", help="carry on an interrupted sweep (tests finished on this build are skipped; "
                         "sweeps stopped by a Farsight restart resume by themselves)")
     t.add_argument("sweep", type=int)
@@ -695,7 +698,7 @@ def main(argv=None) -> None:
         elif a.action == "show":
             out = call(f"/api/tests/runs/{a.run}")
         elif a.action == "sweep":
-            b = {"confirm": a.confirm, "tags": a.tag}
+            b = {"confirm": a.confirm, "tags": a.tag, "on_dev": a.on_dev}
             if a.no_restore:
                 b["baseline"] = None
             elif a.baseline:

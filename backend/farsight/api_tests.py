@@ -75,10 +75,14 @@ def register(app, ctx, require_admin) -> None:
     # ---------------- sweeps ----------------
     @app.post("/api/{realm}/tests/sweep")
     async def sweep(realm: str, request: Request, actor: str = Depends(require_admin)):
-        """Body: {"baseline": "<snapshot>" or null, "tags": [...]}. A baseline restore restarts the DEV realm."""
+        """Body: {"baseline": "<snapshot>" or null, "tags": [...], "on_dev": bool}. Asked of DEV, the sweep runs on
+        the sweep realm ([runner] sweep_realm) when there is one, unless on_dev: DEV is then only read. On DEV, a
+        baseline restore restarts the DEV realm."""
         b = await body(request)
         baseline = b.get("baseline", ctx.cfg.sweep_baseline or None)
-        if baseline and not b.get("confirm"):
+        if realm == ctx.cfg.devtools_realm and not b.get("on_dev") and ctx.cfg.test_realm(ctx.cfg.sweep_realm):
+            realm = ctx.cfg.sweep_realm
+        if baseline and not b.get("confirm") and realm == ctx.cfg.devtools_realm:
             return env(needs_confirm=True, message=f"the sweep restores DEV snapshot {baseline!r} first (every DEV "
                        "character is replaced and the DEV realm restarts"
                        + ("; DEV is put back as it was afterwards, with a second restart" if ctx.cfg.sweep_put_back else "")
@@ -103,7 +107,8 @@ def register(app, ctx, require_admin) -> None:
     @app.get("/api/tests/sweeps")
     async def sweeps(limit: int = 20, _: str = Depends(require_admin)):
         return env(schedule={"time": ctx.cfg.sweep_time or None, "baseline": ctx.cfg.sweep_baseline or None,
-                             "tags": ctx.cfg.sweep_tags}, sweeps=rn.sweeps(limit))
+                             "tags": ctx.cfg.sweep_tags,
+                             "realm": ctx.cfg.sweep_realm or ctx.cfg.devtools_realm}, sweeps=rn.sweeps(limit))
 
     @app.get("/api/tests/nightly")
     async def nightly_list(limit: int = 30, _: str = Depends(require_admin)):
