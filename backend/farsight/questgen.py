@@ -605,7 +605,9 @@ class QuestGen:
                         sp = sps[i % len(sps)]
                         steps += [{"do": "gm", "command": self._go(sp), "wait": 2},
                                   {"do": "gm", "command": "respawn", "wait": 1.5},
-                                  {"do": "hurt", "entry": obj, "pct": max(1, hp - 2), "wait": 2}]
+                                  {"do": "hurt", "entry": obj, "pct": max(1, hp - 2), "wait": 3,
+                                   # its only objective: hurt can tell when the credit came, and try again
+                                   **({"quest": quest_id} if len(objectives) == 1 and n == 1 else {})}]
                     continue
                 if sps and self._credit_only(obj):
                     assisted.append(f"objective {o['index']} (kill {n} x creature {obj}): a credit marker "

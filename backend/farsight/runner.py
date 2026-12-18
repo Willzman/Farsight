@@ -833,31 +833,51 @@ class Runner:
 
         hits: list = []
         engaged: list = []
-        mx, cur = await health()
-        hp = 100.0 * cur / mx
-        for _ in range(int(st.get("max_hits", 4))):
-            if hp <= pct:
+        qid = int(st["quest"]) if st.get("quest") else None
+
+        def credited() -> bool:
+            return qid is not None and QUEST_STATUS.get(self._quest_state(ctx, qid)) in ("complete", "rewarded")
+
+        hp = 100.0
+        for rnd in range(int(st.get("rounds", 3 if qid else 1))):
+            mx, cur = await health()
+            hp = 100.0 * cur / mx
+            for _ in range(int(st.get("max_hits", 4))):
+                if hp <= pct:
+                    break
+                amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))   # one hit landing a few % under the threshold
+                await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
+                await asyncio.sleep(0.5)
+                if await gone():
+                    hits.append({"max": mx, "current": cur, "damage": amt, "despawned": True})
+                    hp = 0
+                    break
+                mx, cur2 = await health()
+                hp = 100.0 * cur2 / mx
+                hits.append({"round": rnd, "max": mx, "before": cur, "damage": amt, "after": cur2,
+                             "hp_pct": round(hp, 1)})
+                cur = cur2
+            if hp == 0 or hp > pct:
                 break
-            amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))   # one hit landing a few % under the threshold
-            await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
-            await asyncio.sleep(0.5)
-            if await gone():
-                hits.append({"max": mx, "current": cur, "damage": amt, "despawned": True})
-                hp = 0
-                break
-            mx, cur2 = await health()
-            hp = 100.0 * cur2 / mx
-            hits.append({"max": mx, "before": cur, "damage": amt, "after": cur2, "hp_pct": round(hp, 1)})
-            cur = cur2
-        if 0 < hp <= pct:
-            # now under the threshold: swing until a blow lands. Its health event runs once it is in combat, and
-            # it runs before it drops combat again (Master Li Fei 54734: the server stops the character's attack
-            # right after the first blow, so being in combat before the hit doesn't last until the hit)
+            # now under the threshold: swing until a blow lands. Its health event runs once it is in combat
+            # (Master Li Fei 54734 drops combat right after the first blow, so being in combat before the hit
+            # doesn't last until the hit)
             await engage()
+            # with the quest given: done when the credit came, else hit and swing again (`rounds` times)
+            t_end = time.monotonic() + float(st.get("wait", 2))
+            while time.monotonic() < t_end and not credited():
+                await asyncio.sleep(0.5)
+            if qid is None or credited() or await gone():
+                break
         res = {"entry": entry, "pct": pct, "engaged": engaged, "hits": hits, "hp_pct": round(hp, 1)}
+        if qid is not None:
+            res["credited"] = credited()
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
-        await asyncio.sleep(float(st.get("wait", 2)))     # the health event runs while it still fights
+        if qid is not None and not res["credited"] and hp != 0:
+            raise StepFail(f"creature {entry} went under {pct:.0f} % and fought the character "
+                           f"{len(engaged)} times, but quest {qid} got no credit (its health event didn't run "
+                           "or gave nothing)", res)
         return res
 
     def _quest_state(self, ctx: dict, qid: int) -> int | None:
