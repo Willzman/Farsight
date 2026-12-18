@@ -756,6 +756,15 @@ class Runner:
         return got
 
     async def _hurt(self, ctx: dict, actor: str, st: dict) -> dict:
+        try:
+            return await self._hurt_fight(ctx, actor, st)
+        finally:      # whatever happened, the character stops swinging
+            try:
+                await self.fs.headless.attack(ctx["sid"], actor, stop=True)
+            except ClientError:
+                pass
+
+    async def _hurt_fight(self, ctx: dict, actor: str, st: dict) -> dict:
         """Bring a creature below `pct` % health while it fights the character: duels and sparring partners give
         the credit from a health event (SmartAI event 2 at 20 %: Master Li Fei 54734), not on death. Swings at it
         for a moment (so the character is its victim, and it is in combat), then one .damage sized from its exact
@@ -794,10 +803,9 @@ class Runner:
                     await asyncio.sleep(0.6)
                     break
             engaged[-1].update(landed=landed, seconds=round(time.monotonic() - t0, 1))
-            try:
-                await hc.attack(ctx["sid"], actor, stop=True)
-            except ClientError:
-                pass
+            # keep swinging through the hits: a creature the character stops fighting evades, and an evading
+            # creature ignores damage (29421: two hits did nothing). A low-level character's swing is well under
+            # the few % of margin each hit leaves below the threshold.
 
         async def health():
             """(max, current) from .npc info ("Health (base): B. (max): M. (current): C."): exact and server-side
@@ -843,7 +851,7 @@ class Runner:
         res = {"entry": entry, "pct": pct, "engaged": engaged, "hits": hits, "hp_pct": round(hp, 1)}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
-        await asyncio.sleep(float(st.get("wait", 2)))
+        await asyncio.sleep(float(st.get("wait", 2)))     # the health event runs while it still fights
         return res
 
     def _quest_state(self, ctx: dict, qid: int) -> int | None:
