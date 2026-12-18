@@ -73,7 +73,7 @@ class Nightly:
                     notes.append(f"time budget reached after {len(done['quests'])} of {len(names)} quest tests")
                     break
                 try:
-                    await rn.start(f"sweep:{actor}", realm, rn.scenario(name), sweep=sid, wait=True)
+                    await rn.sweep_run(sid, actor, realm, rn.scenario(name), notes)
                     done["quests"].append(name)
                 except Exception as e:  # noqa: BLE001
                     notes.append(f"quest test {name}: {e}")

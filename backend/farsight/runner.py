@@ -1307,6 +1307,22 @@ class Runner:
             plan.update(kv)
             self.store.exec("UPDATE sweeps SET plan=? WHERE id=?", (json.dumps(plan), sid))
 
+    async def sweep_run(self, sid: int, actor: str, realm: str, sc: dict, notes: list[str]) -> dict:
+        """Run one test of sweep sid. When it errors because the realm was down or restarting (a deploy, a
+        rebuild), wait for the realm and run it again (twice at most). Updates the sweep's live summary."""
+        run = await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+        for _ in range(2):
+            why = realm_trouble(run)
+            if not why:
+                break
+            notes.append(f"{sc['name']}: {why}; waited for the realm and ran it again")
+            self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
+            if not await self._realm_live(realm) and not await self._wait_realm(realm, 900):
+                raise RuntimeError("the DEV realm was not up within 15 minutes")
+            run = await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+        self.store.exec("UPDATE sweeps SET summary=? WHERE id=?", (json.dumps(self.sweep_summary(sid)), sid))
+        return run
+
     def sweep_summary(self, sid: int) -> dict:
         """Each scenario's latest finished run in sweep sid, by status (a rerun replaces the earlier result),
         plus 'tests' (how many have a result) and 'runs' (every run, reruns included)."""
@@ -1417,17 +1433,7 @@ class Runner:
             by_name = {s["name"]: s for s in scenarios}
             while queue:
                 sc = queue.pop(0)
-                run = await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
-                for _ in range(2):
-                    why = realm_trouble(run)
-                    if not why:
-                        break
-                    # the realm was down or restarting (a deploy, a rebuild): wait for it and run the test again
-                    notes.append(f"{sc['name']}: {why}; waited for the realm and ran it again")
-                    self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
-                    if not await self._realm_live(realm) and not await self._wait_realm(realm, 900):
-                        raise RuntimeError("the DEV realm was not up within 15 minutes")
-                    run = await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+                await self.sweep_run(sid, actor, realm, sc, notes)
                 rev2, _ = self._build(realm)
                 if rev2 and rev and rev2 != rev:
                     # a new DEV build mid-sweep: the tests already finished on the old one run again on it
@@ -1437,7 +1443,6 @@ class Runner:
                     queue += [by_name[n] for n in again]
                     rev = rev2
                     self.store.exec("UPDATE sweeps SET rev=?, notes=? WHERE id=?", (rev, json.dumps(notes), sid))
-                self.store.exec("UPDATE sweeps SET summary=? WHERE id=?", (json.dumps(self.sweep_summary(sid)), sid))
             if actor == "nightly":
                 done = await self.fs.nightly.extra(sid, actor, realm, t0, notes)
             status = "done"
