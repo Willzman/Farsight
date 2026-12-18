@@ -767,12 +767,20 @@ class Runner:
             pass    # a GM .damage still puts it in combat with the character
         await asyncio.sleep(1)
         x = await live(guid) or x
-        amt, hits, hp = 100, [], float(x["hp_pct"])
-        hp_start = hp
-        for _ in range(int(st.get("max_hits", 15))):
+        hits, hp = [], float(x["hp_pct"])
+        for _ in range(int(st.get("max_hits", 4))):
             if hp <= pct:
                 break
-            await hc.gm(realm, actor, f"damage {int(amt)}", guid, ctx["char"], 0.5)
+            # exact health from .npc info ("Health (base): B. (max): M. (current): C."): one hit that lands a few
+            # percent under the threshold (ratios from earlier hits mislead: it regenerates, evades, heals)
+            info = await hc.gm(realm, actor, "npc info", guid, ctx["char"], 0.6)
+            m = next((re.search(r"\(max\):\s*(\d+).*\(current\):\s*(\d+)", o) for o in info["output"]
+                      if "(max)" in o), None)
+            if not m:
+                raise StepFail(f"no health in .npc info for creature {entry}", {"output": info["output"][:8]})
+            mx, cur = int(m.group(1)), int(m.group(2))
+            amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))
+            await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
             # the GM command goes through the client's chat: read until the health moved and settled
             x, last = None, None
             for _ in range(10):
@@ -787,19 +795,14 @@ class Runner:
             if not x:      # gone: it despawns once it gives the credit, or the hit killed it
                 u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
                 dead = any(int(d["guid"]) == guid and not d["alive"] for d in u)
-                hits.append({"damage": int(amt), "hp_pct": 0 if dead else None})
+                hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": 0 if dead else None})
                 if dead:
                     raise StepFail(f"creature {entry} died before its {pct:.0f} % health event (a kill, not the "
-                                   "event: the steps overshot)", {"entry": entry, "hits": hits})
+                                   "event)", {"entry": entry, "hits": hits})
                 hp = 0
                 break
-            now = float(x["hp_pct"])
-            hits.append({"damage": int(amt), "hp_pct": now})
-            drop = hp - now
-            # aim a few percent under the threshold, never at zero
-            # (at most half the way down per hit, so a misjudged first hit can't kill it)
-            amt = amt * 10 if drop <= 0 else max(1, amt / drop * min(now - max(pct - 4, 1), now / 2 + 1))
-            hp = now
+            hp = float(x["hp_pct"])
+            hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": hp})
         res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
