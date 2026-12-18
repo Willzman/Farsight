@@ -789,7 +789,7 @@ class Runner:
             character's own hits would overshoot the threshold; it keeps fighting the character). The feed's
             in_combat is not reliable for this: swing until a blow lands, for up to `engage` seconds."""
             try:
-                engaged.append(await hc.attack(ctx["sid"], actor, None, entry, approach=True))
+                engaged.append(await hc.attack(ctx["sid"], actor, None, entry, approach=bool(st.get("approach", True))))
             except ClientError as e:
                 engaged.append({"error": str(e)})
                 return
