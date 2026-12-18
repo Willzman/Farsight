@@ -20,6 +20,7 @@ from .headless import HeadlessClients
 from .charsaves import CharSaves
 from .spellaudit import SpellAudit
 from .questgen import QuestGen
+from .questaudit import QuestAudit
 from .devtools import DevTools
 from .why import Why
 from .phasewhy import PhaseWhy
@@ -69,6 +70,7 @@ class Farsight:
         self.headless.charsaves = self.charsaves   # frees a slot when the test accounts are full
         self.audit = SpellAudit(self)
         self.questgen = QuestGen(self)
+        self.questaudit = QuestAudit(self)
         self.runner = Runner(self)
         from .nightly import Nightly
         self.nightly = Nightly(self)
