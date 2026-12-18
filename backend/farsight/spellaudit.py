@@ -98,8 +98,10 @@ class SpellData:
         d = Path(dbc_dir).expanduser()
         f = Dbc.f
         s = Dbc(d / "Spell.dbc")
+        # r[8]: the spell's attack power coefficient (Judgment 0.328, Execute 2.55, Thunder Clap 0.45; the core
+        # doesn't load it: its DBCStructure calls it unk_f). With it, the effect coefficient is spell power
         self.spell = {r[0]: {"name": s.string(r[1]), "scaling": r[9], "categories": r[13], "class_opt": r[14],
-                             "cooldowns": r[15], "levels": r[18], "misc": r[24]} for r in s.rows()}
+                             "cooldowns": r[15], "levels": r[18], "misc": r[24], "ap_coef": f(r[8])} for r in s.rows()}
         self.effects: dict[int, list[dict]] = {}
         for r in Dbc(d / "SpellEffect.dbc").rows():
             if r[1]:   # other difficulties
@@ -370,12 +372,19 @@ class SpellData:
             die = e["die"]
             lo, hi = (base + 1, base + die) if die >= 1 else (base + die, base + 1) if die < 0 else (base, base)
         dmg_class = (self.categories.get(sp["categories"]) or {}).get("dmg_class", 1)
-        power = ap if dmg_class in (2, 3) else sp_power
-        bonus = e["coef"] * power
+        apc = sp.get("ap_coef", 0.0)
+        if apc > 0:
+            # both: the effect coefficient on spell power ($SPH in the tooltips), the spell's own on attack power
+            bonus, label = e["coef"] * sp_power + apc * ap, "spell power + attack power"
+        else:
+            power = ap if dmg_class in (2, 3) else sp_power
+            bonus, label = e["coef"] * power, "attack power" if dmg_class in (2, 3) else "spell power"
         arm = self.armor_factor(level) if armor and self.physical(sid) else 1.0
         out = {"min": round((lo + bonus) * arm, 1), "max": round((hi + bonus) * arm, 1), "base": [round(lo, 1), round(hi, 1)],
-               "coef": round(e["coef"], 4), "power": "attack power" if dmg_class in (2, 3) else "spell power",
+               "coef": round(e["coef"], 4), "power": label,
                "from": how, "physical": dmg_class in (2, 3) or self.physical(sid)}
+        if apc > 0:
+            out["ap_coef"] = round(apc, 4)
         if arm != 1.0:
             out["armor"] = round(arm, 3)
         if combo:
@@ -613,7 +622,11 @@ class SpellAudit:
                 apc = float(r0["ap_dot_bonus"] if e["kind"] == "periodic" else r0["ap_bonus"])
                 if (c >= 0 or apc > 0) and e.get("from") != "weapon" and "spell" not in e:
                     # an attack power coefficient replaces the client's for physical spells (their coef is AP)
-                    if e["physical"]:
+                    if "ap_coef" in e:
+                        # the client has both; the server only knows the row's AP share (it ignores Spell.dbc's)
+                        add = ((c if c >= 0 else e["coef"]) - e["coef"]) * sp_power + (max(apc, 0) - e["ap_coef"]) * ap
+                        add *= e.get("armor", 1.0)
+                    elif e["physical"]:
                         add = ((apc if apc >= 0 else e["coef"]) - e["coef"]) * ap * e.get("armor", 1.0)
                     else:
                         add = ((c if c >= 0 else e["coef"]) - e["coef"]) * sp_power + max(apc, 0) * ap
