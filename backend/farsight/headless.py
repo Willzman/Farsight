@@ -979,7 +979,7 @@ class HeadlessClients:
                 # the swings miss ("facing the wrong way"); step 2 yards back first
                 await self.move(sid, actor, sp["x"] - 2.0, sp["y"], p["z"])
             await self._face_point(w, sp)
-            s["attack_ev0"] = w.event_count()
+            s["attack_ev0"] = w.event_count
             await actions.attack(w, guid)
         except WorldError as e:
             raise ClientError(str(e)) from e
@@ -993,7 +993,7 @@ class HeadlessClients:
         s = self._acting(sid)
         w = s["world"]
         out = []
-        for e in w.events_since(s.get("attack_ev0", w.event_count())):
+        for e in w.events_since(s.get("attack_ev0", w.event_count)):
             if e.kind == "attack_error":
                 out.append(e.data["error"])
             elif e.kind == "attack_stop":
