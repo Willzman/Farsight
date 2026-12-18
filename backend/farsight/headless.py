@@ -206,7 +206,7 @@ class HeadlessClients:
             if not info:
                 raise ClientError(f"realm id {r.id} is not in the realm list")
             port = int(info.address.rsplit(":", 1)[1])
-            w = WorldSession(self.cfg.client_world_host, port, user, K, r.client_realm_id or r.id, remote_secret=secret)
+            w = WorldSession(self.cfg.client_world_host, port, user, K, r.id, remote_secret=secret)
             try:
                 await w.connect()
             except Exception as e:

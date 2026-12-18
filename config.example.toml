@@ -70,7 +70,6 @@ world_db = "world_stable"
 # world_db = "world_sweep"
 # ra_port = 3445
 # on_demand = true
-# client_realm_id = 2   # the headless client logs in with DEV's realm id: the core lists characters by it
 # work_dir = "/home/william/skyfire/sweep"   # its unit's WorkingDirectory (pdump files of character saves)
 
 [accounts]

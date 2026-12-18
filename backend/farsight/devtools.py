@@ -202,6 +202,8 @@ class DevTools:
             else:
                 self._copy_db(dev.characters_db, r.characters_db)
                 steps.append(f"copied {dev.characters_db} to {r.characters_db}")
+            n = self.sweep_realm_ids(realm)
+            steps.append(f"moved {n} characters to realm {r.id}")
             st = self._systemctl("start", r.unit)
             if st.returncode != 0:
                 raise DevError(f"couldn't start {r.unit}: {st.stderr.strip()[:300]}")
@@ -209,6 +211,17 @@ class DevTools:
         res = {"realm": realm, "steps": steps, "seconds": round(time.time() - t0, 1)}
         self.store.audit(actor, "sweep_realm_prepare", res)
         return res
+
+    def sweep_realm_ids(self, realm: str) -> int:
+        """The core lists characters by characters.realm = the realm's id, and DEV's copies (and pdump loads of
+        DEV saves) carry DEV's: move them to the sweep realm's id. The sweep realm's own characters DB only."""
+        r = self.sweep_target(realm)
+        p = subprocess.run(["mysql", *self._mysql_args(), "-N", r.characters_db, "-e",
+                            f"UPDATE characters SET realm = {int(r.id)} WHERE realm <> {int(r.id)}; SELECT ROW_COUNT()"],
+                           capture_output=True, text=True, timeout=300)
+        if p.returncode != 0:
+            raise DevError(f"setting characters.realm on {r.characters_db} failed: {p.stderr[:300]}")
+        return int((p.stdout.strip().splitlines() or ["0"])[-1])
 
     def start_sweep_realm(self, realm: str) -> None:
         r = self.sweep_target(realm)

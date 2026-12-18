@@ -4,8 +4,9 @@ A save is the server's own character dump (`.pdump write`), kept under `<data_di
 A restore erases the character (`.character erase`) and loads the dump back with the same guid and
 account (`.pdump load`), so the character is exactly as saved: level, gear, bags, spells, talents,
 quests (with objective progress), reputation, currencies, position. Farsight itself writes nothing to
-the game databases: the worldserver does both through its GM commands, on the DEV realm, for
-characters of Farsight's own GM test accounts only. Needs fork PR "Character dumps" (pdump fixes).
+the game databases (but characters.realm on the sweep realm's throwaway copy, see devtools): the
+worldserver does both through its GM commands, on a test realm, for characters of Farsight's own GM
+test accounts only. Needs fork PR "Character dumps" (pdump fixes).
 """
 from __future__ import annotations
 
@@ -221,6 +222,10 @@ class CharSaves:
                 else:
                     raise SaveError(f"{meta['name']} did not come back after pdump load (the worldserver's "
                                     "DBErrors.log has the reason); the dump is kept, restore again once fixed")
+                if realm == self.cfg.sweep_realm and realm != self.cfg.devtools_realm:
+                    # pdump load keeps the dump's characters.realm (DEV's for DEV saves): the sweep realm's
+                    # character list would not show it
+                    await asyncio.to_thread(self.fs.devtools.sweep_realm_ids, realm)
             finally:
                 (self._bin(realm) / tmp).unlink(missing_ok=True)
             if r2["guid"] != meta["guid"]:
