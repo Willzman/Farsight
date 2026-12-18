@@ -780,17 +780,20 @@ class Runner:
             character's own hits would overshoot the threshold; it keeps fighting the character). The feed's
             in_combat is not reliable for this: swing until its health drops, for up to `engage` seconds."""
             try:
-                await hc.attack(ctx["sid"], actor, None, entry)
-            except ClientError:
+                engaged.append(await hc.attack(ctx["sid"], actor, None, entry, approach=True))
+            except ClientError as e:
+                engaged.append({"error": str(e)})
                 return
             # until a swing lands (its health drops: then it is in combat with the character as its victim)
-            t_end = time.monotonic() + float(st.get("engage", 8))
-            while time.monotonic() < t_end:
+            t0, landed = time.monotonic(), False
+            while time.monotonic() - t0 < float(st.get("engage", 8)):
                 await asyncio.sleep(0.4)
                 u = await live(guid)
                 if u and (u.get("in_combat") or float(u.get("hp_pct", 100)) < 100):
+                    landed = True
                     await asyncio.sleep(0.6)
                     break
+            engaged[-1].update(landed=landed, seconds=round(time.monotonic() - t0, 1))
             try:
                 await hc.attack(ctx["sid"], actor, stop=True)
             except ClientError:
@@ -817,6 +820,7 @@ class Runner:
             return True
 
         hits: list = []
+        engaged: list = []
         await engage()
         mx, cur = await health()
         hp = 100.0 * cur / mx
@@ -836,7 +840,7 @@ class Runner:
             hp = 100.0 * cur2 / mx
             hits.append({"max": mx, "before": cur, "damage": amt, "after": cur2, "hp_pct": round(hp, 1)})
             cur = cur2
-        res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": round(hp, 1)}
+        res = {"entry": entry, "pct": pct, "engaged": engaged, "hits": hits, "hp_pct": round(hp, 1)}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
         await asyncio.sleep(float(st.get("wait", 2)))

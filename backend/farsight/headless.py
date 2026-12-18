@@ -956,21 +956,31 @@ class HeadlessClients:
         return res
 
     async def attack(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
-                     stop: bool = False) -> dict:
-        """Start auto attack on an NPC (facing it first), or stop it."""
+                     stop: bool = False, approach: bool = False) -> dict:
+        """Start auto attack on an NPC (facing it first; approach: walk into melee range of where it is now
+        first), or stop it."""
         s = self._acting(sid)
         w = s["world"]
+        dist = None
         try:
             if stop:
                 await actions.attack_stop(w)
                 return {"attack": "stopped"}
             guid, info = await self._npc_live(s["realm"], w, spawn, entry)
-            await self._face_point(w, info.get("live_pos") or info["spawn_pos"])
+            sp = info.get("live_pos") or info["spawn_pos"]
+            p = w.position
+            dist = math.dist((p["x"], p["y"], p["z"]), (sp["x"], sp["y"], sp["z"]))
+            if approach and dist > 3.5:
+                f = (dist - 2) / dist
+                await self.move(sid, actor, p["x"] + (sp["x"] - p["x"]) * f, p["y"] + (sp["y"] - p["y"]) * f,
+                                p["z"] + (sp["z"] - p["z"]) * f)
+            await self._face_point(w, sp)
             await actions.attack(w, guid)
         except WorldError as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_attack", {"session": sid, "spawn": spawn, "entry": entry})
-        return {"attack": "started", "guid": guid}
+        return {"attack": "started", "guid": guid, "distance": round(dist, 1) if dist is not None else None,
+                **({"approached": True} if approach and dist and dist > 3.5 else {})}
 
     async def vehicle_info(self, sid: int) -> dict:
         """The vehicle the character controls (SMSG_CLIENT_CONTROL_UPDATE), with its entry, live position and
