@@ -787,20 +787,21 @@ class Runner:
             """Health events only run in combat (SmartScript: SMART_EVENT_HEALT_PCT needs IsInCombat), and a GM
             .damage doesn't start combat: swing for a moment so the character is its victim, then stop (the
             character's own hits would overshoot the threshold; it keeps fighting the character). The feed's
-            in_combat is not reliable for this: swing until its health drops, for up to `engage` seconds."""
+            in_combat is not reliable for this: swing until a blow lands, for up to `engage` seconds."""
             try:
                 engaged.append(await hc.attack(ctx["sid"], actor, None, entry, approach=True))
             except ClientError as e:
                 engaged.append({"error": str(e)})
                 return
             # until a swing lands (its health drops: then it is in combat with the character as its victim)
+            # until a blow lands: the feed shows it in combat, or the server stops the attack (it dropped combat
+            # again after the blow: Master Li Fei does at once)
             t0, landed = time.monotonic(), False
-            while time.monotonic() - t0 < float(st.get("engage", 8)):
-                await asyncio.sleep(0.4)
+            while time.monotonic() - t0 < float(st.get("engage", 4)):
+                await asyncio.sleep(0.3)
                 u = await live(guid)
-                if u and (u.get("in_combat") or float(u.get("hp_pct", 100)) < 100):
+                if (u and u.get("in_combat")) or "stopped_by_server" in hc.attack_events(ctx["sid"]):
                     landed = True
-                    await asyncio.sleep(0.6)
                     break
             engaged[-1].update(landed=landed, seconds=round(time.monotonic() - t0, 1))
             ev = hc.attack_events(ctx["sid"])
@@ -832,14 +833,11 @@ class Runner:
 
         hits: list = []
         engaged: list = []
-        await engage()
         mx, cur = await health()
         hp = 100.0 * cur / mx
         for _ in range(int(st.get("max_hits", 4))):
             if hp <= pct:
                 break
-            if hits and hp >= 99:
-                await engage()      # back to full health: it evaded (out of combat), start the fight again
             amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))   # one hit landing a few % under the threshold
             await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
             await asyncio.sleep(0.5)
@@ -851,6 +849,11 @@ class Runner:
             hp = 100.0 * cur2 / mx
             hits.append({"max": mx, "before": cur, "damage": amt, "after": cur2, "hp_pct": round(hp, 1)})
             cur = cur2
+        if 0 < hp <= pct:
+            # now under the threshold: swing until a blow lands. Its health event runs once it is in combat, and
+            # it runs before it drops combat again (Master Li Fei 54734: the server stops the character's attack
+            # right after the first blow, so being in combat before the hit doesn't last until the hit)
+            await engage()
         res = {"entry": entry, "pct": pct, "engaged": engaged, "hits": hits, "hp_pct": round(hp, 1)}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
