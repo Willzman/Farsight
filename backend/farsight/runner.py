@@ -97,6 +97,21 @@ def signature(scenario: str, step: int | None, do: str | None, error: str) -> st
     return f"{scenario}|{step}|{do}|{norm}"
 
 
+# Errors that come from the realm being down or restarting, not from the test: the sweep waits for the realm
+# and runs the test again, and they never become known issues.
+REALM_TROUBLE = ("connection refused", "connect call failed", "ra closed the connection", "world connect failed",
+                 "the realm went down during the run", "the realm's build changed during the run",
+                 "interrupted: the farsight backend restarted", "realm is not live", "not logged in: realm")
+
+
+def realm_trouble(run: dict) -> str | None:
+    """The realm-trouble reason of a run that errored because the realm was down or restarting, else None."""
+    if run.get("status") != "error":
+        return None
+    err = (run.get("error") or "").lower()
+    return next((t for t in REALM_TROUBLE if t in err), None)
+
+
 class Runner:
     def __init__(self, fs):
         self.fs = fs
@@ -246,7 +261,7 @@ class Runner:
                 self.store.exec("INSERT INTO test_coverage(run,kind,ref,t,rev,status) VALUES(?,?,?,?,?,?)",
                                 (rid, c["kind"], c["id"], t1, rev, status))
             self.current = None
-            if self.issues:
+            if self.issues and not realm_trouble({"status": status, "error": error}):
                 try:
                     await self.issues.after_run(self.run(rid), sc)
                 except Exception:  # noqa: BLE001
@@ -742,8 +757,10 @@ class Runner:
 
     async def _hurt(self, ctx: dict, actor: str, st: dict) -> dict:
         """Bring a creature below `pct` % health while it fights the character: duels and sparring partners give
-        the credit from a health event (SmartAI event 2 at 20 %: Master Li Fei 54734), not on death. Attacks it
-        (so the character is its victim), then .damage in steps sized from how far the last one moved it."""
+        the credit from a health event (SmartAI event 2 at 20 %: Master Li Fei 54734), not on death. Swings at it
+        for a moment (so the character is its victim, and it is in combat), then one .damage sized from its exact
+        health (.npc info) to land a few % under `pct`; reads the health back the same way and hits again (after
+        re-engaging if it evaded back to full) up to `max_hits` times."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, pct = int(st["entry"]), float(st.get("pct", 15))
         w = self._world(ctx)
@@ -757,70 +774,66 @@ class Runner:
         if not x:
             raise StepFail(f"no live creature {entry} within {st.get('radius', 60)} yards")
         guid = int(x["guid"])
-        # one swing makes the character its victim; then stop, or the character's own hits overshoot the
-        # threshold and kill it (a kill is not the health event; 29421 got a plain kill credit that way)
         async def engage():
             """Health events only run in combat (SmartScript: SMART_EVENT_HEALT_PCT needs IsInCombat), and a GM
-            .damage doesn't start combat: swing until it is in combat, then stop (the character's own hits would
-            overshoot the threshold; it keeps fighting the character)."""
-            nonlocal x
+            .damage doesn't start combat: swing for a moment so the character is its victim, then stop (the
+            character's own hits would overshoot the threshold; it keeps fighting the character). The feed's
+            in_combat is not reliable for this, so no waiting on it beyond `engage` seconds."""
             try:
                 await hc.attack(ctx["sid"], actor, None, entry)
             except ClientError:
-                return False
-            for _ in range(12):
-                await asyncio.sleep(0.5)
-                x = await live(guid) or x
-                if x.get("in_combat"):
+                return
+            t_end = time.monotonic() + float(st.get("engage", 2))
+            while time.monotonic() < t_end:
+                await asyncio.sleep(0.4)
+                u = await live(guid)
+                if u and u.get("in_combat"):
                     break
             try:
                 await hc.attack(ctx["sid"], actor, stop=True)
             except ClientError:
                 pass
-            return bool(x.get("in_combat"))
 
-        await engage()
-        hits, hp = [], float(x["hp_pct"])
-        for _ in range(int(st.get("max_hits", 4))):
-            if hp <= pct:
-                break
-            x = await live(guid) or x
-            if not x.get("in_combat"):
-                await engage()
-            # exact health from .npc info ("Health (base): B. (max): M. (current): C."): one hit that lands a few
-            # percent under the threshold (ratios from earlier hits mislead: it regenerates, evades, heals)
+        async def health():
+            """(max, current) from .npc info ("Health (base): B. (max): M. (current): C."): exact and server-side
+            (the feed's hp_pct lags a hit by a second or two)."""
             info = await hc.gm(realm, actor, "npc info", guid, ctx["char"], 0.6)
             m = next((re.search(r"\(max\):\s*(\d+).*\(current\):\s*(\d+)", o) for o in info["output"]
                       if "(max)" in o), None)
             if not m:
                 raise StepFail(f"no health in .npc info for creature {entry}", {"output": info["output"][:8]})
-            mx, cur = int(m.group(1)), int(m.group(2))
-            amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))
+            return int(m.group(1)), int(m.group(2))
+
+        async def gone() -> bool:
+            """Not there any more: a despawn after the credit is fine; a kill is not the health event."""
+            if await live(guid):
+                return False
+            u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
+            if any(int(d["guid"]) == guid and not d["alive"] for d in u):
+                raise StepFail(f"creature {entry} died before its {pct:.0f} % health event (a kill, not the "
+                               "event)", {"entry": entry, "hits": hits})
+            return True
+
+        hits: list = []
+        await engage()
+        mx, cur = await health()
+        hp = 100.0 * cur / mx
+        for _ in range(int(st.get("max_hits", 4))):
+            if hp <= pct:
+                break
+            if hits and hp >= 99:
+                await engage()      # back to full health: it evaded (out of combat), start the fight again
+            amt = max(1, cur - int(mx * max(pct - 3, 1) / 100))   # one hit landing a few % under the threshold
             await hc.gm(realm, actor, f"damage {amt}", guid, ctx["char"], 0.5)
-            # the GM command goes through the client's chat: read until the health moved and settled
-            x, last = None, None
-            for _ in range(10):
-                x = await live(guid)
-                if not x:
-                    break
-                v = float(x["hp_pct"])
-                if v != hp and v == last:
-                    break
-                last = v
-                await asyncio.sleep(0.4)
-            if not x:      # gone: it despawns once it gives the credit, or the hit killed it
-                u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
-                dead = any(int(d["guid"]) == guid and not d["alive"] for d in u)
-                hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": 0 if dead else None})
-                if dead:
-                    raise StepFail(f"creature {entry} died before its {pct:.0f} % health event (a kill, not the "
-                                   "event)", {"entry": entry, "hits": hits})
+            await asyncio.sleep(0.5)
+            if await gone():
+                hits.append({"max": mx, "current": cur, "damage": amt, "despawned": True})
                 hp = 0
                 break
-            hp = float(x["hp_pct"])
-            hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": hp, "in_combat": x.get("in_combat")})
-        if hp <= pct and x and not x.get("in_combat"):
-            await engage()      # under the threshold but out of combat: the health event waits for combat
+            mx, cur2 = await health()
+            hp = 100.0 * cur2 / mx
+            hits.append({"max": mx, "before": cur, "damage": amt, "after": cur2, "hp_pct": round(hp, 1)})
+            cur = cur2
         res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
@@ -1292,11 +1305,23 @@ class Runner:
             plan.update(kv)
             self.store.exec("UPDATE sweeps SET plan=? WHERE id=?", (json.dumps(plan), sid))
 
+    def sweep_summary(self, sid: int) -> dict:
+        """Each scenario's latest finished run in sweep sid, by status (a rerun replaces the earlier result),
+        plus 'tests' (how many have a result) and 'runs' (every run, reruns included)."""
+        rows = self.store.q("SELECT scenario, status FROM test_runs WHERE sweep=? AND status IN ('pass','fail','error') "
+                            "ORDER BY id", (sid,))
+        last = {r["scenario"]: r["status"] for r in rows}
+        out: dict = {}
+        for st in last.values():
+            out[st] = out.get(st, 0) + 1
+        out["tests"], out["runs"] = len(last), len(rows)
+        return out
+
     def sweep_finished(self, sid: int, rev: str | None) -> set[str]:
-        """Scenarios this sweep already finished on build rev (an interrupted run doesn't count)."""
+        """Scenarios this sweep already finished on build rev (runs the realm being down spoiled don't count)."""
         return {r["scenario"] for r in self.store.q(
-            "SELECT scenario FROM test_runs WHERE sweep=? AND rev IS ? AND status IN ('pass','fail','error') "
-            "AND (error IS NULL OR error NOT LIKE 'interrupted%')", (sid, rev))}
+            "SELECT scenario, status, error FROM test_runs WHERE sweep=? AND rev IS ? AND status IN ('pass','fail','error')",
+            (sid, rev)) if not realm_trouble(r)}
 
     async def resume_interrupted(self) -> None:
         """At startup: carry on the sweeps a backend restart (e.g. a deploy) stopped, from the first unfinished test."""
@@ -1386,8 +1411,31 @@ class Runner:
                 scenarios = [s for s in scenarios if s["name"] not in skip]
                 self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
             self.store.exec("UPDATE sweeps SET rev=? WHERE id=?", (rev, sid))
-            for sc in scenarios:
-                await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+            queue = list(scenarios)
+            by_name = {s["name"]: s for s in scenarios}
+            while queue:
+                sc = queue.pop(0)
+                run = await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+                for _ in range(2):
+                    why = realm_trouble(run)
+                    if not why:
+                        break
+                    # the realm was down or restarting (a deploy, a rebuild): wait for it and run the test again
+                    notes.append(f"{sc['name']}: {why}; waited for the realm and ran it again")
+                    self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
+                    if not await self._realm_live(realm) and not await self._wait_realm(realm, 900):
+                        raise RuntimeError("the DEV realm was not up within 15 minutes")
+                    run = await self.start(f"sweep:{actor}", realm, sc, sweep=sid, wait=True)
+                rev2, _ = self._build(realm)
+                if rev2 and rev and rev2 != rev:
+                    # a new DEV build mid-sweep: the tests already finished on the old one run again on it
+                    again = [n for n in by_name if n in self.sweep_finished(sid, rev) and n != sc["name"]
+                             and all(q["name"] != n for q in queue)]
+                    notes.append(f"the DEV build changed ({rev} -> {rev2}): {len(again)} finished tests run again")
+                    queue += [by_name[n] for n in again]
+                    rev = rev2
+                    self.store.exec("UPDATE sweeps SET rev=?, notes=? WHERE id=?", (rev, json.dumps(notes), sid))
+                self.store.exec("UPDATE sweeps SET summary=? WHERE id=?", (json.dumps(self.sweep_summary(sid)), sid))
             if actor == "nightly":
                 done = await self.fs.nightly.extra(sid, actor, realm, t0, notes)
             status = "done"
@@ -1407,8 +1455,7 @@ class Runner:
                 log.exception("sweep %s put back", sid)
                 notes.append(f"PUT BACK FAILED: {e}; DEV is still on the baseline, restore {put_back} by hand")
                 status = "error"
-        rows = self.store.q("SELECT status, COUNT(*) AS n FROM test_runs WHERE sweep=? GROUP BY status", (sid,))
-        summary = {r["status"]: r["n"] for r in rows}
+        summary = self.sweep_summary(sid)
         if actor == "nightly":
             try:
                 rep = self.fs.nightly.report(sid, done)
@@ -1430,7 +1477,7 @@ class Runner:
         elif summary.get("fail") or summary.get("error"):
             self.fs.alerts.raise_("test_sweep", realm, "warning",
                                   f"sweep {sid}: {summary.get('fail', 0)} failed, {summary.get('error', 0)} errored "
-                                  f"of {sum(summary.values())}", {"sweep": sid})
+                                  f"of {summary.get('tests', 0)}", {"sweep": sid})
 
     async def _realm_live(self, realm: str) -> bool:
         f = self.fs.feeds[realm]

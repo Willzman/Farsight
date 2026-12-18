@@ -184,9 +184,29 @@ def register(app, ctx, require_admin) -> None:
         return out
 
     @app.post("/api/dev/questgen/zone/{zone}")
-    async def questgen_zone(zone: int, limit: int = 200, _: str = Depends(require_admin)):
+    async def questgen_zone(zone: int, limit: int = 1000, _: str = Depends(require_admin)):
         """Generate and save a scenario for every quest of a zone (quest_template.ZoneOrSort)."""
         return {**env(ctx.cfg.devtools_realm), **await asyncio.to_thread(ctx.questgen.generate_zone, zone, limit)}
+
+    @app.post("/api/dev/questgen/zones")
+    async def questgen_zones(zones: str, limit: int = 1000, actor: str = Depends(require_admin)):
+        """Regenerate several zones in the background (zones=5785,5805,...); survives a backend restart."""
+        try:
+            zl = [int(z) for z in zones.split(",") if z.strip()]
+        except ValueError as e:
+            raise HTTPException(400, "zones: comma-separated zone ids") from e
+        if not zl:
+            raise HTTPException(400, "no zones")
+        try:
+            return {**env(ctx.cfg.devtools_realm), "job": await ctx.questgen.start_job(zl, limit, actor)}
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.get("/api/dev/questgen-job")
+    async def questgen_job(full: bool = False, _: str = Depends(require_admin)):
+        """The background regeneration: progress, per-zone counts (full=true: every quest's result)."""
+        return {**env(ctx.cfg.devtools_realm),
+                "job": ctx.questgen.job_results() if full else ctx.questgen.job()}
 
     @app.get("/api/dev/charsaves")
     async def charsaves(name: str | None = None, _: str = Depends(require_admin)):

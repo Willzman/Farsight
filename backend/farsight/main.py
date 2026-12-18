@@ -135,6 +135,7 @@ async def amain(cfg: config_mod.Config) -> None:
     tasks.append(asyncio.create_task(fs.runner.scheduler(), name="sweeps"))
     tasks.append(asyncio.create_task(fs.runner.build_watch(), name="build-checks"))
     tasks.append(asyncio.create_task(fs.runner.resume_interrupted(), name="sweep-resume"))
+    tasks.append(asyncio.create_task(fs.questgen.resume_job(), name="questgen-resume"))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="off",
                                            proxy_headers=False, server_header=False, timeout_keep_alive=30))
     log.info("listening on %s port %d", ", ".join(cfg.bind), cfg.port)

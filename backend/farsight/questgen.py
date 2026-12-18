@@ -20,12 +20,17 @@ Reads the world DB with the read-only MySQL user. Writes scenarios only to Farsi
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 from collections import defaultdict
 from pathlib import Path
 
 from .dbc import Dbc
+from .store import now_ms
+
+log = logging.getLogger(__name__)
 
 RACES = {1: "Human", 2: "Orc", 3: "Dwarf", 4: "Nightelf", 5: "Undead", 6: "Tauren", 7: "Gnome", 8: "Troll",
          9: "Goblin", 10: "Bloodelf", 11: "Draenei", 22: "Worgen", 24: "Pandaren", 25: "Pandaren", 26: "Pandaren"}
@@ -730,7 +735,7 @@ class QuestGen:
             "steps": steps,
         }
 
-    def zone_quests(self, zone: int, limit: int = 200) -> list[dict]:
+    def zone_quests(self, zone: int, limit: int = 1000) -> list[dict]:
         return self._q("SELECT Id id, Title title, MinLevel min_level FROM quest_template WHERE ZoneOrSort = %s "
                        "ORDER BY MinLevel, Id LIMIT %s", (zone, limit))
 
@@ -746,20 +751,97 @@ class QuestGen:
         p.write_text(json.dumps(sc, indent=1), encoding="utf-8")
         return str(p)
 
-    def generate_zone(self, zone: int, limit: int = 200) -> dict:
-        made, failed, removed = [], [], []
+    def generate_one(self, row: dict) -> tuple[str, dict | int]:
+        """One quest of a zone: ("generated", {...}), ("skipped", {...}) or ("not_in_game", id)."""
+        title = str(row["title"] or "")
+        if TEST_QUEST.search(title) or not self._q(
+                "SELECT 1 FROM creature_questender WHERE quest = %s UNION SELECT 1 FROM gameobject_questender "
+                "WHERE quest = %s LIMIT 1", (row["id"], row["id"])):
+            return "not_in_game", row["id"]     # not in the 5.4.8 game (no one ends it): not a gap
+        try:
+            sc = self.generate(int(row["id"]))
+            self.save(sc)
+            return "generated", {"quest": row["id"], "scenario": sc["name"],
+                                 "assisted": len(sc["generated"]["assisted"])}
+        except (GenError, LookupError) as e:
+            return "skipped", {"quest": row["id"], "title": row["title"], "error": str(e)}
+
+    def generate_zone(self, zone: int, limit: int = 1000) -> dict:
+        out: dict = {"zone": zone, "generated": [], "skipped": [], "not_in_game": []}
         for row in self.zone_quests(zone, limit):
-            title = str(row["title"] or "")
-            if TEST_QUEST.search(title) or not self._q(
-                    "SELECT 1 FROM creature_questender WHERE quest = %s UNION SELECT 1 FROM gameobject_questender "
-                    "WHERE quest = %s LIMIT 1", (row["id"], row["id"])):
-                removed.append(row["id"])     # not in the 5.4.8 game (no one ends it): not a gap
-                continue
-            try:
-                sc = self.generate(int(row["id"]))
-                self.save(sc)
-                made.append({"quest": row["id"], "scenario": sc["name"], "assisted": len(sc["generated"]["assisted"])})
-            except (GenError, LookupError) as e:
-                failed.append({"quest": row["id"], "title": row["title"], "error": str(e)})
-        return {"zone": zone, "generated": made, "skipped": failed, "not_in_game": removed,
-                "note": "not_in_game: deprecated, or no creature or object ends it (removed before 5.4.8)"}
+            kind, item = self.generate_one(row)
+            out[kind].append(item)
+        out["note"] = "not_in_game: deprecated, or no creature or object ends it (removed before 5.4.8)"
+        return out
+
+    # ------------------------------------------------------------------ background zone jobs
+    # A job regenerates several zones in the background and keeps its progress in the store after every quest,
+    # so a backend restart (a deploy) carries on where it stopped instead of losing the work.
+    JOB_KEY = "questgen_job"
+
+    def job(self) -> dict | None:
+        j = self.fs.store.get_meta(self.JOB_KEY)
+        if j:
+            j = dict(j)
+            j["counts"] = {str(z): {k: len(v) for k, v in r.items() if isinstance(v, list)}
+                           for z, r in j.get("results", {}).items()}
+            j.pop("results", None)
+            j.pop("done_quests", None)
+        return j
+
+    def job_results(self) -> dict | None:
+        return self.fs.store.get_meta(self.JOB_KEY)
+
+    async def start_job(self, zones: list[int], limit: int = 1000, actor: str = "") -> dict:
+        cur = self.fs.store.get_meta(self.JOB_KEY)
+        if cur and cur.get("status") == "running" and self._task_alive():
+            raise RuntimeError(f"a regeneration is already running (zones {cur['zones']})")
+        j = {"zones": zones, "limit": limit, "actor": actor, "status": "running", "t_start": now_ms(), "t_end": None,
+             "zone": None, "done_zones": [], "done_quests": [], "results": {}, "notes": []}
+        self.fs.store.set_meta(self.JOB_KEY, j)
+        asyncio.create_task(self._run_job(), name="questgen-job")
+        return self.job()
+
+    @staticmethod
+    def _task_alive() -> bool:
+        return any(t.get_name() == "questgen-job" and not t.done() for t in asyncio.all_tasks())
+
+    async def resume_job(self) -> None:
+        """At startup: carry on a regeneration a backend restart stopped."""
+        await asyncio.sleep(10)
+        j = self.fs.store.get_meta(self.JOB_KEY)
+        if j and j.get("status") == "running" and not self._task_alive():
+            j["notes"].append(f"resumed after a Farsight restart ({len(j['done_zones'])} zones and "
+                              f"{len(j['done_quests'])} quests of zone {j.get('zone')} already done)")
+            self.fs.store.set_meta(self.JOB_KEY, j)
+            asyncio.create_task(self._run_job(), name="questgen-job")
+
+    async def _run_job(self) -> None:
+        store = self.fs.store
+        j = store.get_meta(self.JOB_KEY)
+        try:
+            for zone in j["zones"]:
+                if zone in j["done_zones"]:
+                    continue
+                if j.get("zone") != zone:
+                    j["zone"], j["done_quests"] = zone, []
+                    j["results"][str(zone)] = {"generated": [], "skipped": [], "not_in_game": []}
+                    store.set_meta(self.JOB_KEY, j)
+                res = j["results"].setdefault(str(zone), {"generated": [], "skipped": [], "not_in_game": []})
+                for row in await asyncio.to_thread(self.zone_quests, zone, j["limit"]):
+                    if row["id"] in j["done_quests"]:
+                        continue
+                    kind, item = await asyncio.to_thread(self.generate_one, row)
+                    res[kind].append(item)
+                    j["done_quests"].append(row["id"])
+                    store.set_meta(self.JOB_KEY, j)
+                j["done_zones"].append(zone)
+                j["zone"], j["done_quests"] = None, []
+                store.set_meta(self.JOB_KEY, j)
+            j["status"] = "done"
+        except Exception as e:  # noqa: BLE001
+            log.exception("questgen job")
+            j["status"] = "error"
+            j["notes"].append(f"stopped: {type(e).__name__}: {e}")
+        j["t_end"] = now_ms()
+        store.set_meta(self.JOB_KEY, j)
