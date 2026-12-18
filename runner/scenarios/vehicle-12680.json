@@ -1,0 +1,266 @@
+{
+ "name": "vehicle-12680",
+ "description": "Vehicle step hand test: steal a Havenshire horse (spellclick), ride it to Salanar (drive) and deliver it (vehicle spell 52264) for Grand Theft Palomino (12680).",
+ "tags": [
+  "vehicle",
+  "dk-zone"
+ ],
+ "nightly": false,
+ "character": {
+  "name": "Fqtauredeat",
+  "race": 6,
+  "class": 6,
+  "level": 55,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "covers": [
+  {
+   "kind": "quest",
+   "id": 12680
+  },
+  {
+   "kind": "npc",
+   "id": 28605
+  }
+ ],
+ "steps": [
+  {
+   "do": "gm",
+   "command": "learn 50977"
+  },
+  {
+   "do": "gm",
+   "command": "revive",
+   "target": "Fqtauredeat"
+  },
+  {
+   "do": "gm",
+   "command": "cheat god on"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 12680"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 12687"
+  },
+  {
+   "do": "gm",
+   "command": "save"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12593"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12593"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12593"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12619"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12619"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12619"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12842"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12842"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12842"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12848"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12848"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12848"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12636"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12636"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12636"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12641"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12641"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12641"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12657"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12657"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12657"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12850"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12850"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12850"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 12670"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 12670"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 12670"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz 2351.3 -5700.9 154.5 609",
+   "wait": 3
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 609
+   },
+   "timeout": 20
+  },
+  {
+   "do": "gm",
+   "command": "combatstop",
+   "wait": 1
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "interact",
+   "entry": 28653,
+   "approach": true
+  },
+  {
+   "do": "quest",
+   "action": "accept",
+   "quest": 12680,
+   "allow_fail": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 12680,
+    "status": [
+     "incomplete",
+     "complete"
+    ]
+   }
+  },
+  {
+   "do": "gm",
+   "command": "go xyz 2206.6 -5840.5 101.5 609",
+   "wait": 3
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "spellclick",
+   "entry": 28605,
+   "wait": 3
+  },
+  {
+   "do": "vehicle",
+   "action": "wait",
+   "timeout": 15
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": 2280,
+   "y": -5770,
+   "z": 140
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": 2345,
+   "y": -5705,
+   "z": 154.1
+  },
+  {
+   "do": "vehicle",
+   "action": "cast",
+   "slot": 1,
+   "spawn": 129460,
+   "allow_fail": true
+  },
+  {
+   "do": "wait",
+   "quest": {
+    "id": 12680,
+    "status": "complete"
+   },
+   "timeout": 20
+  },
+  {
+   "do": "gm",
+   "command": "cheat god off"
+  }
+ ]
+}

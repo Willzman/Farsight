@@ -772,8 +772,18 @@ class Runner:
         for _ in range(int(st.get("max_hits", 15))):
             if hp <= pct:
                 break
-            await hc.gm(realm, actor, f"damage {int(amt)}", guid, ctx["char"], 0.8)
-            x = await live(guid)
+            await hc.gm(realm, actor, f"damage {int(amt)}", guid, ctx["char"], 0.5)
+            # the GM command goes through the client's chat: read until the health moved and settled
+            x, last = None, None
+            for _ in range(10):
+                x = await live(guid)
+                if not x:
+                    break
+                v = float(x["hp_pct"])
+                if v != hp and v == last:
+                    break
+                last = v
+                await asyncio.sleep(0.4)
             if not x:      # gone: it despawns once it gives the credit, or the hit killed it
                 u = (await hc.units(realm, w.character.guid, entry, float(st.get("radius", 60)))).get("units", [])
                 dead = any(int(d["guid"]) == guid and not d["alive"] for d in u)
@@ -1065,10 +1075,16 @@ class Runner:
             qid, want = int(q["id"]), q.get("status", "incomplete")
             wants = [str(x) for x in want] if isinstance(want, list) else [str(want)]
             status = "none"
-            if p:
-                for qq in p.get("quests", []):
+            for attempt in range(4):
+                # the live feed refreshes every ~1-2 s: a quest accepted a moment ago may not be in it yet
+                p = f.players_by_name.get(char.lower())
+                status = "none"
+                for qq in (p or {}).get("quests", []):
                     if qq[0] == qid:
                         status = QUEST_STATUS.get(qq[1], str(qq[1]))
+                if status in wants or "rewarded" in wants or attempt == 3:
+                    break
+                await asyncio.sleep(1)
             if status == "none":
                 rows = await asyncio.to_thread(
                     self.fs.armory.q, self.cfg.realms[realm].characters_db,
