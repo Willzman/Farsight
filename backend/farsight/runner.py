@@ -759,18 +759,34 @@ class Runner:
         guid = int(x["guid"])
         # one swing makes the character its victim; then stop, or the character's own hits overshoot the
         # threshold and kill it (a kill is not the health event; 29421 got a plain kill credit that way)
-        try:
-            await hc.attack(ctx["sid"], actor, None, entry)
-            await asyncio.sleep(0.4)
-            await hc.attack(ctx["sid"], actor, stop=True)
-        except ClientError:
-            pass    # a GM .damage still puts it in combat with the character
-        await asyncio.sleep(1)
-        x = await live(guid) or x
+        async def engage():
+            """Health events only run in combat (SmartScript: SMART_EVENT_HEALT_PCT needs IsInCombat), and a GM
+            .damage doesn't start combat: swing until it is in combat, then stop (the character's own hits would
+            overshoot the threshold; it keeps fighting the character)."""
+            nonlocal x
+            try:
+                await hc.attack(ctx["sid"], actor, None, entry)
+            except ClientError:
+                return False
+            for _ in range(12):
+                await asyncio.sleep(0.5)
+                x = await live(guid) or x
+                if x.get("in_combat"):
+                    break
+            try:
+                await hc.attack(ctx["sid"], actor, stop=True)
+            except ClientError:
+                pass
+            return bool(x.get("in_combat"))
+
+        await engage()
         hits, hp = [], float(x["hp_pct"])
         for _ in range(int(st.get("max_hits", 4))):
             if hp <= pct:
                 break
+            x = await live(guid) or x
+            if not x.get("in_combat"):
+                await engage()
             # exact health from .npc info ("Health (base): B. (max): M. (current): C."): one hit that lands a few
             # percent under the threshold (ratios from earlier hits mislead: it regenerates, evades, heals)
             info = await hc.gm(realm, actor, "npc info", guid, ctx["char"], 0.6)
@@ -802,7 +818,9 @@ class Runner:
                 hp = 0
                 break
             hp = float(x["hp_pct"])
-            hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": hp})
+            hits.append({"max": mx, "current": cur, "damage": amt, "hp_pct": hp, "in_combat": x.get("in_combat")})
+        if hp <= pct and x and not x.get("in_combat"):
+            await engage()      # under the threshold but out of combat: the health event waits for combat
         res = {"entry": entry, "pct": pct, "hits": hits, "hp_pct": hp}
         if hp > pct:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
