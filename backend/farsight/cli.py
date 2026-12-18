@@ -251,10 +251,12 @@ def main(argv=None) -> None:
     p.add_argument("--limit", type=int, default=1000)
     p = sub.add_parser("questaudit", help="static quest audit (DEV world DB, client spells, the fork's scripts): "
                        "objectives nothing can complete (no_source) or only unkillable spawns give (unkillable); "
-                       "questaudit [--zone Z] [--quest Q] [--verdict V]")
+                       "questaudit [--zone Z] [--quest Q] [--verdict V]; --phases: quest NPCs a player can't "
+                       "see because of phases (phase_unreachable, hidden_by_quest_phase)")
+    p.add_argument("--phases", action="store_true")
     p.add_argument("--zone", type=int)
     p.add_argument("--quest", type=int)
-    p.add_argument("--verdict", choices=["no_source", "unkillable"])
+    p.add_argument("--verdict", choices=["no_source", "unkillable", "phase_unreachable", "hidden_by_quest_phase"])
     p = sub.add_parser("audit", help="spell audit (DEV): cast a test character's damage/heal spells at the dummy "
                        "and compare with the client data: audit run CHAR [--spell ID ...] | list | show ID [--flagged]")
     p.add_argument("action", choices=["run", "list", "show"])
@@ -635,7 +637,8 @@ def main(argv=None) -> None:
         else:
             out = call(f"/api/dev/questgen/zone/{a.id[0]}", {"limit": a.limit}, method="POST", timeout=3600)  # big zones take minutes
     elif a.cmd == "questaudit":
-        out = call("/api/dev/questaudit", {"zone": a.zone, "quest": a.quest, "verdict": a.verdict}, timeout=300)
+        out = call("/api/dev/questaudit" + ("/phases" if a.phases else ""),
+                   {"zone": a.zone, "quest": a.quest, "verdict": a.verdict}, timeout=300)
     elif a.cmd == "audit":
         if a.action == "list":
             out = call("/api/dev/audits")

@@ -212,6 +212,16 @@ def register(app, ctx, require_admin) -> None:
             out["findings"] = [f for f in out["findings"] if f["verdict"] == verdict]
         return {**env(ctx.cfg.devtools_realm), **out}
 
+    @app.get("/api/dev/questaudit/phases")
+    async def questaudit_phases(zone: int | None = None, quest: int | None = None, verdict: str | None = None,
+                                _: str = Depends(require_admin)):
+        """Phase audit: quest givers, enders and targets a player can't see (phase_unreachable,
+        hidden_by_quest_phase)."""
+        out = await asyncio.to_thread(ctx.phaseaudit.audit, zone, quest)
+        if verdict:
+            out["findings"] = [f for f in out["findings"] if f["verdict"] == verdict]
+        return {**env(ctx.cfg.devtools_realm), **out}
+
     @app.get("/api/dev/questgen-job")
     async def questgen_job(full: bool = False, _: str = Depends(require_admin)):
         """The background regeneration: progress, per-zone counts (full=true: every quest's result)."""

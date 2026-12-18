@@ -194,3 +194,141 @@ class QuestAudit:
             keys = (("spawn", "go_spawn"), ("spell", "go_spell"), ("smartai", "go_smart"),
                     ("script", "script_numbers"))
         return [name for name, k in keys if oid in c[k]]
+
+
+# ---------------------------------------------------------------------------------------------- phase audit
+AURA_PHASE, AURA_PHASE_GROUP = 261, 262
+QS_INCOMPLETE, QS_COMPLETE = 8, 2      # quest_start_status bits (1 << QuestStatus)
+
+
+class PhaseAudit:
+    """Quest NPCs a player can't see because of phases:
+
+    - `phase_unreachable`: every spawn of a quest's giver, ender or kill/talk target is in phases nothing can put
+      a player in (no phase_area row, no spell_area or used spell whose aura gives it, no SmartAI phase action,
+      not named in the fork's scripts);
+    - `hidden_by_quest_phase`: while the quest is in the log a spell_area row of its zone gives the player a phase
+      without 169 (Where Kings Walk 13188: phase 176 on all of Stormwind), and every spawn of its ender or a
+      kill/talk target in that zone has no phase: a player with a phase doesn't see phaseless creatures.
+    Phases a C++ script sets (Battle for the Skies 29786) are only seen as numbers in the scripts."""
+
+    def __init__(self, qa: QuestAudit):
+        self.qa = qa
+        self.cfg = qa.cfg
+        self._d: dict | None = None
+        self._t = 0.0
+
+    def _data(self) -> dict:
+        if self._d and time.monotonic() - self._t < 600:
+            return self._d
+        qa, d = self.qa, Path(self.cfg.dbc_dir).expanduser()
+        groups: dict = defaultdict(set)
+        spells: dict = defaultdict(set)
+        for r in Dbc(d / "PhaseXPhaseGroup.dbc").rows():
+            groups[r[2]].add(r[1])
+        for r in Dbc(d / "SpellEffect.dbc").rows():          # r[4] aura, r[14] misc B, r[27] spell
+            if r[4] == AURA_PHASE and r[14]:
+                spells[r[27]].add(r[14])
+            elif r[4] == AURA_PHASE_GROUP and r[14]:
+                spells[r[27]] |= groups.get(r[14], set())
+        parent = {r[0]: (r[2] or r[0]) for r in Dbc(d / "AreaTable.dbc").rows()}
+        rects: dict = defaultdict(list)                     # zone -> [(map, left, right, top, bottom)]
+        for r in Dbc(d / "WorldMapArea.dbc").rows():
+            if r[2]:
+                rects[r[2]].append((r[1], Dbc.f(r[4]), Dbc.f(r[5]), Dbc.f(r[6]), Dbc.f(r[7])))
+        c = qa._sources()
+        used = qa._col("SELECT DISTINCT spell FROM spell_area")
+        used |= qa._col("SELECT DISTINCT action_param1 FROM smart_scripts WHERE action_type IN (11, 75, 85, 86)")
+        used |= qa._col("SELECT DISTINCT spell_id FROM npc_spellclick_spells")
+        used |= qa._col("SELECT SourceSpellId, RewardSpell, RewardSpellCast FROM quest_template")
+        used |= qa._col("SELECT DISTINCT spell_effect FROM spell_linked_spell WHERE spell_effect > 0")
+        try:
+            used |= qa._col("SELECT spellid_1, spellid_2, spellid_3, spellid_4, spellid_5 FROM item_template "
+                            "WHERE spellid_1 OR spellid_2 OR spellid_3 OR spellid_4 OR spellid_5")
+        except Exception:  # noqa: BLE001
+            pass
+        used |= c["script_numbers"]
+        reach = {169} | qa._col("SELECT DISTINCT PhaseId FROM phase_area")
+        for sp in used:
+            reach |= spells.get(sp, set())
+        reach |= qa._col("SELECT DISTINCT action_param1 FROM smart_scripts WHERE action_type = 44")
+        # phases a C++ script sets (SetPhased(524, ...)): any Phase.dbc id named in the scripts
+        allph = {r[0] for r in Dbc(d / "Phase.dbc").rows()}
+        reach |= allph & c["script_numbers"]
+        spawns: dict = defaultdict(list)
+        for r in qa._q("SELECT id, map, position_x x, position_y y, phaseId, phaseGroup FROM creature "
+                       "WHERE spawnMask <> 0"):
+            ph = {int(r["phaseId"])} if int(r["phaseId"] or 0) else set(groups.get(int(r["phaseGroup"] or 0), set()))
+            spawns[int(r["id"])].append((int(r["map"]), float(r["x"]), float(r["y"]), ph))
+        rows = []
+        for r in qa._q("SELECT spell, area, quest_start, quest_start_status FROM spell_area WHERE quest_start <> 0"):
+            ph = spells.get(int(r["spell"]))
+            # whole zones only: a subarea's row covers part of the zone, and spawn positions can't be told
+            # apart by subarea here (WorldMapArea has zone rectangles), so those would be false alarms
+            if ph and 169 not in ph and int(r["quest_start_status"] or 0) & (QS_INCOMPLETE | QS_COMPLETE) \
+                    and parent.get(int(r["area"])) == int(r["area"]):
+                rows.append({"spell": int(r["spell"]), "area": int(r["area"]), "quest": int(r["quest_start"]),
+                             "zone": parent.get(int(r["area"]), int(r["area"])), "phases": ph})
+        self._d = {"reach": reach, "spawns": spawns, "rects": rects, "rows": rows, "sources": c}
+        self._t = time.monotonic()
+        return self._d
+
+    @staticmethod
+    def _in_zone(sp: tuple, rects: list) -> bool:
+        m, x, y, _ = sp
+        # WorldMapArea: left/right are y (left > right), top/bottom are x (top > bottom)
+        return any(m == rm and min(l, r) <= y <= max(l, r) and min(t, b) <= x <= max(t, b)
+                   for rm, l, r, t, b in rects)
+
+    def audit(self, zone: int | None = None, quest: int | None = None) -> dict:
+        d = self._data()
+        qa = self.qa
+        quests = qa._quests(zone, quest, 50000)
+        ids = {int(q["id"]) for q in quests}
+        starters, enders, targets = defaultdict(set), defaultdict(set), defaultdict(set)
+        for r in qa._q("SELECT id, quest FROM creature_queststarter"):
+            if int(r["quest"]) in ids:
+                starters[int(r["quest"])].add(int(r["id"]))
+        for r in qa._q("SELECT id, quest FROM creature_questender"):
+            if int(r["quest"]) in ids:
+                enders[int(r["quest"])].add(int(r["id"]))
+        for r in qa._q("SELECT questId, objectId FROM quest_objective WHERE type IN (0, 3) AND objectId > 0"):
+            if int(r["questId"]) in ids:
+                targets[int(r["questId"])].add(int(r["objectId"]))
+        c = d["sources"]
+        rows_by_quest = defaultdict(list)
+        for r in d["rows"]:
+            rows_by_quest[r["quest"]].append(r)
+        findings, seen = [], set()
+        for q in quests:
+            qid = int(q["id"])
+            base = {"quest": qid, "title": q["title"], "zone": q["zone"]}
+            for role, ents in (("giver", starters[qid]), ("ender", enders[qid]), ("target", targets[qid])):
+                for e in ents:
+                    sps = d["spawns"].get(e, [])
+                    if not sps or any(not sp[3] or sp[3] & d["reach"] for sp in sps):
+                        continue
+                    if role == "target" and any(e in c[k] for k in ("creature_smart", "creature_spell_summon",
+                                                                     "creature_summon_group", "creature_vehicle")):
+                        continue     # a summoned copy may be in a reachable phase
+                    findings.append({**base, "verdict": "phase_unreachable", "role": role, "npc": e,
+                                     "phases": sorted(set().union(*(sp[3] for sp in sps)))})
+            for r in rows_by_quest.get(qid, []):
+                rects = d["rects"].get(r["zone"], [])
+                if not rects:
+                    continue
+                for role, ents in (("ender", enders[qid]), ("target", targets[qid])):
+                    for e in ents:
+                        inz = [sp for sp in d["spawns"].get(e, []) if self._in_zone(sp, rects)]
+                        if inz and all(not sp[3] for sp in inz) and (qid, role, e) not in seen:
+                            seen.add((qid, role, e))
+                            findings.append({**base, "verdict": "hidden_by_quest_phase", "role": role, "npc": e,
+                                             "spell": r["spell"], "area": r["area"],
+                                             "phases": sorted(r["phases"])})
+        counts: dict = defaultdict(int)
+        for f in findings:
+            counts[f["verdict"]] += 1
+        return {"quests": len(quests), "counts": dict(counts), "findings": findings,
+                "note": "phase_unreachable: every spawn is in phases nothing gives a player; hidden_by_quest_phase: "
+                        "the quest's own spell_area phase (without 169) hides its phaseless ender or target in "
+                        "that zone. Phases set by C++ scripts are only seen as numbers in the scripts."}
