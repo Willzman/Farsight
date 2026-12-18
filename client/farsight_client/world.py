@@ -265,6 +265,13 @@ class WorldSession:
             self.send("CMSG_TIME_SYNC_RESPONSE", struct.pack("<II", counter, ticks))
         elif name == "SMSG_MESSAGECHAT":
             self._event("chat", **parse_chat(data))
+        elif name == "SMSG_ATTACKSWING_ERROR":
+            # Player::SendAttackSwingError: 2 bits
+            err = Reader(data).bits(2)
+            self._event("attack_error", error=("not_in_range", "bad_facing", "dead_target", "cant_attack")[err])
+        elif name == "SMSG_ATTACKSTOP":
+            # the server stopped the character's auto attack (invalid target, evade, out of reach ...)
+            self._event("attack_stop")
         elif name == "SMSG_SEND_KNOWN_SPELLS":
             # Player::SendInitialSpells: bit, 22-bit count, then u32 spell ids
             r = Reader(data)

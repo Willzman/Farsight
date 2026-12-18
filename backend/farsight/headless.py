@@ -979,12 +979,26 @@ class HeadlessClients:
                 # the swings miss ("facing the wrong way"); step 2 yards back first
                 await self.move(sid, actor, sp["x"] - 2.0, sp["y"], p["z"])
             await self._face_point(w, sp)
+            s["attack_ev0"] = w.event_count()
             await actions.attack(w, guid)
         except WorldError as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_attack", {"session": sid, "spawn": spawn, "entry": entry})
         return {"attack": "started", "guid": guid, "distance": round(dist, 1) if dist is not None else None,
                 **({"approached": True} if approach and dist is not None and (dist > 3.5 or dist < 1.5) else {})}
+
+    def attack_events(self, sid: int) -> list[str]:
+        """What the server said about the auto attack since it was last started: swing errors
+        (not_in_range, bad_facing, dead_target, cant_attack) and stops."""
+        s = self._acting(sid)
+        w = s["world"]
+        out = []
+        for e in w.events_since(s.get("attack_ev0", w.event_count())):
+            if e.kind == "attack_error":
+                out.append(e.data["error"])
+            elif e.kind == "attack_stop":
+                out.append("stopped_by_server")
+        return out
 
     async def vehicle_info(self, sid: int) -> dict:
         """The vehicle the character controls (SMSG_CLIENT_CONTROL_UPDATE), with its entry, live position and

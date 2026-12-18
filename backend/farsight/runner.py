@@ -803,6 +803,9 @@ class Runner:
                     await asyncio.sleep(0.6)
                     break
             engaged[-1].update(landed=landed, seconds=round(time.monotonic() - t0, 1))
+            ev = hc.attack_events(ctx["sid"])
+            if ev:
+                engaged[-1]["server"] = sorted(set(ev))
             # keep swinging through the hits: a creature the character stops fighting evades, and an evading
             # creature ignores damage (29421: two hits did nothing). A low-level character's swing is well under
             # the few % of margin each hit leaves below the threshold.
