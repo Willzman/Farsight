@@ -974,13 +974,17 @@ class HeadlessClients:
                 f = (dist - 2) / dist
                 await self.move(sid, actor, p["x"] + (sp["x"] - p["x"]) * f, p["y"] + (sp["y"] - p["y"]) * f,
                                 p["z"] + (sp["z"] - p["z"]) * f)
+            elif approach and dist < 1.5:
+                # standing on top of it (teleported to its spawn point): facing it is then any direction and
+                # the swings miss ("facing the wrong way"); step 2 yards back first
+                await self.move(sid, actor, sp["x"] - 2.0, sp["y"], p["z"])
             await self._face_point(w, sp)
             await actions.attack(w, guid)
         except WorldError as e:
             raise ClientError(str(e)) from e
         self.store.audit(actor, "client_attack", {"session": sid, "spawn": spawn, "entry": entry})
         return {"attack": "started", "guid": guid, "distance": round(dist, 1) if dist is not None else None,
-                **({"approached": True} if approach and dist and dist > 3.5 else {})}
+                **({"approached": True} if approach and dist is not None and (dist > 3.5 or dist < 1.5) else {})}
 
     async def vehicle_info(self, sid: int) -> dict:
         """The vehicle the character controls (SMSG_CLIENT_CONTROL_UPDATE), with its entry, live position and
