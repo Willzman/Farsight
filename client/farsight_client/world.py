@@ -742,6 +742,9 @@ def parse_chat(data: bytes) -> dict:
         out["channel"] = channel
     if rcv_name:
         out["receiver"] = rcv_name
+    if any(rv):
+        # monster chat: the unit the line is said to (the client fills $n/$c/$r in from it)
+        out["receiver_guid"] = Reader.guid(rv) & 0xFFFFFFFF
     if ach:
         out["achievement"] = ach
     if prefix:
