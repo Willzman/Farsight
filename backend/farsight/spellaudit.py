@@ -407,6 +407,19 @@ class SpellAudit:
         self.dir = Path(self.cfg.data_dir) / "audits"
         self._data: SpellData | None = None
         self.current: dict | None = None
+        self._close_interrupted()
+
+    def _close_interrupted(self) -> None:
+        """At startup: an audit still queued or running was cut off by a backend restart (it stayed "running")."""
+        try:
+            for p in self.dir.glob("*.json"):
+                a = json.loads(p.read_text(encoding="utf-8"))
+                if a.get("status") in ("queued", "running"):
+                    a.update(status="interrupted", t_end=a.get("t_end") or now_ms(),
+                             error="interrupted: the Farsight backend restarted; run it again")
+                    p.write_text(json.dumps(a), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            log.exception("closing interrupted audits")
 
     @property
     def data(self) -> SpellData:
