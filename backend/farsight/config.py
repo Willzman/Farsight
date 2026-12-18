@@ -36,6 +36,9 @@ class RealmConfig:
     world_db: str
     ra_port: int = 0  # worldserver remote console (RA) on 127.0.0.1; 0 = no commands on this realm
     on_demand: bool = False  # the worldserver runs only while Farsight uses it (sweeps): no realm_down alerts
+    client_realm_id: int = 0  # realm id the headless client logs in with (0 = id). The sweep realm uses DEV's:
+    #                           the core lists and saves characters under it, so DEV's copied characters show
+    work_dir: str = ""        # the worldserver's working folder (pdump files); "" = [devtools] world_bin_dir
 
 
 @dataclass
@@ -160,6 +163,8 @@ def load(path: str | None = None) -> Config:
             world_db=r.get("world_db", ""),
             ra_port=int(r.get("ra_port", 0)),
             on_demand=bool(r.get("on_demand", False)),
+            client_realm_id=int(r.get("client_realm_id", 0)),
+            work_dir=str(Path(r["work_dir"]).expanduser()) if r.get("work_dir") else "",
         )
     ret = {"trails_days": 7, "events_days": 30, "logs_days": 14, "alerts_days": 365,
            "audit_days": 365, "ah_stats_days": 30, "disk_warn_percent": 85}

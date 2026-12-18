@@ -202,11 +202,6 @@ class DevTools:
             else:
                 self._copy_db(dev.characters_db, r.characters_db)
                 steps.append(f"copied {dev.characters_db} to {r.characters_db}")
-            # the core lists only characters whose characters.realm is this realm's id: move the copies over
-            fix = subprocess.run(["mysql", *self._mysql_args(), r.characters_db, "-e",
-                                  f"UPDATE characters SET realm = {int(r.id)}"], capture_output=True, timeout=300)
-            if fix.returncode != 0:
-                raise DevError(f"setting characters.realm failed: {fix.stderr.decode(errors='replace')[:300]}")
             st = self._systemctl("start", r.unit)
             if st.returncode != 0:
                 raise DevError(f"couldn't start {r.unit}: {st.stderr.strip()[:300]}")

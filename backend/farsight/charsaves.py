@@ -1,4 +1,4 @@
-"""Saved states of single test characters (DEV only, Farsight's own GM-account characters only).
+"""Saved states of single test characters (DEV and the sweep realm, Farsight's own GM-account characters only).
 
 A save is the server's own character dump (`.pdump write`), kept under `<data_dir>/charsaves/<name>/`.
 A restore erases the character (`.character erase`) and loads the dump back with the same guid and
@@ -35,8 +35,9 @@ class CharSaves:
 
     # ------------------------------------------------------------------ guards
     def _realm(self, realm: str):
-        if realm != self.cfg.devtools_realm or realm not in self.cfg.realms:
-            raise SaveError(f"character saves are DEV only ({self.cfg.devtools_realm}); {realm!r} refused")
+        if not self.cfg.test_realm(realm):
+            raise SaveError(f"character saves are for the test realms only ({self.cfg.devtools_realm}, sweep realm); "
+                            f"{realm!r} refused")
         return self.cfg.realms[realm]
 
     def _row(self, realm: str, name: str) -> dict | None:
@@ -65,10 +66,12 @@ class CharSaves:
     def _path(self, name: str, label: str) -> Path:
         return self.dir / name.lower() / f"{label}.dump"
 
-    def _bin(self) -> Path:
-        p = Path(self.cfg.world_bin_dir)
+    def _bin(self, realm: str) -> Path:
+        r = self.cfg.realms[realm]
+        p = Path(r.work_dir or self.cfg.world_bin_dir)
         if not p.is_dir():
-            raise SaveError(f"[devtools] world_bin_dir {p} is not a folder (the DEV worldserver's working folder)")
+            raise SaveError(f"{p} is not a folder (the {realm} worldserver's working folder: [realms.{realm}] "
+                            "work_dir, or [devtools] world_bin_dir)")
         return p
 
     def _ra(self, actor: str, realm: str, command: str) -> str:
@@ -146,7 +149,7 @@ class CharSaves:
             t0 = time.monotonic()
             tmp = f"farsight-save-{uuid.uuid4().hex[:12]}.dump"
             out = await asyncio.to_thread(self._ra, actor, realm, f"pdump write {tmp} {r['name']}")
-            src = self._bin() / tmp
+            src = self._bin(realm) / tmp
             if "success" not in out.lower() or not src.is_file():
                 raise SaveError(f"pdump write failed: {out.strip()[:200]}")
             dst = self._path(r["name"], label)
@@ -189,7 +192,7 @@ class CharSaves:
                 if s["realm"] == realm and not s["owner"] and not s["remote"]:
                     await hc._close(sid, "character restore")
             tmp = f"farsight-restore-{uuid.uuid4().hex[:12]}.dump"
-            shutil.copy(dump, self._bin() / tmp)
+            shutil.copy(dump, self._bin(realm) / tmp)
             try:
                 if r:
                     out = await asyncio.to_thread(self._ra, actor, realm, f"character erase {meta['name']}")
@@ -219,7 +222,7 @@ class CharSaves:
                     raise SaveError(f"{meta['name']} did not come back after pdump load (the worldserver's "
                                     "DBErrors.log has the reason); the dump is kept, restore again once fixed")
             finally:
-                (self._bin() / tmp).unlink(missing_ok=True)
+                (self._bin(realm) / tmp).unlink(missing_ok=True)
             if r2["guid"] != meta["guid"]:
                 # loaded under a new guid: the save's metadata follows, so the next restore matches it
                 for mp in (self.dir / meta["name"].lower()).glob("*.json"):
