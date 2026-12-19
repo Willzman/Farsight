@@ -153,7 +153,7 @@ def register(app, ctx, require_admin) -> None:
     @app.get("/api/dev/audits")
     async def audits(limit: int = 30, _: str = Depends(require_admin)):
         return {**env(ctx.cfg.devtools_realm), "current": (ctx.audit.current or {}).get("id"),
-                "audits": await asyncio.to_thread(ctx.audit.list, limit)}
+                "queue": list(ctx.audit.queue), "audits": await asyncio.to_thread(ctx.audit.list, limit)}
 
     @app.get("/api/dev/audits/{aid}")
     async def audit_get(aid: int, flagged: bool = False, _: str = Depends(require_admin)):

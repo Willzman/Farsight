@@ -1506,14 +1506,16 @@ class Runner:
                 log.exception("sweep %s put back", sid)
                 notes.append(f"PUT BACK FAILED: {e}; DEV is still on the baseline, restore {put_back} by hand")
                 status = "error"
-        if own and self.cfg.realms[realm].on_demand:
+        if own:
             try:
+                # log Farsight's accounts out of the sweep realm: the same accounts test on DEV next
                 await self.fs.headless.shutdown_realm_sessions(realm)
-                await asyncio.to_thread(self.fs.devtools.stop_sweep_realm, realm)
-                notes.append("stopped the sweep realm")
+                if self.cfg.realms[realm].on_demand:
+                    await asyncio.to_thread(self.fs.devtools.stop_sweep_realm, realm)
+                    notes.append("stopped the sweep realm")
             except Exception as e:  # noqa: BLE001
-                log.exception("sweep %s stop realm", sid)
-                notes.append(f"couldn't stop the sweep realm: {e}")
+                log.exception("sweep %s end", sid)
+                notes.append(f"couldn't close the sweep realm's sessions or stop it: {e}")
         summary = self.sweep_summary(sid)
         if actor == "nightly":
             try:

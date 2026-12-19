@@ -407,6 +407,7 @@ class SpellAudit:
         self.dir = Path(self.cfg.data_dir) / "audits"
         self._data: SpellData | None = None
         self.current: dict | None = None
+        self.queue: list[int] = []     # audits waiting for the runner lock, oldest first
         self._close_interrupted()
 
     def _close_interrupted(self) -> None:
@@ -452,8 +453,6 @@ class SpellAudit:
                     casts: int = 3, wait: bool = False, spec: str | int | None = None) -> dict:
         rn = self.fs.runner
         rn._dev(realm)
-        if self.current:
-            raise AuditError(f"audit {self.current['id']} is running")
         await asyncio.to_thread(lambda: self.data)   # load the DBCs (and fail early if they're missing)
         self.dir.mkdir(parents=True, exist_ok=True)
         aid = max([int(p.stem) for p in self.dir.glob("*.json")] or [0]) + 1
@@ -462,16 +461,24 @@ class SpellAudit:
              "t_start": now_ms(), "status": "queued", "casts": max(1, min(int(casts), 5)), "spells": [],
              "spec_wanted": spec, "spells_only": bool(spells)}
         self._write(a)
+        # queued: audits (and tests) take the runner lock one at a time, in the order they asked for it
+        ahead = len(self.queue) + (1 if self.current else 0)
+        self.queue.append(aid)
         task = asyncio.create_task(self._run(a, spells), name=f"audit-{aid}")
         if wait:
             await task
             return self.get(aid)
-        return {"audit": aid, "status": "queued"}
+        return {"audit": aid, "status": "queued", "character": character, "spec": spec, "ahead": ahead}
 
     async def _run(self, a: dict, only: list[int] | None) -> None:
         rn, hc, realm = self.fs.runner, self.fs.headless, a["realm"]
         actor = f"audit:{a['actor']}"
-        async with rn.lock:
+        try:
+            await rn.lock.acquire()
+        finally:
+            if a["id"] in self.queue:
+                self.queue.remove(a["id"])
+        try:
             self._proc_list = []
             self.current = a
             rn.current = {"run": None, "scenario": f"spell audit {a['id']}", "step": None, "t_start": now_ms()}
@@ -550,6 +557,8 @@ class SpellAudit:
                 self._write(a)
                 self.current = None
                 rn.current = None
+        finally:
+            rn.lock.release()
 
     async def _weapons(self, realm: str, guid: int) -> dict:
         """The character's main and off hand weapons with their damage, from the item level (as the server)."""

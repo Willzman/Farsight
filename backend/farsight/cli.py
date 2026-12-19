@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -258,9 +259,11 @@ def main(argv=None) -> None:
     p.add_argument("--quest", type=int)
     p.add_argument("--verdict", choices=["no_source", "unkillable", "phase_unreachable", "hidden_by_quest_phase"])
     p = sub.add_parser("audit", help="spell audit (DEV): cast a test character's damage/heal spells at the dummy "
-                       "and compare with the client data: audit run CHAR [--spell ID ...] | list | show ID [--flagged]")
-    p.add_argument("action", choices=["run", "list", "show"])
-    p.add_argument("what", nargs="?", help="character (run) or audit id (show)")
+                       "and compare with the client data: audit run CHAR[:SPEC] [CHAR[:SPEC] ...] [--spell ID ...] | "
+                       "list | show ID [--flagged] | wait ID [ID ...]. Several characters queue one audit each; "
+                       "audits run one at a time")
+    p.add_argument("action", choices=["run", "list", "show", "wait"])
+    p.add_argument("what", nargs="*", help="characters, each Name or Name:Spec (run), or audit ids (show, wait)")
     p.add_argument("--spell", type=int, action="append")
     p.add_argument("--casts", type=int, default=3)
     p.add_argument("--spec", help="run: set this spec first (tab 0-3, spec id or name, e.g. Fire)")
@@ -648,10 +651,26 @@ def main(argv=None) -> None:
         elif not a.what:
             die("needs a character (run) or an audit id (show)")
         elif a.action == "run":
-            out = call("/api/dev/audit", method="POST", body={"character": a.what, "spells": a.spell, "casts": a.casts,
-                                                               "spec": a.spec})
+            queued = []
+            for w in a.what:
+                name, _, spec = w.partition(":")
+                queued.append(call("/api/dev/audit", method="POST", body={
+                    "character": name, "spells": a.spell, "casts": a.casts, "spec": spec or a.spec}))
+            out = queued[0] if len(queued) == 1 else {"queued": queued}
+        elif a.action == "wait":
+            # block until every audit has finished; exit 1 when one errored or was interrupted
+            final = {}
+            for x in a.what:
+                while True:
+                    r = call(f"/api/dev/audits/{int(x)}", timeout=60)
+                    if r.get("status") not in ("queued", "running"):
+                        final[int(x)] = {k: r.get(k) for k in ("id", "character", "spec", "status", "error", "summary")}
+                        break
+                    time.sleep(15)
+            out = {"audits": list(final.values())}
+            code = 1 if any(v["status"] != "done" for v in final.values()) else 0
         else:
-            out = call(f"/api/dev/audits/{int(a.what)}", {"flagged": "true" if a.flagged else None}, timeout=60)
+            out = call(f"/api/dev/audits/{int(a.what[0])}", {"flagged": "true" if a.flagged else None}, timeout=60)
     elif a.cmd == "testchar":
         out = call("/api/dev/testchar", method="POST",
                    body={"name": a.name, "level": a.level, "ilvl": a.gear, "spec": a.spec, "gold": a.gold,

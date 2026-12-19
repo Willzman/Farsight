@@ -196,7 +196,14 @@ class HeadlessClients:
                 raise ClientError(f"at most {self.MAX_SESSIONS} admin client sessions; close one first")
             if owner and len(self.sessions) - admin_n >= self.MAX_PLAYER_SESSIONS:
                 raise ClientError("too many remote sessions right now; try again in a few minutes")
-            if any(s["world"].account == user.upper() for s in self.sessions.values()):
+            for osid, o in list(self.sessions.items()):
+                if o["world"].account != user.upper():
+                    continue
+                if o["realm"] != realm and not o["owner"] and not o["remote"]:
+                    # Farsight's own GM session left on the other test realm (DEV <-> sweep realm): tests run one
+                    # at a time, so it is idle; close it rather than refuse (one account, one realm at a time)
+                    await self._close(osid, f"needed on {realm}")
+                    continue
                 raise ClientError(f"a session for {user.upper()} is already open (a second login would kick it)")
             try:
                 K, realms = await login(self.cfg.client_auth_host, self.cfg.client_auth_port, user, pw)
