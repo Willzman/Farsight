@@ -116,6 +116,12 @@ restarts the DEV worldserver), waits for the realm, then runs every nightly scen
 ID` lists its runs and compares it with the previous sweep on another build. With no baseline
 snapshot the nightly sweep runs without a restore and raises an alert saying so.
 
+**Reruns** (`[runner] sweep_rerun_failed = true`, `sweep_rerun_max = 60`; 2026-12-20, #18): after the last
+test, each test that failed or errored (realm trouble aside) runs once more on its own. A pass marks the failed
+run `flaky` (column `test_runs.flaky`): the failure came from test order or timing, not from the build. The
+sweep summary counts them as `flaky`, the nightly report lists them as `kind: flaky`. Known issues see both runs
+(the pass resolves the issue, a second failure counts towards filing it).
+
 **Resume** (`[runner] sweep_resume = true`, the default; 2026-12-17): a sweep saves its plan (the
 scenario list, baseline, and whether DEV is to be put back). When the Farsight backend restarts during a
 sweep (a deploy), it carries on at the next start: it waits for the realm, skips the tests the sweep already

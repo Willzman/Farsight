@@ -83,6 +83,9 @@ class Store:
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(sweeps)")}
         if "plan" not in cols:   # added 2026-12-17: what a sweep runs, so it can resume after a backend restart
             self.db.execute("ALTER TABLE sweeps ADD COLUMN plan TEXT")
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(test_runs)")}
+        if "flaky" not in cols:  # added 2026-12-20: a failure whose rerun in the same sweep passed (#18)
+            self.db.execute("ALTER TABLE test_runs ADD COLUMN flaky INTEGER")
 
     # --- meta ---
     def get_meta(self, key: str, default=None):

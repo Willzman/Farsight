@@ -1380,6 +1380,31 @@ class Runner:
         self.store.exec("UPDATE sweeps SET summary=? WHERE id=?", (json.dumps(self.sweep_summary(sid)), sid))
         return run
 
+    async def _rerun_failed(self, sid: int, actor: str, realm: str, by_name: dict, notes: list[str]) -> None:
+        """Run each test that failed in sweep sid once more, after all the others (#18). A pass marks the
+        failed run flaky: it came from test order or timing, not from the build."""
+        if not self.cfg.sweep_rerun_failed:
+            return
+        last: dict = {}
+        for r in self.store.q("SELECT id, scenario, status, error FROM test_runs WHERE sweep=? "
+                              "AND status IN ('pass','fail','error') ORDER BY id", (sid,)):
+            last[r["scenario"]] = r
+        failed = [r for r in last.values() if r["status"] != "pass" and r["scenario"] in by_name
+                  and not realm_trouble(r)][: self.cfg.sweep_rerun_max]
+        if not failed:
+            return
+        notes.append(f"{len(failed)} failed tests run once more, on their own")
+        self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
+        flaky = []
+        for r in failed:
+            run = await self.sweep_run(sid, actor, realm, by_name[r["scenario"]], notes)
+            if run.get("status") == "pass":
+                self.store.exec("UPDATE test_runs SET flaky=1 WHERE sweep=? AND scenario=? AND id<? "
+                                "AND status IN ('fail','error')", (sid, r["scenario"], run["id"]))
+                flaky.append(r["scenario"])
+        notes.append(f"reruns: {len(flaky)} of {len(failed)} passed (flaky)" + (f": {flaky[:20]}" if flaky else ""))
+        self.store.exec("UPDATE sweeps SET notes=? WHERE id=?", (json.dumps(notes), sid))
+
     def sweep_summary(self, sid: int) -> dict:
         """Each scenario's latest finished run in sweep sid, by status (a rerun replaces the earlier result),
         plus 'tests' (how many have a result) and 'runs' (every run, reruns included)."""
@@ -1390,6 +1415,9 @@ class Runner:
         for st in last.values():
             out[st] = out.get(st, 0) + 1
         out["tests"], out["runs"] = len(last), len(rows)
+        n = self.store.q("SELECT COUNT(DISTINCT scenario) AS n FROM test_runs WHERE sweep=? AND flaky=1", (sid,))
+        if n and n[0]["n"]:
+            out["flaky"] = n[0]["n"]
         return out
 
     def sweep_finished(self, sid: int, rev: str | None) -> set[str]:
@@ -1516,6 +1544,7 @@ class Runner:
                     queue += [by_name[n] for n in again]
                     rev = rev2
                     self.store.exec("UPDATE sweeps SET rev=?, notes=? WHERE id=?", (rev, json.dumps(notes), sid))
+            await self._rerun_failed(sid, actor, realm, by_name, notes)
             if actor == "nightly":
                 done = await self.fs.nightly.extra(sid, actor, realm, t0, notes)
             status = "done"

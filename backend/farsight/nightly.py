@@ -101,13 +101,25 @@ class Nightly:
     def report(self, sid: int, done: dict) -> dict:
         """What changed: this sweep's runs against each scenario's previous finished run, and each audit against
         the previous finished audit of the same character and spec."""
-        runs = self.store.q("SELECT id, scenario, status, error FROM test_runs WHERE sweep = ? "
-                            "AND status IN ('pass','fail','error')", (sid,))
+        all_runs = self.store.q("SELECT id, scenario, status, error, flaky FROM test_runs WHERE sweep = ? "
+                                "AND status IN ('pass','fail','error') ORDER BY id", (sid,))
+        last: dict = {}
+        for r in all_runs:          # a rerun in the same sweep replaces the earlier result
+            last[r["scenario"]] = r
+        runs = list(last.values())
+        flaky_names = {r["scenario"] for r in all_runs if r.get("flaky")}
         scen = []
         for r in runs:
-            prev = self.store.q("SELECT id, status FROM test_runs WHERE scenario = ? AND id < ? "
-                                "AND status IN ('pass','fail','error') ORDER BY id DESC LIMIT 1", (r["scenario"], r["id"]))
-            if prev and prev[0]["status"] != r["status"]:
+            prev = self.store.q("SELECT id, status FROM test_runs WHERE scenario = ? AND (sweep IS NOT ? OR sweep IS NULL) "
+                                "AND id < ? AND status IN ('pass','fail','error') ORDER BY id DESC LIMIT 1",
+                                (r["scenario"], sid, r["id"]))
+            if r["scenario"] in flaky_names and r["status"] == "pass":
+                # failed in the sweep, passed when run again on its own: test order or timing (#18)
+                first = next(x for x in all_runs if x["scenario"] == r["scenario"] and x.get("flaky"))
+                scen.append({"scenario": r["scenario"], "was": prev[0]["status"] if prev else None, "now": "pass",
+                             "kind": "flaky", "run": r["id"], "failed_run": first["id"],
+                             "error": str(first["error"] or "")[:160]})
+            elif prev and prev[0]["status"] != r["status"]:
                 kind = "fixed" if r["status"] == "pass" else "regressed" if prev[0]["status"] == "pass" else "changed"
                 if kind == "regressed" and r["status"] == "error" and str(r["error"] or "").startswith("setup:"):
                     # the test couldn't be set up (character restore, accounts): Farsight's problem, not the game's
@@ -123,7 +135,7 @@ class Nightly:
         rep = {"sweep": sid, "t": now_ms(), "runs": len(runs), "quest_tests": len(done.get("quests", [])),
                "audits": done.get("audits", []),
                "counts": {k: sum(1 for x in scen if x["kind"] == k) for k in
-                          ("fixed", "regressed", "test_error", "changed", "new_failure")},
+                          ("fixed", "regressed", "test_error", "changed", "new_failure", "flaky")},
                "scenarios_changed": scen, "audits_changed": audits,
                "changed": bool(scen or audits)}
         self.dir.mkdir(parents=True, exist_ok=True)

@@ -92,6 +92,8 @@ class Config:
     sweep_refresh_world: bool = True  # sweep realm: copy DEV's world DB into its own before each sweep
     sweep_min_free_mb: int = 4500     # sweep realm: start it only with this much RAM free, else sweep on DEV
     sweep_resume: bool = True         # a sweep stopped by a backend restart carries on at the next start
+    sweep_rerun_failed: bool = True   # rerun each failed test once at the end of a sweep (a pass = flaky, #18)
+    sweep_rerun_max: int = 60         # at most this many reruns per sweep
     build_check: bool = True          # when the DEV build changes, run the smoke tests + the scenarios of its PRs
     build_check_tags: list[str] = field(default_factory=lambda: ["smoke"])
     build_check_settle_s: int = 180   # wait this long on a new build before testing it
@@ -219,6 +221,8 @@ def load(path: str | None = None) -> Config:
         sweep_refresh_world=bool(raw.get("runner", {}).get("sweep_refresh_world", True)),
         sweep_min_free_mb=int(raw.get("runner", {}).get("sweep_min_free_mb", 4500)),
         sweep_resume=bool(raw.get("runner", {}).get("sweep_resume", True)),
+        sweep_rerun_failed=bool(raw.get("runner", {}).get("sweep_rerun_failed", True)),
+        sweep_rerun_max=int(raw.get("runner", {}).get("sweep_rerun_max", 60)),
         nightly_quests=bool(raw.get("runner", {}).get("nightly_quests", True)),
         nightly_quests_max=int(raw.get("runner", {}).get("nightly_quests_max", 150)),
         nightly_audits=[str(c) for c in raw.get("runner", {}).get("nightly_audits", [])],
