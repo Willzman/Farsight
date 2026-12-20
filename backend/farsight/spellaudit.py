@@ -1208,9 +1208,14 @@ class SpellAudit:
         cur1 = after.get(name, (cur0, mx))[0]
         exp = row["cost"] + row["per_level"] * a["level"] + (row["pct"] / 100 * mx if row["pct"] else 0)
         chk = {}
-        if any(m["what"] == "cost" for m in rec.get("mods", [])):
+        # the modifiers in effect for this cast: the buffs were cleared above, so a proc buff seen earlier
+        # (Combo Breaker: Blackout Kick, -100% cost) no longer applies (#21)
+        w = hc._acting(sid)["world"]
+        cost_mods = [m for m in data.mods_for(spid, self._have(w)) if m["what"] == "cost"]
+        if cost_mods:
             chk["client_data"] = round(exp, 1)
-            exp = data.apply_mods(exp, rec["mods"], "cost")
+            chk["mods"] = [m["spell"] for m in cost_mods]
+            exp = data.apply_mods(exp, cost_mods, "cost")
         obs = cur0 - cur1
         slack = MANA_SLACK * mx if name == "mana" else COST_SLACK.get(name, 0)
         chk.update({"power": name, "expected": round(exp, 1), "observed": obs})
@@ -1278,8 +1283,10 @@ class SpellAudit:
             # the MoP client data has no attack power coefficient (it is only in the tooltip formulas), so when
             # the world DB gives one, the client base alone is no valid match: a hit with no AP bonus at all
             # (Icy Touch with ranged AP 0, Willzman/SkyFire_548#662) would pass as "ok" against it
+            # (#21: only when the client value has no power bonus of its own; Eviscerate's client formula scales
+            # with attack power, and its script doesn't use the DB row, so the client value stays a candidate)
             cands = [(f"effect {e['effect']}", (e["min"] + e["max"]) / 2, e) for e in effs
-                     if not e.get("server_ap_coef")]
+                     if not e.get("server_ap_coef") or (e.get("coef", 0) > 0 and e.get("power") == "attack power")]
             # some heals are a percent of max health (Gift of the Naaru: 4% a tick): base points as a percent
             if rec["heal"] and rec.get("max_hp"):
                 cands += [(f"effect {e['effect']} as {e['base'][0]:g}% of max health",
@@ -1315,9 +1322,9 @@ class SpellAudit:
                                f"script (spell_script_names), check the script")
                 continue
             if best[2] < lo_b:
-                rec["verdict"], rec["flag"] = "low", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
+                rec["verdict"], rec["flag"] = "low", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the closest expected value ({best[1]})"
             elif best[2] > hi_b:
-                rec["verdict"], rec["flag"] = "high", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the client-data value ({best[1]})"
+                rec["verdict"], rec["flag"] = "high", f"{kind} hit {avg:.0f}: {best[2]:.2f}x the closest expected value ({best[1]})"
         if rec["verdict"] == "ok" and not rec.get("ratio"):
             rec["verdict"] = "no_data"    # it did damage/healing, but no clean hit to compare (all crits, AoE, mixed)
         cc = rec.get("cooldown_check")
