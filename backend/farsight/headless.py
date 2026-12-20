@@ -1017,11 +1017,14 @@ class HeadlessClients:
         return {**res, "item": entry, "name": pos["name"], "bag": pos["pkt_bag"], "slot": pos["pkt_slot"]}
 
     async def cast(self, sid: int, actor: str, spell: int, target_spawn: int | None = None,
-                   target_self: bool = False, face: bool = True, wait: float = 6.0) -> dict:
+                   target_self: bool = False, face: bool = True, wait: float = 6.0,
+                   target_guid: int | None = None) -> dict:
         s = self._acting(sid)
         w = s["world"]
         target = 0
-        if target_spawn:
+        if target_guid:
+            target = int(target_guid)      # a unit by its full guid (e.g. a summoned test dummy)
+        elif target_spawn:
             target, info = await self._npc_live(s["realm"], w, target_spawn, None)
             if face:
                 await self._face_point(w, info["spawn_pos"])   # turn to it first, as a player would

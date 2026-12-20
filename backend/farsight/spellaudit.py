@@ -77,6 +77,11 @@ NOT_TESTABLE = {"target_aurastate": "a target state (e.g. below 20% health)", "c
                 "not_behind": "standing behind the target", "no_power": "a resource .fstest power can't give"}   # spell power from intellect (Unit::SpellBaseDamageBonusDone)
 STEALTH = {4: 1784, 11: 5215}             # Stealth, Prowl
 DUMMY_SPAWN = 30886
+LOW_HEALTH_PCT = 15                      # "target below 20%/35%" spells (Execute, Hammer of Wrath, Kill Shot)
+# spells whose target needs an aura of the caster's first (target aura state): the spell cast before each try,
+# on the same target (Swiftmend: Rejuvenation or Regrowth; Conflagrate: Immolate)
+PREP_SPELL = {18562: 774, 17962: 348}
+FRIEND_DUMMY_S = 150                     # .fstest dummy friend despawns after 180 s: summon a new one after this
 DUMMY_ARMOR = 10419                      # Training Dummy 46647: level 85 warrior basearmor x Armor_mod 1
 DUMMY_LEVEL = 85
 SCHOOL_MASK_NORMAL = 1
@@ -109,7 +114,8 @@ class SpellData:
             self.effects.setdefault(r[27], []).append({
                 "id": r[0], "effect": r[2], "aura": r[4], "period": r[5], "bp": r[6] - (1 << 32) if r[6] >= 1 << 31 else r[6],
                 "coef": f(r[7]), "per_combo": f(r[15]), "die": r[10] - (1 << 32) if r[10] >= 1 << 31 else r[10], "per_level": f(r[18]),
-                "index": r[28], "mask": tuple(r[19:23]), "misc": _i(r[13]), "trigger": r[23], "target_a": r[25]})
+                "index": r[28], "mask": tuple(r[19:23]), "misc": _i(r[13]), "trigger": r[23], "target_a": r[25],
+                "radius": r[16] or r[17]})
         self.eff_scaling = {r[5]: (f(r[1]), f(r[2]), f(r[3])) for r in Dbc(d / "SpellEffectScaling.dbc").rows()}
         self.scaling = {r[0]: {"cast_min": _i(r[1]), "cast_max": _i(r[2]), "cast_max_level": _i(r[3]),
                                "class": _i(r[4]), "coef_base": f(r[5]), "coef_level_base": _i(r[6]), "max_level": r[7]}
@@ -205,6 +211,10 @@ class SpellData:
         """SPELL_ATTR5_HASTE_AFFECT_DURATION: haste shortens the tick period and the duration follows the ticks."""
         sp = self.spell.get(sid)
         return bool(sp and self.misc_attr5.get(sp["misc"], 0) & ATTR5_HASTE_AFFECT_DURATION)
+
+    def is_area(self, sid: int) -> bool:
+        """An effect hits everything within a radius (Frost Nova, Thunder Clap, Mind Sear's 49821)."""
+        return any(e["radius"] for e in self.effects.get(sid, []))
 
     def triggered(self, sid: int) -> list[tuple[int, dict]]:
         """Damage effects of the spells this one triggers each tick (Hellfire -> Hellfire Effect 5857)."""
@@ -710,6 +720,8 @@ class SpellAudit:
             rec["cooldown_haste"] = next(m["haste"] for m in mods if m.get("haste"))
         if combo:
             rec["needs_combo"] = True
+        if data.is_area(spid):
+            rec["area"] = True
         if data.triggered(spid):
             # what it triggers hits around the caster (Hellfire: 10 yards): stand next to the dummy
             await hc.gm(realm, actor, MELEE_SPOT, 0, a["character"], 2)
@@ -754,10 +766,11 @@ class SpellAudit:
             # fill first (.cheat power takes no cost, so it lasts both casts): nothing may run between them, or
             # a short cooldown is over before the second cast
             await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))
-            r1 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            await self._prep(a, sid, actor, rec, dummy)
+            r1 = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=3)
             t_r1 = time.monotonic()
             await asyncio.sleep(GCD_S)     # past the global cooldown: a refusal now is the spell's own cooldown
-            r2 = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            r2 = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=3)
             rec["cooldown_check"] = {"first": r1.get("result"), "second": r2.get("result"),
                                      "ok": bool(r1.get("ok")) and not r2.get("ok")}
             if rec["cooldown_check"]["ok"] and rec["cooldown_ms"] <= COOLDOWN_PROBE_MAX_MS:
@@ -1016,7 +1029,8 @@ class SpellAudit:
         await self._clear_own_buffs(a, sid, actor)
         if rec.get("needs_combo"):
             await self._fill(a, actor, dummy, combo=True)
-        res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
+        await self._prep(a, sid, actor, rec, dummy)
+        res = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=4)
         tried: set[str] = set()
         for _ in range(5):
             r = res.get("result")
@@ -1037,6 +1051,18 @@ class SpellAudit:
                 st = await hc.cast(sid, actor, STEALTH.get(a["class"], 1784), None, True, face=False, wait=1.5)
                 rec.setdefault("stealth_casts", []).append(st.get("result"))
                 await asyncio.sleep(0.5)
+            elif r == "target_aurastate" and (spid in PREP_SPELL or dummy):
+                # Swiftmend and Conflagrate need their partner spell on the target first; the "below 20%/35%
+                # health" spells get the dummy at 15% (.fstest health, mod-farsight-remote)
+                if spid in PREP_SPELL:
+                    rec["prep_spell"] = PREP_SPELL[spid]
+                else:
+                    rec["low_health"] = True
+                await self._prep(a, sid, actor, rec, dummy)
+            elif r == "bad_targets" and heal:
+                # heals that can't target the caster (Binding Heal): a friendly dummy at half health
+                rec["friend"] = True
+                await self._prep(a, sid, actor, rec, dummy)
             elif r in ("not_behind", "unit_not_behind") and dummy:
                 await self._behind(a, actor)
             elif r == "not_shapeshift":
@@ -1049,15 +1075,59 @@ class SpellAudit:
                     if not await self._form(a, sid, actor, form, rec):
                         continue
                     await self._fill(a, actor, dummy, combo=bool(rec.get("needs_combo")))
-                    res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
+                    res = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=4)
                     if res.get("result") != "only_shapeshift":
                         rec["form"] = form
                         break
                 continue
             else:
                 break
-            res = await hc.cast(sid, actor, spid, target, heal, face=True, wait=4)
+            res = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=4)
         return res
+
+    @staticmethod
+    def _tgt(rec: dict, heal: bool) -> dict:
+        """hc.cast's target for this spell: the friendly dummy (heals that can't target the caster), the caster
+        (heals) or the training dummy."""
+        if rec.get("friend_guid"):
+            return {"target_spawn": None, "target_self": False, "target_guid": rec["friend_guid"]}
+        return {"target_spawn": None if heal else DUMMY_SPAWN, "target_self": heal}
+
+    async def _prep(self, a: dict, sid: int, actor: str, rec: dict, dummy: int = 0) -> None:
+        """What the spell's target needs before each cast, once a first try said so (#10): the dummy at 15%
+        health (the dummy goes back to full health 5 s after its last hit), the partner spell on the target, a
+        friendly dummy. Needs mod-farsight-remote (DEV)."""
+        hc, realm = self.fs.headless, a["realm"]
+        if rec.get("friend") and (not rec.get("friend_guid") or time.monotonic() - rec["friend_t"] > FRIEND_DUMMY_S):
+            out = (await hc.gm(realm, actor, "fstest dummy friend 1 50", 0, a["character"], 0.5)).get("output") or []
+            guids = [int(t) for line in out if "fstest dummy:" in str(line)
+                     for t in str(line).split(":", 1)[1].split() if t.isdigit()]
+            if guids:
+                rec["friend_guid"], rec["friend_t"] = guids[0], time.monotonic()
+                rec.setdefault("target_setup", []).append("friendly dummy at 50% health")
+            else:
+                rec["friend"] = False
+                rec.setdefault("target_setup", []).append(f"no friendly dummy: {out}")
+        if not (rec.get("low_health") or rec.get("prep_spell")):
+            return
+        heal = bool(rec.get("heal"))
+        if not dummy and not heal:
+            w = hc._acting(sid)["world"]
+            dummy = (await asyncio.to_thread(hc._npc, realm, w, DUMMY_SPAWN, None))[0]
+        if rec.get("low_health") and dummy:
+            out = (await hc.gm(realm, actor, f"fstest health {LOW_HEALTH_PCT}", dummy, a["character"], 0.3)).get("output")
+            if f"dummy at {LOW_HEALTH_PCT}% health" not in rec.setdefault("target_setup", []):
+                rec["target_setup"].append(f"dummy at {LOW_HEALTH_PCT}% health" if "fstest health" in str(out)
+                                           else f"no .fstest health: {out}")
+        if rec.get("prep_spell"):
+            r = await hc.cast(sid, actor, rec["prep_spell"], **self._tgt(rec, heal), face=True, wait=2)
+            if not r.get("ok"):
+                await self._fill(a, actor)
+                r = await hc.cast(sid, actor, rec["prep_spell"], **self._tgt(rec, heal), face=True, wait=2)
+            note = f"{rec['prep_spell']} cast first"
+            if note not in rec.setdefault("target_setup", []):
+                rec["target_setup"].append(note if r.get("ok") else f"{note}: {r.get('result')}")
+            await asyncio.sleep(GCD_S)
 
     async def _clear_own_buffs(self, a: dict, sid: int, actor: str) -> None:
         """Remove the auras this spell's earlier casts put on the character (Arcane Charges raise Arcane Blast's
@@ -1141,11 +1211,13 @@ class SpellAudit:
             if dummy:
                 # a finisher spends its combo points: put them back first (before the wait, it takes ~0.5 s)
                 await hc.gm(a["realm"], actor, "fstest combo 5", dummy, a["character"], 0.5)
+            if rec.get("low_health") or rec.get("prep_spell"):
+                await self._prep(a, sid, actor, rec)
             delay = t_cast + at - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
             t_try = time.monotonic() - t_cast
-            r = await hc.cast(sid, actor, spid, target, heal, face=True, wait=3)
+            r = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=3)
             out[label] = r.get("result")
             if label == "before_end" and r.get("ok"):
                 out["ended_by_s"] = round(t_try, 1)
@@ -1189,7 +1261,8 @@ class SpellAudit:
             before = self._powers((await hc.gm(realm, actor, "fstest power all", 0, a["character"], 0.5)).get("output"))
             if rec.get("needs_combo"):
                 await hc.gm(realm, actor, "fstest combo 5", dummy, a["character"], 0.5)
-            r = await hc.cast(sid, actor, spid, None if heal else DUMMY_SPAWN, heal, face=True, wait=3)
+            await self._prep(a, sid, actor, rec, dummy)
+            r = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=3)
             after = self._powers((await hc.gm(realm, actor, "fstest power show", 0, a["character"], 0.3)).get("output"))
         finally:
             await hc.gm(realm, actor, "cheat power on", 0, a["character"], 0.5)
@@ -1262,6 +1335,9 @@ class SpellAudit:
                     ticks.append(x["amount"] / x["hits"])
                 elif x["periodic"] == 0 and x["hits"] == 1 and not x["crits"]:
                     direct.append(x["amount"])
+                elif x["periodic"] == 0 and x["hits"] > 1 and not x["crits"] and rec.get("area"):
+                    # an area spell hits each dummy around once: the line's average is one hit
+                    direct.append(x["amount"] / x["hits"])
         rec["observed"] = {"direct_non_crit": [round(v) for v in direct], "tick_non_crit": [round(v) for v in ticks],
                            "crits": crits, "total": total}
         if total == 0:
