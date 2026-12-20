@@ -109,7 +109,8 @@ class SpellData:
             self.effects.setdefault(r[27], []).append({
                 "id": r[0], "effect": r[2], "aura": r[4], "period": r[5], "bp": r[6] - (1 << 32) if r[6] >= 1 << 31 else r[6],
                 "coef": f(r[7]), "per_combo": f(r[15]), "die": r[10] - (1 << 32) if r[10] >= 1 << 31 else r[10], "per_level": f(r[18]),
-                "index": r[28], "mask": tuple(r[19:23]), "misc": _i(r[13]), "trigger": r[23], "target_a": r[25]})
+                "index": r[28], "mask": tuple(r[19:23]), "misc": _i(r[13]), "misc_b": _i(r[14]), "trigger": r[23],
+                "target_a": r[25]})
         self.eff_scaling = {r[5]: (f(r[1]), f(r[2]), f(r[3])) for r in Dbc(d / "SpellEffectScaling.dbc").rows()}
         self.scaling = {r[0]: {"cast_min": _i(r[1]), "cast_max": _i(r[2]), "cast_max_level": _i(r[3]),
                                "class": _i(r[4]), "coef_base": f(r[5]), "coef_level_base": _i(r[6]), "max_level": r[7]}

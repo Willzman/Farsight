@@ -7,6 +7,8 @@ DBC/DB2 files the server's extractor already wrote to ~/skyfire/data).
   maps, factions, vehicles, area triggers, quest POIs, items) plus spawns whose template is missing.
   Each check returns a count and up to `SAMPLES` rows. Runs are kept in the store, so a run says what
   changed since the last one.
+- `DataChecks.spell_bonus(realm)`: spell_bonus_data against the client's spell power, attack power and
+  tooltip coefficients (spellbonus.py), grouped; the run keeps its non-agreeing rows as the `spell_bonus` check.
 - `DataChecks.stacked(realm)`: duplicate spawns (same entry, same place, same phase and difficulty) and
   stacked spawns (different entries on the same spot).
 - `DataChecks.density(realm, zone)`: spawn counts per grid cell of a zone, with unusually crowded cells
@@ -37,6 +39,9 @@ log = logging.getLogger("farsight.clientdata")
 SAMPLES = 200
 MAP_LIMIT = 17066.666  # 32 * 533.33: anything further out is off the map grid
 SEVERITY_ORDER = {"error": 0, "warn": 1, "info": 2}
+# spell_bonus groups the run lists as findings (the rest is in `datacheck spell-bonus`)
+SPELL_BONUS_PROBLEMS = ("differs", "zero_where_client_has_value", "no_client_source",
+                        "class_spells_with_client_ap_but_no_row", "split_coefficient")
 
 
 class ClientData:
@@ -178,6 +183,9 @@ class DataChecks:
         self.cfg, self.names, self.store, self.game, self.cd = cfg, names, store, game, client
         self._run_lock = threading.Lock()
         self._spawn_cache: dict[tuple, tuple[float, list]] = {}
+        self.spell_data = None     # callable -> spellaudit.SpellData; main sets it to share the audit's copy
+        self._bonus = None
+        self._bonus_lock = threading.Lock()
         self.store.db.execute("CREATE TABLE IF NOT EXISTS datacheck_runs (id INTEGER PRIMARY KEY, realm TEXT, "
                               "t INTEGER, actor TEXT, report TEXT)")
 
@@ -481,6 +489,19 @@ class DataChecks:
                 c_sp.add(table="smart_scripts", entryorguid=r["entryorguid"], source_type=r["source_type"],
                          id=r["id"], action=r["action_type"], spell=r["action_param1"])
 
+        # spell_bonus_data vs the client's coefficients (the full grouped report: spell_bonus())
+        c_sb = new("spell_bonus", "spell_bonus_data value that isn't the client's coefficient", "warn",
+                   "spell_bonus_data", "the spell gets more or less spell/attack power than in 5.4.8 (or none)")
+        try:
+            sb = self.spell_bonus(realm)
+            for g in SPELL_BONUS_PROBLEMS:
+                for e in sb["groups"][g]:
+                    c_sb.add(group=g, **e)
+                    c_sb.pattern(g)
+        except Exception as e:  # noqa: BLE001
+            log.exception("spell_bonus check failed")
+            c_sb.add(error=str(e)[:200])
+
         report = {"realm": realm, "world_db": w, "t": int(time.time() * 1000), "by": actor,
                   "seconds": round(time.time() - t0, 1), "client": self.cd.summary()["counts"],
                   "checks": [c.out() for c in sorted(checks, key=lambda c: (SEVERITY_ORDER[c.severity],
@@ -502,6 +523,29 @@ class DataChecks:
         self.store.db.execute("DELETE FROM datacheck_runs WHERE realm=? AND id NOT IN "
                               "(SELECT id FROM datacheck_runs WHERE realm=? ORDER BY id DESC LIMIT 20)", (realm, realm))
         return report
+
+    # ------------------------------------------------------------------ spell_bonus_data
+    def _bonus_check(self):
+        with self._bonus_lock:
+            if self._bonus is None:
+                from .spellaudit import SpellData
+                from .spellbonus import SpellBonusCheck, SpellTexts
+                sd = self.spell_data() if self.spell_data else SpellData(str(self.cd.dir))
+                self._bonus = SpellBonusCheck(sd, SpellTexts(str(self.cd.dir)))
+            return self._bonus
+
+    def spell_bonus(self, realm: str, group: str | None = None, spell: int | None = None) -> dict:
+        """spell_bonus_data against the client (spellbonus.py): groups agree, differs, no_client_source,
+        zero_where_client_has_value, class_spells_with_client_ap_but_no_row, split_coefficient."""
+        from .spellbonus import GROUPS, load_rows
+        if group and group not in GROUPS:
+            raise LookupError(f"no group {group!r}: {', '.join(GROUPS)}")
+        w = self._world(realm)
+        rep = self._bonus_check().report(*load_rows(self.q, w), spell=spell)
+        out = {"realm": realm, "world_db": w, "t": int(time.time() * 1000), **rep}
+        if group:
+            out["groups"] = {group: rep["groups"][group]}
+        return out
 
     def last(self, realm: str) -> dict | None:
         row = self.store.db.execute("SELECT report FROM datacheck_runs WHERE realm=? ORDER BY id DESC LIMIT 1",
