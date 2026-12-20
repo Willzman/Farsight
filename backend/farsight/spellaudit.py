@@ -1093,12 +1093,12 @@ class SpellAudit:
             return {"target_spawn": None, "target_self": False, "target_guid": rec["friend_guid"]}
         return {"target_spawn": None if heal else DUMMY_SPAWN, "target_self": heal}
 
-    async def _prep(self, a: dict, sid: int, actor: str, rec: dict, dummy: int = 0) -> None:
+    async def _prep(self, a: dict, sid: int, actor: str, rec: dict, dummy: int = 0, health_only: bool = False) -> None:
         """What the spell's target needs before each cast, once a first try said so (#10): the dummy at 15%
         health (the dummy goes back to full health 5 s after its last hit), the partner spell on the target, a
         friendly dummy. Needs mod-farsight-remote (DEV)."""
         hc, realm = self.fs.headless, a["realm"]
-        if rec.get("friend") and (not rec.get("friend_guid") or time.monotonic() - rec["friend_t"] > FRIEND_DUMMY_S):
+        if rec.get("friend") and not health_only and (not rec.get("friend_guid") or time.monotonic() - rec["friend_t"] > FRIEND_DUMMY_S):
             out = (await hc.gm(realm, actor, "fstest dummy friend 1 50", 0, a["character"], 0.5)).get("output") or []
             guids = [int(t) for line in out if "fstest dummy:" in str(line)
                      for t in str(line).split(":", 1)[1].split() if t.isdigit()]
@@ -1119,7 +1119,7 @@ class SpellAudit:
             if f"dummy at {LOW_HEALTH_PCT}% health" not in rec.setdefault("target_setup", []):
                 rec["target_setup"].append(f"dummy at {LOW_HEALTH_PCT}% health" if "fstest health" in str(out)
                                            else f"no .fstest health: {out}")
-        if rec.get("prep_spell"):
+        if rec.get("prep_spell") and not health_only:
             r = await hc.cast(sid, actor, rec["prep_spell"], **self._tgt(rec, heal), face=True, wait=2)
             if not r.get("ok"):
                 await self._fill(a, actor)
@@ -1211,11 +1211,14 @@ class SpellAudit:
             if dummy:
                 # a finisher spends its combo points: put them back first (before the wait, it takes ~0.5 s)
                 await hc.gm(a["realm"], actor, "fstest combo 5", dummy, a["character"], 0.5)
-            if rec.get("low_health") or rec.get("prep_spell"):
-                await self._prep(a, sid, actor, rec)
-            delay = t_cast + at - time.monotonic()
+            if rec.get("prep_spell"):
+                await self._prep(a, sid, actor, rec)      # a cast and a GCD: before the wait
+            delay = t_cast + at - time.monotonic() - (0.4 if rec.get("low_health") else 0)
             if delay > 0:
                 await asyncio.sleep(delay)
+            if rec.get("low_health"):
+                # after the wait: the dummy is back to full health 5 s after its last hit
+                await self._prep(a, sid, actor, rec, health_only=True)
             t_try = time.monotonic() - t_cast
             r = await hc.cast(sid, actor, spid, **self._tgt(rec, heal), face=True, wait=3)
             out[label] = r.get("result")
@@ -1338,6 +1341,9 @@ class SpellAudit:
                 elif x["periodic"] == 0 and x["hits"] > 1 and not x["crits"] and rec.get("area"):
                     # an area spell hits each dummy around once: the line's average is one hit
                     direct.append(x["amount"] / x["hits"])
+                elif x["periodic"] == 0 and x["hits"] > 1 and x["crits"] == 1 and rec.get("area"):
+                    # one of the targets took a crit (Shatter on frozen dummies): that hit is the line's max
+                    direct.append((x["amount"] - x["max"]) / (x["hits"] - 1))
         rec["observed"] = {"direct_non_crit": [round(v) for v in direct], "tick_non_crit": [round(v) for v in ticks],
                            "crits": crits, "total": total}
         if total == 0:

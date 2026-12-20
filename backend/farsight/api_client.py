@@ -105,6 +105,7 @@ class CastBody(BaseModel):
     spell: int
     target_spawn: int | None = None
     target_self: bool = False
+    target_guid: int | None = None
     wait: float = 6.0
 
 
@@ -157,7 +158,7 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/cast")
     async def cast(sid: int, body: CastBody, actor: str = Depends(require_admin)):
         return await run(hc.cast(own(sid), actor, body.spell, body.target_spawn, body.target_self,
-                                     wait=body.wait))
+                                     wait=body.wait, target_guid=body.target_guid))
 
     @app.post("/api/client/sessions/{sid}/equip")
     async def equip(sid: int, body: EquipBody, actor: str = Depends(require_admin)):
