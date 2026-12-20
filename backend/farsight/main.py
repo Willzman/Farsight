@@ -21,6 +21,7 @@ from .charsaves import CharSaves
 from .spellaudit import SpellAudit
 from .questgen import QuestGen
 from .gaps import Gaps
+from .botquest import BotQuests
 from .questaudit import PhaseAudit, QuestAudit
 from .devtools import DevTools
 from .why import Why
@@ -75,6 +76,7 @@ class Farsight:
         self.questaudit = QuestAudit(self)
         self.phaseaudit = PhaseAudit(self.questaudit)
         self.gaps = Gaps(self)
+        self.botquests = BotQuests(self)
         self.runner = Runner(self)
         from .nightly import Nightly
         self.nightly = Nightly(self)

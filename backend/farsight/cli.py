@@ -266,6 +266,25 @@ def main(argv=None) -> None:
     p.add_argument("--no-save", action="store_true", help="don't store this run (the next one compares with the last stored)")
     p.add_argument("--history", action="store_true", help="earlier runs' counts")
     p.add_argument("--limit", type=int, default=20)
+    p = sub.add_parser("bots", help="playerbots quest tests (#17): bots test QUEST [QUEST ...] [--race R | --bot NAME] "
+                       "[--prep] (waits; exit 1 on a fail, 2 on skipped/error) | bots results [--quest Q] [--since ID] | "
+                       "bots testbots")
+    p.add_argument("action", choices=["test", "results", "testbots"])
+    p.add_argument("quests", nargs="*", type=int)
+    p.add_argument("--realm", default="dev")
+    p.add_argument("--race", help="a test bot of this race (an existing one, else a new one removed afterwards); "
+                   "implies --prep")
+    p.add_argument("--bot", help="a bot by name")
+    p.add_argument("--class", dest="cls", help="with --race: the new bot's class")
+    p.add_argument("--prep", action="store_true", default=None,
+                   help="reward the chain's earlier quests and teleport to the starter first (test bots)")
+    p.add_argument("--no-prep", dest="prep", action="store_false")
+    p.add_argument("--keep", action="store_true", help="keep a test bot created for the test")
+    p.add_argument("--timeout", type=float, default=1800, help="seconds per quest")
+    p.add_argument("--no-wait", action="store_true", help="return the job at once")
+    p.add_argument("--quest", type=int)
+    p.add_argument("--since", type=int, default=0)
+    p.add_argument("--limit", type=int, default=20)
     p = sub.add_parser("audit", help="spell audit (DEV): cast a test character's damage/heal spells at the dummy "
                        "and compare with the client data: audit run CHAR[:SPEC] [CHAR[:SPEC] ...] [--spell ID ...] | "
                        "list | show ID [--flagged] | wait ID [ID ...]. Several characters queue one audit each; "
@@ -670,6 +689,24 @@ def main(argv=None) -> None:
         else:
             out = call("/api/dev/gaps", {"only": ",".join(a.only) if a.only else None, "ids": "true" if a.ids else None,
                                          "save": "false" if a.no_save else None}, timeout=300)
+    elif a.cmd == "bots":
+        if a.action == "results":
+            out = call(f"/api/{a.realm}/bots/tests", {"since_id": a.since or None, "quest": a.quest, "limit": a.limit})
+        elif a.action == "testbots":
+            out = call(f"/api/{a.realm}/bots/testbots")
+        else:
+            if not a.quests:
+                die("bots test needs quest ids")
+            body = {"quests": a.quests, "bot": a.bot, "race": a.race, "class": a.cls, "prep": a.prep,
+                    "keep": a.keep or None, "timeout": a.timeout}
+            job = call(f"/api/{a.realm}/bots/test", method="POST", body=body, timeout=120)["job"]
+            if not a.no_wait:
+                while job.get("status") == "running":
+                    time.sleep(10)
+                    job = call(f"/api/bots/test/{job['id']}", timeout=60)["job"]
+            out = job
+            st = [r.get("status") for r in job.get("results", [])]
+            code = 1 if "fail" in st else 2 if any(x not in ("pass",) for x in st) or job.get("status") == "error" else 0
     elif a.cmd == "audit":
         if a.action == "list":
             out = call("/api/dev/audits")

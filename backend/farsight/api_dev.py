@@ -231,6 +231,48 @@ def register(app, ctx, require_admin) -> None:
             raise HTTPException(400, "only: quests, scripts, loot, sai")
         return {**env(ctx.cfg.devtools_realm), **await asyncio.to_thread(ctx.gaps.run, sel, ids, save)}
 
+    # ---------------- playerbots quest tests (#17) ----------------
+    @app.get("/api/{realm}/bots/tests")
+    async def bot_tests(realm: str, since_id: int = 0, quest: int | None = None, limit: int = 50,
+                        _: str = Depends(require_admin)):
+        """playerbots_test_results rows, newest first (mod-playerbots, mod-tester-playerbots#4)."""
+        from .botquest import BotQuestError
+        try:
+            rows = await asyncio.to_thread(ctx.botquests.results, realm_ok(realm), since_id, quest, limit)
+        except BotQuestError as e:
+            raise HTTPException(400, str(e)) from e
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"{type(e).__name__}: {e}") from e
+        return {**env(realm), "results": rows}
+
+    @app.get("/api/{realm}/bots/testbots")
+    async def bot_testbots(realm: str, _: str = Depends(require_admin)):
+        return {**env(realm), "testbots": await asyncio.to_thread(ctx.botquests.test_bots, realm_ok(realm))}
+
+    @app.post("/api/{realm}/bots/test")
+    async def bot_test(realm: str, request: Request, actor: str = Depends(require_admin)):
+        """{quests: [ids], bot | race (+ class), prep, timeout (1800 s each), keep}: runs them one after another in
+        the background; GET /api/bots/test/{job} for the results."""
+        from .botquest import BotQuestError
+        b = await body(request)
+        quests = [int(q) for q in (b.get("quests") or [])]
+        opts = {k: b[k] for k in ("bot", "race", "cls", "prep", "keep") if b.get(k) is not None}
+        if b.get("class"):
+            opts["cls"] = b["class"]
+        opts["timeout"] = float(b.get("timeout") or 1800)
+        try:
+            job = await asyncio.to_thread(ctx.botquests.start, actor, realm_ok(realm), quests, **opts)
+        except BotQuestError as e:
+            raise HTTPException(400, str(e)) from e
+        return {**env(realm), "job": job}
+
+    @app.get("/api/bots/test/{job_id}")
+    async def bot_test_job(job_id: int, _: str = Depends(require_admin)):
+        try:
+            return {**env(), "job": ctx.botquests.job(job_id)}
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+
     @app.get("/api/dev/gaps/history")
     async def gaps_history(gap: str | None = None, limit: int = 20, _: str = Depends(require_admin)):
         """Earlier `gaps` runs: counts and split per gap, newest first."""

@@ -38,7 +38,8 @@ NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "follow", "vehicle",
               "gossip",
               "quest", "cast", "equip", "hurt",
-              "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat")
+              "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat",
+              "bot_quest")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
@@ -588,6 +589,26 @@ class Runner:
             if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
                 raise StepFail(f"no GM output containing {st['expect_output']!r}: {res['output'][:5]}")
             return out
+        if do == "bot_quest":
+            # {"do": "bot_quest", "quest": 14204, "race": "worgen" | "bot": "Name", "prep": true, "timeout": 1800}:
+            # a playerbots quest test (#17): `.playerbots test quest` over RA, then its row in
+            # playerbots_test_results. PASS passes, FAIL fails, SKIPPED (not exercised) is an error.
+            q = int(st["quest"])
+            from .botquest import BotQuestError
+            try:
+                res = await asyncio.to_thread(self.fs.botquests.run, actor, realm, q, st.get("bot"), st.get("race"),
+                                              st.get("class"), st.get("prep"), float(st.get("timeout", 1800)),
+                                              bool(st.get("keep")))
+            except BotQuestError as e:
+                raise StepError(f"bot quest {q}: {e}") from e
+            detail = f"{res.get('step') or ''}: {res.get('message') or ''}".strip(": ")
+            if res.get("objectives"):
+                detail += f" {{{res['objectives']}}}"
+            if res["status"] == "pass":
+                return res
+            if res["status"] == "fail":
+                raise StepFail(f"bot quest {q} ({res.get('bot')}): {detail}")
+            raise StepError(f"bot quest {q} {res['status']} ({res.get('bot')}): {detail}")
         if do == "offline":
             # {"do": "offline", "gm": "character level {char} 45"}: log the test character out, run console (RA)
             # commands on it while it is offline, log it back in (#15; bugs that only show after offline changes)
