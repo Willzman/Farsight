@@ -70,6 +70,7 @@ class Farsight:
         self.charsaves = CharSaves(self)
         self.headless.charsaves = self.charsaves   # frees a slot when the test accounts are full
         self.audit = SpellAudit(self)
+        self.datachecks.spell_data = lambda: self.audit.data    # one copy of the client spell data
         self.questgen = QuestGen(self)
         self.questaudit = QuestAudit(self)
         self.phaseaudit = PhaseAudit(self.questaudit)

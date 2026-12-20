@@ -379,8 +379,12 @@ def main(argv=None) -> None:
     p = sub.add_parser("revive", help="revive a DEV character")
     p.add_argument("name")
 
-    p = sub.add_parser("datacheck", help="world DB vs client data cross-checks (last run, or --run)")
+    p = sub.add_parser("datacheck", help="world DB vs client data cross-checks (last run, or --run); "
+                                         "`datacheck spell-bonus`: spell_bonus_data vs the client's coefficients")
+    p.add_argument("what", nargs="?", choices=["spell-bonus"], help="spell-bonus: the grouped spell_bonus_data report")
     p.add_argument("--realm", required=True)
+    p.add_argument("--group", help="spell-bonus: one group, e.g. differs")
+    p.add_argument("--spell", type=int, help="spell-bonus: one spell")
     p.add_argument("--run", action="store_true", help="run the checks now (takes ~30 s)")
     p.add_argument("--check", help="one check with all its samples, e.g. item_differs")
     p.add_argument("--samples", type=int, default=5)
@@ -803,7 +807,9 @@ def main(argv=None) -> None:
         out = call(f"/api/dev/revive/{q(a.name)}", method="POST")
     elif a.cmd == "datacheck":
         base = f"/api/{a.realm}/datacheck"
-        if a.history:
+        if a.what == "spell-bonus":
+            out = call(f"{base}/spell-bonus", {"group": a.group, "spell": a.spell}, timeout=120)
+        elif a.history:
             out = call(f"{base}/history")
         elif a.run:
             out = call(f"{base}/run", {"samples": a.samples}, method="POST", timeout=900)

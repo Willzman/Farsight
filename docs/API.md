@@ -432,6 +432,7 @@ extractor already wrote to `~/skyfire/data/dbc` and `db2`. Players get **403**.
 | `farsight datacheck --realm dev` | `GET /api/{realm}/datacheck?samples=20` | the last run |
 | `farsight datacheck --realm dev --check item_differs` | `GET /api/{realm}/datacheck?check=<id>` | one check with up to 200 sample rows (live rows first) and, where useful, the most common `patterns` |
 | `farsight datacheck --realm dev --history` | `GET /api/{realm}/datacheck/history` | totals of earlier runs |
+| `farsight datacheck spell-bonus --realm dev [--group differs] [--spell 774]` | `GET /api/{realm}/datacheck/spell-bonus?group=&spell=` | `spell_bonus_data` against the client's spell power, attack power and tooltip coefficients, grouped (live, ~1 s once the client data is loaded) |
 | `farsight stacked --realm dev [--kind gameobject] [--map 0]` | `GET /api/{realm}/spawns/stacked?kind=&map=&radius=1&stack_radius=0.3&limit=` | duplicates: same entry within `radius` yd (3D), same phase and phase group, overlapping difficulty mask; stacked: different entries within `stack_radius` |
 | `farsight density "Elwynn Forest" --realm dev [--cell 50]` | `GET /api/{realm}/density?zone=<name or area id>\|map=<id>&cell=50&kind=&grid=all\|flagged\|none` | spawns per grid cell; `normal` leaves out invisible triggers (`flags_extra` 128), holiday (game event) and pool spawns; cells with normal ≥ max(20, 4 × median) are `flagged` |
 | `farsight density --hotspots --realm dev` | `GET /api/{realm}/density/hotspots?kind=&cell=50&min_count=40&limit=` | the most crowded cells on every map, by normal spawns |
@@ -442,7 +443,7 @@ Checks (`id`: what): `creature_display`, `creature_no_model`, `creature_faction`
 `item_display`, `item_differs`, `item_server_only`, `item_missing`, `equip_not_in_client`,
 `quest_spell`, `quest_reference`, `quest_objective`, `quest_poi`, `quest_poi_no_quest`,
 `quest_poi_wrong_map`, `quest_poi_outside`, `quest_poi_no_points`, `areatrigger`,
-`areatrigger_target`, `spell_table`. Each has a severity (`error`, `warn`, `info`), the table it reads,
+`areatrigger_target`, `spell_table`, `spell_bonus`. Each has a severity (`error`, `warn`, `info`), the table it reads,
 a plain-words `why` (what goes wrong in game) and, where the check knows it, a `live` count: rows that
 matter now (the creature or object is spawned, the quest can be started).
 
@@ -470,6 +471,45 @@ in game from what the server enforces.
      "all_pooled_or_event":false,"all_triggers":false,
      "spawns":[{"guid":307341,"entry":44233,"name":"Slaughtered Dragonmaw Warrior","spawn_mask":1,"pooled":false,"event":false,"trigger":false}]}]},
  "stacked":{"groups":2656,"list":[...]}}
+```
+
+**spell-bonus** (`spellbonus.py`): every `spell_bonus_data` row and every class spell against the client.
+The client's values: spell power = `SpellEffect.dbc` bonus coefficient per effect; attack power = `Spell.dbc`
+field 8 (the core never loads it, so attack power comes only from `ap_bonus` / `ap_dot_bonus` > 0 or a script);
+tooltip factors = the numbers multiplied with `$AP` / `$RAP` / `$SP*` in the description, aura text and
+`SpellDescriptionVariables` of the spell, of what it includes (`$@spelldesc`), of the spell that names it
+(`$148135m1+$<dmgMult>*$ap*1.21`) or triggers it, else of a same-named spell of its class. In the core
+`direct_bonus` / `dot_bonus` 0 = no spell power and -1 (or no row) = the client's; spell power is ignored on
+physical-only spells. Groups (an entry can be in more than one):
+
+| Group | What |
+|---|---|
+| `agree` | every value the row sets matches the client; `client.matched` says where from (`effect`, `field 8`, `tooltip (<spell>)`); tooltip lists left out to keep it short |
+| `differs` | a value the row sets is not the client's (`note` has both) |
+| `no_client_source` | a value the client has nowhere; "never read" in the note when the spell has no non-weapon damage or heal effect of that kind |
+| `zero_where_client_has_value` | 0 where the client has a coefficient (LoA's "use the client"), or no attack power although field 8 has one |
+| `class_spells_with_client_ap_but_no_row` | class spells with field 8 > 0, a non-weapon damage or heal effect and no row; notes: passive, aura 403 copy (never cast), same-named spell with a row |
+| `split_coefficient` | the first damage/heal effect of a kind has 0 and a later one has the coefficient (Rejuvenation), with no row to carry it: the core takes the ticking effect's 0 |
+
+The data check run keeps the non-agreeing entries as the `spell_bonus` check (`group` per sample, counts in
+`patterns`).
+
+```json
+{"realm":"dev","world_db":"world_dev","rows":232,"not_in_client":[],
+ "counts":{"agree":210,"differs":3,"no_client_source":18,"zero_where_client_has_value":1,
+           "class_spells_with_client_ap_but_no_row":21,"split_coefficient":2},
+ "groups":{"differs":[{"spell":150017,"name":"Rake","class":"Druid",
+   "row":{"direct_bonus":-1.0,"dot_bonus":-1.0,"ap_bonus":0.0833,"ap_dot_bonus":0.0833,"comment":"Force of Nature (Feral) - Rake"},
+   "client":{"physical":true,"direct":[0.0],"periodic":[0.0],"ap":0.1},
+   "note":"ap_bonus 0.0833: client field 8 0.1; ap_dot_bonus 0.0833: client field 8 0.1","scripts":["spell_dru_force_of_nature_rake"]}],
+  "no_client_source":[{"spell":57755,"name":"Heroic Throw","class":"Warrior",
+   "row":{"direct_bonus":-1.0,"dot_bonus":-1.0,"ap_bonus":0.5,"ap_dot_bonus":-1.0,"comment":"Warrior - Heroic Throw"},
+   "client":{"physical":true,"weapon":true},
+   "note":"ap_bonus 0.5: field 8 is 0 and no $AP/$RAP factor in the tooltips; never read (no direct non-weapon damage or heal effect)",
+   "scripts":["spell_warr_glyph_of_gag_order"]}],
+  "agree":[{"spell":148135,"name":"Chi Burst","class":"Monk",
+   "row":{"direct_bonus":-1.0,"dot_bonus":-1.0,"ap_bonus":1.21,"ap_dot_bonus":-1.0,"comment":"Monk - Chi Burst (damage)"},
+   "client":{"direct":[0.0],"matched":{"ap_bonus":"tooltip (123986)"}},"note":""}]}}
 ```
 
 The console's **Data checks** tab shows all of this; the live map's **Spawn problems** layer draws

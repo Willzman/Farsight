@@ -52,6 +52,11 @@ def register(app, ctx, require_admin) -> None:
             return {"realm": realm, "t": rep["t"], **c}
         return _trim(rep, samples)
 
+    @app.get("/api/{realm}/datacheck/spell-bonus")
+    async def datacheck_spell_bonus(realm: str, group: str | None = None, spell: int | None = None,
+                                    _: str = Depends(require_admin)):
+        return await run(dc.spell_bonus, realm_ok(realm), group, spell)
+
     @app.get("/api/{realm}/datacheck/history")
     async def datacheck_history(realm: str, _: str = Depends(require_admin)):
         return {"realm": realm, "t": now_ms(), "runs": await run(dc.history, realm_ok(realm))}
