@@ -211,6 +211,7 @@ class CharSaves:
                     else:
                         raise SaveError(f"{meta['name']} was still there 30 s after character erase")
                 account = meta["account"]
+                moved_to = None
                 load = f"pdump load {tmp} {account} {meta['name']}" + (f" {guid}" if guid else "")
                 out = await asyncio.to_thread(self._ra, actor, realm, load)
                 for attempt in range(15):
@@ -230,6 +231,24 @@ class CharSaves:
                     gone = await asyncio.to_thread(self._evict_sync, actor, realm, [meta["username"]])
                     if gone:
                         out = await asyncio.to_thread(self._ra, actor, realm, load)
+                if "max amount" in out.lower():
+                    # still full (e.g. a freshly restored sweep realm, where the main account holds the class
+                    # test characters): load it on another of Farsight's GM accounts with room
+                    for user in self.fs.headless._gm_files():
+                        if user == (meta["username"] or "").upper():
+                            continue
+                        rows = await asyncio.to_thread(
+                            self.fs.names.query, self.cfg.realms[realm].characters_db,
+                            "SELECT a.id, (SELECT COUNT(*) FROM characters c WHERE c.account = a.id AND c.deleteDate "
+                            "IS NULL) AS n FROM " + self.cfg.auth_db + ".account a WHERE a.username = %s", (user,))
+                        if not rows or int(rows[0]["n"]) >= 11:
+                            continue
+                        account = int(rows[0]["id"])
+                        load = f"pdump load {tmp} {account} {meta['name']}" + (f" {guid}" if guid else "")
+                        out = await asyncio.to_thread(self._ra, actor, realm, load)
+                        if "success" in out.lower():
+                            moved_to = (account, user)
+                            break
                 if "max amount" in out.lower():
                     raise SaveError(f"account {meta['username']} is full: {out.strip()[:200]}")
                 if "success" not in out.lower():
@@ -251,6 +270,15 @@ class CharSaves:
                     await asyncio.to_thread(self.fs.devtools.sweep_realm_ids, realm)
             finally:
                 (self._bin(realm) / tmp).unlink(missing_ok=True)
+            if moved_to:
+                # loaded on another of Farsight's accounts: the save follows, so the next restore goes there
+                for mp in (self.dir / meta["name"].lower()).glob("*.json"):
+                    try:
+                        m = json.loads(mp.read_text(encoding="utf-8"))
+                        m["account"], m["username"] = moved_to
+                        mp.write_text(json.dumps(m, indent=1), encoding="utf-8")
+                    except (OSError, ValueError):
+                        pass
             if r2["guid"] != meta["guid"]:
                 # loaded under a new guid: the save's metadata follows, so the next restore matches it
                 for mp in (self.dir / meta["name"].lower()).glob("*.json"):
