@@ -174,3 +174,16 @@ min_failures = 2
 # The player feedback API's config file (tools/feedback in the fork). Farsight reads its [mysql] and
 # [realms] sections only, to show player reports, crashes and Lua errors next to known issues.
 conf = "/home/william/skyfire/feedback/feedback.conf"
+
+[gaps]
+# `farsight gaps`: re-measures the SkyFire_548 gap issues on the DEV world DB. Every key is optional; the
+# defaults (gaps.py DEFAULTS) are the plan repo's triage files and the reference dumps under ~/reference.
+# The SQL dumps are parsed once and cached in the Farsight DB (re-parsed when a file changes).
+# triage_tsv = "~/work/skyfire-port-plan/data/g1_quest_triage_tc434_ac.tsv"
+# refused_tsv = [["~/work/skyfire-port-plan/data/s4c/refused.tsv", "cata_classic"],
+#                ["~/work/skyfire-port-plan/data/s4c/refused_335.tsv", "3.3.5"]]
+# script_sources = [["loa", "LoA", "~/reference/world_548_20240722/world_548_20240722.sql"],
+#                   ["tc", "TC 4.4.2", "~/reference/TDB-TrinityCore/TDB_full_world_442.26081_2026_08_14.sql"],
+#                   ["tc", "TC 3.3.5", "~/reference/TDB-TrinityCore/TDB_full_world_335.26091_2026_09_09.sql"]]
+# tc_src = { cata_classic = "~/reference/TrinityCore-git/.worktrees/cata_classic", "3.3.5" = "~/reference/TrinityCore-git/.worktrees/3.3.5" }
+# weekly_days = 7      # the nightly re-measures once this many days have passed since the last run

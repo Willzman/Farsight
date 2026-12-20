@@ -258,6 +258,14 @@ def main(argv=None) -> None:
     p.add_argument("--zone", type=int)
     p.add_argument("--quest", type=int)
     p.add_argument("--verdict", choices=["no_source", "unkillable", "phase_unreachable", "hidden_by_quest_phase"])
+    p = sub.add_parser("gaps", help="re-measure the SkyFire_548 gap issues on the DEV world DB: quests (#336), "
+                       "scripts (#333/#338), loot (#337), sai (#331); counts, split, change since the last run; "
+                       "gaps [--only G ...] [--ids] [--no-save] | gaps --history [--only G]")
+    p.add_argument("--only", nargs="+", choices=["quests", "scripts", "loot", "sai"])
+    p.add_argument("--ids", action="store_true", help="list the ids of each split")
+    p.add_argument("--no-save", action="store_true", help="don't store this run (the next one compares with the last stored)")
+    p.add_argument("--history", action="store_true", help="earlier runs' counts")
+    p.add_argument("--limit", type=int, default=20)
     p = sub.add_parser("audit", help="spell audit (DEV): cast a test character's damage/heal spells at the dummy "
                        "and compare with the client data: audit run CHAR[:SPEC] [CHAR[:SPEC] ...] [--spell ID ...] | "
                        "list | show ID [--flagged] | wait ID [ID ...]. Several characters queue one audit each; "
@@ -648,6 +656,12 @@ def main(argv=None) -> None:
     elif a.cmd == "questaudit":
         out = call("/api/dev/questaudit" + ("/phases" if a.phases else ""),
                    {"zone": a.zone, "quest": a.quest, "verdict": a.verdict}, timeout=300)
+    elif a.cmd == "gaps":
+        if a.history:
+            out = call("/api/dev/gaps/history", {"gap": a.only[0] if a.only else None, "limit": a.limit})
+        else:
+            out = call("/api/dev/gaps", {"only": ",".join(a.only) if a.only else None, "ids": "true" if a.ids else None,
+                                         "save": "false" if a.no_save else None}, timeout=300)
     elif a.cmd == "audit":
         if a.action == "list":
             out = call("/api/dev/audits")

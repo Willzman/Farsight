@@ -20,6 +20,7 @@ from .headless import HeadlessClients
 from .charsaves import CharSaves
 from .spellaudit import SpellAudit
 from .questgen import QuestGen
+from .gaps import Gaps
 from .questaudit import PhaseAudit, QuestAudit
 from .devtools import DevTools
 from .why import Why
@@ -72,6 +73,7 @@ class Farsight:
         self.questgen = QuestGen(self)
         self.questaudit = QuestAudit(self)
         self.phaseaudit = PhaseAudit(self.questaudit)
+        self.gaps = Gaps(self)
         self.runner = Runner(self)
         from .nightly import Nightly
         self.nightly = Nightly(self)
