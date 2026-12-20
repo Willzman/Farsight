@@ -511,6 +511,18 @@ class SpellAudit:
                 a["stats"] = {"max_hp": fp.get("max_hp"), "spell_power": sp_power, "spell_power_gear": float(st[0]["spellPower"]),
                               "intellect": float(st[0]["intellect"]), "attack_power_base": ap, "ranged_attack_power_base": rap,
                               "note": "attack power is the saved base value (no buffs or multipliers)"}
+                # live values from mod-farsight /v1/player (#9): what the server uses right now, with buffs,
+                # auras, multipliers and "spell power from attack power" (Sword of Light); the saved ones above
+                # stay as the fallback for a worldserver without /v1/player
+                live = await hc.player_info(realm, ch.guid & 0xFFFFFFFF)
+                if live is not None:
+                    ls = live["stats"]
+                    ap, rap = float(ls["attack_power"]), float(ls["ranged_attack_power"])
+                    sp_power = float(max(ls["spell_power"].values() or [0]))
+                    a["live_stats"] = ls
+                    a["stats"].update({"spell_power": sp_power, "attack_power": ap, "ranged_attack_power": rap,
+                                       "spell_healing": ls.get("spell_healing"),
+                                       "note": "live values from the server (mod-farsight /v1/player)"})
                 a["weapons"] = await self._weapons(realm, ch.guid & 0xFFFFFFFF)
                 data = self.data
                 fam = {v: k for k, v in self.fs.lookups.FAMILY_CLASS.items()}.get(ch.class_id)
@@ -527,7 +539,8 @@ class SpellAudit:
                 for gm in ("cheat power on", "cheat casttime on", "combatstop"):
                     await hc.gm(realm, actor, gm, 0, a["character"], 1)
                 for spid in todo:
-                    rec = await self._audit_spell(a, sid, actor, spid, sp_power, rap if data.dmg_class(spid) == 3 else ap)
+                    rec = await self._audit_spell(a, sid, actor, spid, self._sp_for(a, spid, sp_power),
+                                                  rap if data.dmg_class(spid) == 3 else ap)
                     a["spells"].append(rec)
                     self._write(a)
                 if not only and a.get("auto_attack_s", AUTO_ATTACK_S) and a["weapons"].get("main"):
@@ -605,6 +618,24 @@ class SpellAudit:
         await actions.set_spec(w, sp["tab"])
         await asyncio.sleep(3)
         return sp
+
+    def _sp_for(self, a: dict, spid: int, default: float) -> float:
+        """The live spell power this spell scales with: healing power for heals, else the spell's school's
+        (the first school in its mask). The saved value when there are no live stats."""
+        ls = a.get("live_stats")
+        if not ls:
+            return default
+        data = self.data
+        effs = data.relevant(spid)
+        if effs and all(e["effect"] == HEAL or e["aura"] == PERIODIC_HEAL for e in effs):
+            return float(ls.get("spell_healing") or default)
+        sp = data.spell.get(spid)
+        mask = data.school.get(sp["misc"], 0) if sp else 0
+        names = ["physical", "holy", "fire", "nature", "frost", "shadow", "arcane"]
+        for i in range(1, 7):
+            if mask & (1 << i):
+                return float(ls["spell_power"].get(names[i], default))
+        return default
 
     async def _audit_spell(self, a: dict, sid: int, actor: str, spid: int, sp_power: float, ap: float) -> dict:
         hc, realm, data = self.fs.headless, a["realm"], self.data

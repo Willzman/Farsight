@@ -95,9 +95,10 @@ class GossipBody(BaseModel):
 
 
 class EquipBody(BaseModel):
-    slot: int
+    slot: int = 0
     bag: int = 255
     to: int | None = None
+    item: int | None = None     # equip this item id from wherever it is in the bags (bag/slot ignored)
 
 
 class CastBody(BaseModel):
@@ -160,7 +161,11 @@ def register(app, ctx, require_admin) -> None:
 
     @app.post("/api/client/sessions/{sid}/equip")
     async def equip(sid: int, body: EquipBody, actor: str = Depends(require_admin)):
-        return await run(hc.equip(own(sid), actor, body.bag, body.slot, body.to))
+        return await run(hc.equip(own(sid), actor, body.bag, body.slot, body.to, body.item))
+
+    @app.get("/api/client/sessions/{sid}/bags")
+    async def bags(sid: int, _: str = Depends(require_admin)):
+        return await run(hc.bags(own(sid)))
 
     @app.get("/api/client/sessions")
     async def sessions(_: str = Depends(require_admin)):

@@ -813,6 +813,27 @@ class HeadlessClients:
             raise ClientError(f"units query: {r.status_code} {r.text[:200]}")
         return r.json()
 
+    async def player_info(self, realm: str, char_guid: int, quests: list[int] | None = None) -> dict | None:
+        """mod-farsight GET /v1/player: an online character's live stats, equipment, bags and quest state (the
+        reward state included), as the server has them now rather than as last saved. None when the
+        worldserver's module has no /v1/player yet or the character is offline (callers fall back to the DB)."""
+        import httpx
+        rc = self.cfg.realms[realm]
+        if not rc.feed_url or not rc.feed_token:
+            return None
+        params = {"guid": char_guid & 0xFFFFFFFF}
+        if quests:
+            params["quests"] = ",".join(str(int(q)) for q in quests[:50])
+        try:
+            async with httpx.AsyncClient(timeout=5) as c:
+                r = await c.get(rc.feed_url + "/v1/player", headers={"Authorization": f"Bearer {rc.feed_token}"},
+                                params=params)
+        except httpx.HTTPError:
+            return None
+        if r.status_code != 200:
+            return None
+        return r.json()
+
     async def move(self, sid: int, actor: str, x: float, y: float, z: float, path: bool = True) -> dict:
         s = self._acting(sid)
         w = s["world"]
@@ -927,8 +948,19 @@ class HeadlessClients:
         return {**res, "from_item": item_low}
 
     async def item_pos_wait(self, realm: str, char_guid: int, entry: int, timeout: float = 15.0) -> dict | None:
-        """_item_pos after a .save: the save reaches the DB in the background, sometimes seconds later on a
-        busy server, so poll for the row instead of reading once."""
+        """Where an item of `entry` is in the bags. Live from mod-farsight's /v1/player when it has it; else
+        _item_pos after a .save, polled (the save reaches the DB in the background, sometimes seconds later)."""
+        info = await self.player_info(realm, char_guid)
+        if info is not None:
+            for b in info.get("bags", []):
+                if int(b["item"]) == int(entry):
+                    rows = await asyncio.to_thread(
+                        self.names.query, self.cfg.realms[realm].world_db,
+                        "SELECT spellid_1, spellid_2, name FROM item_template WHERE entry = %s", (int(entry),))
+                    it = rows[0] if rows else {"spellid_1": 0, "spellid_2": 0, "name": None}
+                    return {"item_low": int(b["guid"]), "item": int(entry), "bag": b["bag"], "slot": b["slot"],
+                            "pkt_bag": int(b["bag"]), "pkt_slot": int(b["slot"]), **it, "live": True}
+            return None
         t_end = time.monotonic() + timeout
         while True:
             pos = await asyncio.to_thread(self._item_pos, realm, char_guid, entry)
@@ -1125,8 +1157,36 @@ class HeadlessClients:
             raise ClientError(str(e)) from e
         return {"o": round(w.position.get("o") or o, 3)}
 
-    async def equip(self, sid: int, actor: str, bag: int, slot: int, to: int | None = None) -> dict:
+    async def bags(self, sid: int) -> dict:
+        """The session character's equipment and bags, live from mod-farsight /v1/player (#13), with item names."""
+        s = self._get(sid)
+        w = s["world"]
+        if w.state != "in_world" or not w.character:
+            raise ClientError("enter the world first")
+        info = await self.player_info(s["realm"], w.character.guid & 0xFFFFFFFF)
+        if info is None:
+            raise ClientError("this worldserver's mod-farsight has no /v1/player (or the character is not online)")
+        ids = sorted({int(x["item"]) for x in info.get("equipment", []) + info.get("bags", [])})
+        names = {}
+        if ids:
+            rows = await asyncio.to_thread(
+                self.names.query, self.cfg.realms[s["realm"]].world_db,
+                "SELECT entry, name FROM item_template WHERE entry IN (" + ",".join(["%s"] * len(ids)) + ")", tuple(ids))
+            names = {int(r["entry"]): r["name"] for r in rows}
+        for x in info.get("equipment", []) + info.get("bags", []):
+            x["name"] = names.get(int(x["item"]))
+        return {"session": sid, "character": w.character.name, "equipment": info.get("equipment", []),
+                "bags": info.get("bags", [])}
+
+    async def equip(self, sid: int, actor: str, bag: int, slot: int, to: int | None = None,
+                    item: int | None = None) -> dict:
         s = self._acting(sid)
+        if item:
+            # by item id: find it in the bags (live) and equip it from there
+            pos = await self.item_pos_wait(s["realm"], s["world"].character.guid & 0xFFFFFFFF, int(item))
+            if not pos:
+                raise ClientError(f"item {item} is not in {s['world'].character.name}'s backpack or bags")
+            bag, slot = int(pos["pkt_bag"]), int(pos["pkt_slot"])
         try:
             res = await actions.equip(s["world"], bag, slot, to)
         except WorldError as e:

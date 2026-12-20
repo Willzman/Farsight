@@ -714,7 +714,8 @@ class Runner:
                 raise StepFail(f"cast {st['spell']}: {res.get('result')}")
             return res
         if do == "equip":
-            return await hc.equip(ctx["sid"], actor, int(st.get("bag", 255)), int(st["slot"]), st.get("to"))
+            return await hc.equip(ctx["sid"], actor, int(st.get("bag", 255)), int(st.get("slot", 0)), st.get("to"),
+                                  int(st["item"]) if st.get("item") else None)
         if do == "sleep":
             await asyncio.sleep(max(0.0, min(float(st.get("seconds", 1)), 300)))
             return {}
@@ -1152,7 +1153,14 @@ class Runner:
                 if status in wants or "rewarded" in wants or attempt == 3:
                     break
                 await asyncio.sleep(1)
-            for attempt in range(40 if status == "none" else 0):
+            live = None
+            if status == "none" and p and p.get("guid"):
+                # mod-farsight /v1/player knows the live reward state: no save, no DB delay
+                live = await self.fs.headless.player_info(realm, int(p["guid"]), [qid])
+                if live is not None:
+                    lq = next((x for x in live.get("quests", []) if int(x["id"]) == qid), None)
+                    status = "rewarded" if lq and lq.get("rewarded") else "none"
+            for attempt in range(40 if status == "none" and live is None else 0):
                 # rewarded quests leave the live feed and reach the DB only when the character is saved:
                 # without a save the check read an older row (or none, on a freshly restored character).
                 # A character's own .save is skipped within 20 s of its last save, so save from the console
@@ -1195,7 +1203,12 @@ class Runner:
             it = st["item"]
             want_n = int(it.get("at_least", 1))
             n = 0
-            for attempt in range(40):
+            pl = f.players_by_name.get(char.lower())
+            live = await self.fs.headless.player_info(realm, int(pl["guid"])) if pl and pl.get("guid") else None
+            if live is not None:
+                n = sum(int(b["count"]) for b in live.get("bags", []) + live.get("equipment", [])
+                        if int(b["item"]) == int(it["id"]))
+            for attempt in range(0 if live is not None else 40):
                 # bags are read as last saved: save from the console (a character's own .save is skipped
                 # within 20 s of its last save), then give the save a moment to reach the DB
                 if attempt == 1:
@@ -1209,9 +1222,21 @@ class Runner:
                 n = int(rows[0]["n"]) if rows else 0
                 if n >= want_n:
                     break
-            out["item"] = {"id": int(it["id"]), "count": n, "note": "as last saved"}
+            out["item"] = {"id": int(it["id"]), "count": n, "note": "live (bags and equipment)" if live is not None
+                           else "as last saved"}
             if n < int(it.get("at_least", 1)):
-                raise StepFail(f"{char} has {n} of item {it['id']} (as last saved), expected at least {it.get('at_least', 1)}")
+                raise StepFail(f"{char} has {n} of item {it['id']} ({out['item']['note']}), expected at least {it.get('at_least', 1)}")
+        if "equipped" in st:
+            # {"slot": 16, "item": 90527}: live from mod-farsight /v1/player (#13); item 0 = the slot is empty
+            eq = st["equipped"]
+            pl = f.players_by_name.get(char.lower())
+            live = await self.fs.headless.player_info(realm, int(pl["guid"])) if pl and pl.get("guid") else None
+            if live is None:
+                raise StepError("check equipped needs the character online and mod-farsight's /v1/player")
+            have = next((int(x["item"]) for x in live.get("equipment", []) if int(x["slot"]) == int(eq["slot"])), 0)
+            out["equipped"] = {"slot": int(eq["slot"]), "item": have}
+            if have != int(eq.get("item", 0)):
+                raise StepFail(f"{char}'s equipment slot {eq['slot']} has item {have or 'none'}, expected {eq.get('item', 0) or 'none'}")
         if "event" in st:
             flt = dict(st["event"])
             flt.setdefault("char", char)

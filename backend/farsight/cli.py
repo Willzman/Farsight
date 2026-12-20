@@ -458,12 +458,15 @@ def main(argv=None) -> None:
     c.add_argument("--target-spawn", type=int)
     c.add_argument("--self", dest="target_self", action="store_true")
     c.add_argument("--wait", type=float, default=6.0, help="seconds to wait for the server's answer (longer casts)")
-    c = csub.add_parser("equip", help="equip an item from the bags (backpack = bag 255, slots 23-38); "
-                        "--to puts it in that equipment slot")
+    c = csub.add_parser("equip", help="equip an item from the bags (backpack = bag 255, slots 23-38), or by "
+                        "--item id; --to puts it in that equipment slot")
     c.add_argument("session", type=int)
-    c.add_argument("slot", type=int)
+    c.add_argument("slot", type=int, nargs="?", default=0)
     c.add_argument("--bag", type=int, default=255)
+    c.add_argument("--item", type=int, help="item id: equip it from wherever it is in the bags")
     c.add_argument("--to", type=int)
+    c = csub.add_parser("bags", help="the character's equipment and bags, live (bag 255 = backpack, 19-22 = bags)")
+    c.add_argument("session", type=int)
     c = csub.add_parser("guild", help="guild chat from a remote session (--officer for officer chat)")
     c.add_argument("session", type=int)
     c.add_argument("text")
@@ -819,7 +822,9 @@ def main(argv=None) -> None:
                              "wait": a.wait})
         elif a.action == "equip":
             out = call(f"/api/client/sessions/{a.session}/equip", method="POST",
-                       body={"slot": a.slot, "bag": a.bag, "to": a.to})
+                       body={"slot": a.slot, "bag": a.bag, "to": a.to, "item": a.item})
+        elif a.action == "bags":
+            out = call(f"/api/client/sessions/{a.session}/bags")
         elif a.action == "guild":
             out = call(f"/api/remote/{a.session}/guild", method="POST", body={"text": a.text, "officer": a.officer})
         elif a.action == "calendar":
