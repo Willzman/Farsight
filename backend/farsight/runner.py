@@ -38,7 +38,7 @@ NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "follow", "vehicle",
               "gossip",
               "quest", "cast", "equip", "hurt",
-              "wait", "check", "sleep", "combatlog", "save", "restore", "group")
+              "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
@@ -335,6 +335,10 @@ class Runner:
         else:
             sid, s = await hc._gm_session(ctx["realm"], ctx["actor"])
             ctx["sid"], ctx["char"] = sid, s["world"].character.name
+        try:
+            ctx.setdefault("chat0", {})[ctx["sid"]] = self._world(ctx).event_count()
+        except Exception:  # noqa: BLE001
+            pass
         # quests the test expects to see rewarded that already are (a shared character, an older save): a check
         # then only passes on a turn-in made in this run (#19)
         want = {int(st["quest"]["id"]) for st in sc.get("steps", []) if isinstance(st, dict) and st.get("do") == "check"
@@ -584,6 +588,63 @@ class Runner:
             if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
                 raise StepFail(f"no GM output containing {st['expect_output']!r}: {res['output'][:5]}")
             return out
+        if do == "offline":
+            # {"do": "offline", "gm": "character level {char} 45"}: log the test character out, run console (RA)
+            # commands on it while it is offline, log it back in (#15; bugs that only show after offline changes)
+            name = ctx["char"]
+            sid = ctx["sid"]
+            await hc.logout(sid, actor)
+            for _ in range(60):
+                r = await asyncio.to_thread(self.fs.names.query, self.cfg.realms[realm].characters_db,
+                                            "SELECT online FROM characters WHERE name = %s", (name,))
+                if r and not r[0]["online"]:
+                    break
+                await asyncio.sleep(0.5)
+            else:
+                raise StepError(f"{name} did not go offline")
+            cmds = st.get("gm") or st.get("cmds") or []
+            outs = []
+            for c in ([cmds] if isinstance(cmds, str) else cmds):
+                res = await asyncio.to_thread(self.fs.commands.run, actor, realm,
+                                              str(c).lstrip(".").replace("{char}", name), True, "test")
+                outs.append({k: res.get(k) for k in ("ok", "output", "error") if k in res})
+                if res.get("error") and not st.get("allow_fail"):
+                    raise StepFail(f"offline command {c!r}: {res.get('error')}")
+            await asyncio.sleep(float(st.get("wait", 1)))
+            await hc.enter(sid, actor, name)
+            return {"commands": outs, "relogged": True}
+        if do == "wait_chat":
+            # {"do": "wait_chat", "entry": 1286 | "sender": "Edna Mullby", "contains": "Greetings", "to_me": true,
+            #  "timeout": 90}: an NPC chat line during the run; to_me: addressed to the test character (#14)
+            w = self._world(ctx)
+            me = w.character.guid & 0xFFFFFFFF
+            n0 = ctx.get("chat0", {}).get(ctx["sid"], 0)     # lines since the test began on this session
+            t_end = time.monotonic() + float(st.get("timeout", 60))
+            seen = []
+            while True:
+                for e in w.events_since(n0):
+                    if e.kind != "chat":
+                        continue
+                    d = e.data
+                    ent = (int(d.get("sender_full_guid", 0)) >> 32) & 0xFFFFF
+                    if st.get("entry") and ent != int(st["entry"]):
+                        continue
+                    if st.get("sender") and str(d.get("sender", "")).lower() != str(st["sender"]).lower():
+                        continue
+                    seen.append(d)
+                    if st.get("contains") and str(st["contains"]).lower() not in str(d.get("text", "")).lower():
+                        continue
+                    if st.get("to_me"):
+                        rg = int(d.get("receiver_guid") or 0)
+                        named = w.character.name.lower() in str(d.get("text", "")).lower()
+                        if rg != me and not named:
+                            raise StepFail(f"chat line from {d.get('sender')} not addressed to {w.character.name} "
+                                           f"(receiver_guid {rg}): {str(d.get('text'))[:120]!r}")
+                    return {"line": {k: d.get(k) for k in ("type", "sender", "text", "receiver", "receiver_guid")}}
+                if time.monotonic() >= t_end:
+                    raise StepFail(f"no matching chat line in {st.get('timeout', 60)} s"
+                                   + (f"; lines from that sender: {[x.get('text') for x in seen][:3]}" if seen else ""))
+                await asyncio.sleep(0.5)
         if do == "cmd":
             res = await asyncio.to_thread(self.fs.commands.run, actor, realm, str(st["command"]), True, "test")
             if st.get("expect_output") and st["expect_output"].lower() not in json.dumps(res).lower():

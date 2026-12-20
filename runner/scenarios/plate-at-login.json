@@ -1,0 +1,14 @@
+{
+  "name": "plate-at-login",
+  "description": "A warrior levelled from 30 to 45 while offline (.character level) knows Plate Mail (750) at the next login (SkyFire_548 #642, PR #809). Uses the offline step (Farsight #15).",
+  "tags": ["class", "offline", "smoke"],
+  "prs": [809],
+  "covers": [{"kind": "spell", "id": 750}],
+  "character": {"name": "Fqplatewarr", "race": 1, "class": 1, "level": 30, "restore": "qbase", "baseline": true},
+  "steps": [
+    {"do": "wait", "state": {"online": true}, "timeout": 15},
+    {"do": "offline", "gm": "character level {char} 45"},
+    {"do": "wait", "state": {"online": true, "level": 45}, "timeout": 20},
+    {"do": "check", "knows": [750]}
+  ]
+}

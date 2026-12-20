@@ -1,0 +1,13 @@
+{
+  "name": "chat-edna-greeting",
+  "description": "Edna Mullby (1286, Stormwind Trade District) greets a character who comes near, with the line addressed to that character (SkyFire_548 #599, PR #810). Uses the wait_chat step (Farsight #14).",
+  "tags": ["chat", "npc"],
+  "prs": [810],
+  "covers": [{"kind": "npc", "id": 1286}],
+  "character": "Fsquest",
+  "steps": [
+    {"do": "gm", "command": "go xyz -8835.0 590.0 93.5 0", "wait": 3},
+    {"do": "gm", "command": "go xyz -8823.5 600.0 95.6 0", "wait": 1},
+    {"do": "wait_chat", "entry": 1286, "to_me": true, "timeout": 90}
+  ]
+}
