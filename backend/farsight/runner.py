@@ -1177,11 +1177,22 @@ class Runner:
                 raise StepFail(f"not in the group: {missing} (members: {names})")
         if "item" in st:
             it = st["item"]
-            rows = await asyncio.to_thread(
-                self.fs.armory.q, self.cfg.realms[realm].characters_db,
-                "SELECT COALESCE(SUM(ii.count),0) AS n FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
-                "JOIN characters c ON c.guid = ci.guid WHERE c.name = %s AND ii.itemEntry = %s", (char, int(it["id"])))
-            n = int(rows[0]["n"]) if rows else 0
+            want_n = int(it.get("at_least", 1))
+            n = 0
+            for attempt in range(40):
+                # bags are read as last saved: save from the console (a character's own .save is skipped
+                # within 20 s of its last save), then give the save a moment to reach the DB
+                if attempt == 1:
+                    await asyncio.to_thread(self.fs.commands.run, ctx["actor"], realm, "saveall", True, "test")
+                if attempt:
+                    await asyncio.sleep(0.5)
+                rows = await asyncio.to_thread(
+                    self.fs.armory.q, self.cfg.realms[realm].characters_db,
+                    "SELECT COALESCE(SUM(ii.count),0) AS n FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item "
+                    "JOIN characters c ON c.guid = ci.guid WHERE c.name = %s AND ii.itemEntry = %s", (char, int(it["id"])))
+                n = int(rows[0]["n"]) if rows else 0
+                if n >= want_n:
+                    break
             out["item"] = {"id": int(it["id"]), "count": n, "note": "as last saved"}
             if n < int(it.get("at_least", 1)):
                 raise StepFail(f"{char} has {n} of item {it['id']} (as last saved), expected at least {it.get('at_least', 1)}")
