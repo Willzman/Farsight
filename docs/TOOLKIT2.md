@@ -122,6 +122,21 @@ DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout
 - Damage a spell does to its caster (Hellfire) isn't compared; what it triggers each tick (Hellfire Effect)
   is, under `ratio["triggered <id>"]`. The cooldown-end probe puts combo points back before each probe.
 - Not done yet: proc checks (Farsight issue #7 stays open for them).
+- **Live stats (2026-12-20).** Attack power, spell power (per school; healing power for heals), crit and
+  haste come from mod-farsight `GET /v1/player` (fork PR #833), with buffs and multipliers; the saved
+  `character_stats` row is the fallback (`stats.note` says which).
+- **Target setup (#10, 2026-12-20).** When the first cast says what the target lacks, the audit gives it
+  and casts again (fork PR #833, mod-farsight-remote, DEV):
+  - `target_aurastate`: Swiftmend and Conflagrate cast their partner spell first (Rejuvenation, Immolate;
+    `PREP_SPELL`); the "target below 20%/35%" spells (Execute, Hammer of Wrath, Kill Shot) get the dummy
+    at 15% before every cast (`.fstest health 15`: the dummy's 2 HP maximum is raised to 1,000,000; it goes
+    back to full 5 s after its last hit).
+  - `bad_targets` heals (Binding Heal): a friendly dummy at 50% (`.fstest dummy friend 1 50`, despawns after
+    3 min, a new one after 150 s), cast at by guid.
+  - Area spells (an effect with a radius: Frost Nova, Thunder Clap) hit both Stormwind dummies: each hit of
+    a multi-target line without crits counts as one hit (they were `no_data` before).
+  - Each record lists what was done in `target_setup`. Ground-targeted spells (Rain of Fire, Blizzard) are
+    still not cast (no ground target yet).
 
 Results 2026-12-14 (DEV, `port/training-dummy-dots`): hunter Marksmanship: Arcane Shot 0.96, Aimed Shot
 1.05, Steady Shot 1.02, Scatter Shot 1.19, Chimera Shot 1.67 (in the band, but higher than the other shots;
