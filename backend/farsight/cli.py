@@ -280,6 +280,8 @@ def main(argv=None) -> None:
                    help="reward the chain's earlier quests and teleport to the starter first (test bots)")
     p.add_argument("--no-prep", dest="prep", action="store_false")
     p.add_argument("--keep", action="store_true", help="keep a test bot created for the test")
+    p.add_argument("--level", type=int, help="at least this level (a new test bot is made at it; a test bot below "
+                   "it is levelled up)")
     p.add_argument("--timeout", type=float, default=1800, help="seconds per quest")
     p.add_argument("--no-wait", action="store_true", help="return the job at once")
     p.add_argument("--quest", type=int)
@@ -698,7 +700,7 @@ def main(argv=None) -> None:
             if not a.quests:
                 die("bots test needs quest ids")
             body = {"quests": a.quests, "bot": a.bot, "race": a.race, "class": a.cls, "prep": a.prep,
-                    "keep": a.keep or None, "timeout": a.timeout}
+                    "keep": a.keep or None, "timeout": a.timeout, "level": a.level}
             job = call(f"/api/{a.realm}/bots/test", method="POST", body=body, timeout=120)["job"]
             if not a.no_wait:
                 while job.get("status") == "running":

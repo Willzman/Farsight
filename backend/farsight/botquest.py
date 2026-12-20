@@ -21,6 +21,8 @@ HORDE = {"orc", "undead", "forsaken", "tauren", "troll", "goblin", "bloodelf"}
 RACES = {1: "human", 2: "orc", 3: "dwarf", 4: "nightelf", 5: "undead", 6: "tauren", 7: "gnome", 8: "troll",
          9: "goblin", 10: "bloodelf", 11: "draenei", 22: "worgen", 24: "pandaren", 25: "pandaren", 26: "pandaren"}
 OUTCOME = {"PASS": "pass", "FAIL": "fail", "SKIPPED": "skipped"}
+CLASSES = {"warrior": 1, "paladin": 2, "hunter": 3, "rogue": 4, "priest": 5, "deathknight": 6, "shaman": 7,
+           "mage": 8, "warlock": 9, "monk": 10, "druid": 11}
 
 
 class BotQuestError(Exception):
@@ -102,8 +104,9 @@ class BotQuests:
         race = race.lower()
         if race == "forsaken":
             race = "undead"
+        want_cls = CLASSES.get((cls or "").lower())
         for b in self.test_bots(realm):
-            if b["race_name"] != race:
+            if b["race_name"] != race or (want_cls and int(b["class"]) != want_cls):
                 continue
             if int(b["online"]):
                 return str(b["name"]), False
@@ -123,12 +126,12 @@ class BotQuests:
     # ------------------------------------------------------------------ one test
     def run(self, actor: str, realm: str, quest: int, bot: str | None = None, race: str | None = None,
             cls: str | None = None, prep: bool | None = None, timeout: float = 1800, keep: bool = False,
-            progress=None) -> dict:
+            level: int | None = None, progress=None) -> dict:
         """Queue one bot quest test and wait for its result row."""
         t0 = time.time()
         created = False
         if race and not bot:
-            bot, created = self.bot_for_race(actor, realm, race, self._quest_level(quest), cls)
+            bot, created = self.bot_for_race(actor, realm, race, max(level or 0, self._quest_level(quest)), cls)
         elif bot:
             # a test bot only logs in when told (after a restart they are all offline)
             for b in self.test_bots(realm):
@@ -137,6 +140,12 @@ class BotQuests:
                     bot = self._wait_online(realm, int(b["guid"]))
         if prep is None:
             prep = bool(race)
+        if level and bot:
+            # a quest the bot can play at its level but not survive (Gilneas' worgen packs at level 5, which players
+            # fight with the guards): a few levels more (prep only raises it to the quest's minimum)
+            for b in self.test_bots(realm):
+                if str(b["name"]).lower() == bot.lower() and int(b["level"]) < int(level):
+                    self._ra(actor, realm, f"character level {b['name']} {int(level)}")
         since = self.last_id(realm)
         cmd = f"playerbots test quest {quest}" + (f" {bot}" if bot else "") + (" prep" if prep and bot else "")
         out = self._ra(actor, realm, cmd)

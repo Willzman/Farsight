@@ -1,9 +1,25 @@
 {
   "name": "bot-quest-14204",
-  "description": "Playerbots quest test (#17, SkyFire_548#273): a worgen test bot, prepared partway through the chain, plays From the Shadows (Gilneas): the Gilnean Mastiff's Attack Lurker reveals the stealthed Bloodfang Lurkers.",
-  "tags": ["bots", "playerbots"],
-  "covers": [{"kind": "quest", "id": 14204}],
+  "description": "Playerbots quest test (#17, SkyFire_548#273): a worgen test bot, prepared partway through the chain, plays From the Shadows (Gilneas): the Gilnean Mastiff's Attack Lurker reveals the stealthed Bloodfang Lurkers. A level 9 warrior: at 5 the bot dies to the worgen packs that players fight with the guards.",
+  "tags": [
+    "bots",
+    "playerbots"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 14204
+    }
+  ],
   "steps": [
-    {"do": "bot_quest", "quest": 14204, "race": "worgen", "prep": true, "timeout": 2100}
+    {
+      "do": "bot_quest",
+      "quest": 14204,
+      "race": "worgen",
+      "prep": true,
+      "timeout": 2100,
+      "class": "warrior",
+      "level": 9
+    }
   ]
 }

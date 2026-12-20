@@ -598,7 +598,7 @@ class Runner:
             try:
                 res = await asyncio.to_thread(self.fs.botquests.run, actor, realm, q, st.get("bot"), st.get("race"),
                                               st.get("class"), st.get("prep"), float(st.get("timeout", 1800)),
-                                              bool(st.get("keep")))
+                                              bool(st.get("keep")), st.get("level"))
             except BotQuestError as e:
                 raise StepError(f"bot quest {q}: {e}") from e
             detail = f"{res.get('step') or ''}: {res.get('message') or ''}".strip(": ")

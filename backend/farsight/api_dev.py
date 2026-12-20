@@ -256,7 +256,7 @@ def register(app, ctx, require_admin) -> None:
         from .botquest import BotQuestError
         b = await body(request)
         quests = [int(q) for q in (b.get("quests") or [])]
-        opts = {k: b[k] for k in ("bot", "race", "cls", "prep", "keep") if b.get(k) is not None}
+        opts = {k: b[k] for k in ("bot", "race", "cls", "prep", "keep", "level") if b.get(k) is not None}
         if b.get("class"):
             opts["cls"] = b["class"]
         opts["timeout"] = float(b.get("timeout") or 1800)
