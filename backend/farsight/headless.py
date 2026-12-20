@@ -926,6 +926,16 @@ class HeadlessClients:
         self.store.audit(actor, "client_quest_accept_item", {"session": sid, "quest": quest, "result": res["result"]})
         return {**res, "from_item": item_low}
 
+    async def item_pos_wait(self, realm: str, char_guid: int, entry: int, timeout: float = 15.0) -> dict | None:
+        """_item_pos after a .save: the save reaches the DB in the background, sometimes seconds later on a
+        busy server, so poll for the row instead of reading once."""
+        t_end = time.monotonic() + timeout
+        while True:
+            pos = await asyncio.to_thread(self._item_pos, realm, char_guid, entry)
+            if pos or time.monotonic() >= t_end:
+                return pos
+            await asyncio.sleep(0.5)
+
     def _item_pos(self, realm: str, char_guid: int, entry: int) -> dict | None:
         """Where an item of `entry` is in the bags, as CMSG_USE_ITEM addresses it: backpack items are bag 255,
         slot 23-38; items in an equipped bag are bag 19-22 (the bag's own slot), slot 0-35. Saved data: .save first."""
@@ -954,7 +964,7 @@ class HeadlessClients:
             await actions.gm(w, "save", 1.0)
         except WorldError as e:
             raise ClientError(str(e)) from e
-        pos = await asyncio.to_thread(self._item_pos, s["realm"], cg, entry)
+        pos = await self.item_pos_wait(s["realm"], cg, entry)
         if not pos:
             raise ClientError(f"item {entry} is not in {w.character.name}'s backpack or bags")
         spell = int(pos["spellid_1"] or pos["spellid_2"] or 0)

@@ -335,6 +335,17 @@ class Runner:
         else:
             sid, s = await hc._gm_session(ctx["realm"], ctx["actor"])
             ctx["sid"], ctx["char"] = sid, s["world"].character.name
+        # quests the test expects to see rewarded that already are (a shared character, an older save): a check
+        # then only passes on a turn-in made in this run (#19)
+        want = {int(st["quest"]["id"]) for st in sc.get("steps", []) if isinstance(st, dict) and st.get("do") == "check"
+                and isinstance(st.get("quest"), dict) and "rewarded" in (st["quest"].get("status") if isinstance(
+                    st["quest"].get("status"), list) else [st["quest"].get("status")])}
+        if want and ctx.get("char"):
+            rows = await asyncio.to_thread(
+                self.fs.armory.q, self.cfg.realms[ctx["realm"]].characters_db,
+                "SELECT r.quest FROM character_queststatus_rewarded r JOIN characters c ON c.guid = r.guid "
+                "WHERE c.name = %s AND r.quest IN (" + ",".join(["%s"] * len(want)) + ")", (ctx["char"], *sorted(want)))
+            ctx["rewarded_at_start"] = {int(r["quest"]) for r in rows}
 
     def group_of(self, realm: str, character: str) -> dict:
         """A character's party from the live feed (each player's group id; SkyFire keeps groups in memory only)."""
@@ -661,7 +672,7 @@ class Runner:
             # the copy in the backpack or a bag (an owner match alone can find one in the mail or bank, or a
             # stale row, which the server ignores without a word)
             w = self._world(ctx)
-            pos = await asyncio.to_thread(hc._item_pos, realm, w.character.guid & 0xFFFFFFFF, int(st["item"]))
+            pos = await hc.item_pos_wait(realm, w.character.guid & 0xFFFFFFFF, int(st["item"]))
             if not pos:
                 raise StepFail(f"item {st['item']} is not in {ctx['char']}'s bags")
             res = await hc.quest_from_item(ctx["sid"], actor, int(pos["item_low"]), int(st["quest"]))
@@ -674,6 +685,8 @@ class Runner:
                                  int(st.get("reward", 0)))
             if st.get("offer_wait") and st.get("entry"):
                 res = await self._offer_wait(ctx, actor, st, res)
+            if res.get("result") == "rewarded":
+                ctx.setdefault("turned_in", set()).add(int(st["quest"]))
             if not res.get("ok") and not st.get("expect") and not st.get("allow_fail"):
                 raise StepFail(f"quest {st['quest']} {st.get('action', 'accept')}: {res.get('result')}"
                                + (f" (reason {res['code']})" if res.get("code") is not None else ""), res)
@@ -1154,6 +1167,9 @@ class Runner:
                 status = "rewarded" if rows else "none"
                 if rows or "rewarded" not in wants:
                     break
+            if status == "rewarded" and qid in ctx.get("rewarded_at_start", set()) and qid not in ctx.get("turned_in", set()):
+                # the row was there before the test began (#19): this run didn't turn the quest in
+                status = "rewarded before the test"
             out["quest"] = {"id": qid, "status": status}
             if status not in wants:
                 raise StepFail(f"quest {qid} is {status}, expected {' or '.join(wants)}")
