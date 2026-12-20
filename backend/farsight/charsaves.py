@@ -201,21 +201,29 @@ class CharSaves:
                         raise SaveError(f"character erase: {out.strip()[:200]}")
                     # the erase is committed in the background: until its row is gone, pdump load
                     # refuses the guid ("Character guid N in use!")
-                    for _ in range(40):
-                        if not await asyncio.to_thread(self._guid_owner, realm, int(r["guid"])):
+                    # the erase is committed in the background, and the kicked character can stay in the
+                    # world a while: until both are gone, pdump load refuses the guid ("Character guid N in
+                    # use!") and a load under a new guid would make a second character of the same name
+                    for _ in range(120):
+                        if not await asyncio.to_thread(self._row, realm, meta["name"]):
                             break
                         await asyncio.sleep(0.25)
+                    else:
+                        raise SaveError(f"{meta['name']} was still there 30 s after character erase")
                 account = meta["account"]
                 load = f"pdump load {tmp} {account} {meta['name']}" + (f" {guid}" if guid else "")
                 out = await asyncio.to_thread(self._ra, actor, realm, load)
-                for attempt in range(3):
+                for attempt in range(15):
                     if not guid or "in use" not in out.lower():
                         break
-                    if attempt < 2:
-                        await asyncio.sleep(1)
-                    else:
-                        guid = 0      # still taken: load under a new guid (the save's metadata follows below)
-                        load = f"pdump load {tmp} {account} {meta['name']}"
+                    await asyncio.sleep(2)
+                    if attempt == 14:
+                        owner = await asyncio.to_thread(self._guid_owner, realm, guid)
+                        if owner and owner.lower() != meta["name"].lower():
+                            guid = 0      # another character has it: load under a new guid
+                            load = f"pdump load {tmp} {account} {meta['name']}"
+                        else:
+                            raise SaveError(f"pdump load: guid {guid} still in use 30 s after the erase")
                     out = await asyncio.to_thread(self._ra, actor, realm, load)
                 if "max amount" in out.lower():
                     # the account is full: make room by erasing another saved quest-test character there
