@@ -1139,11 +1139,14 @@ class Runner:
                 if status in wants or "rewarded" in wants or attempt == 3:
                     break
                 await asyncio.sleep(1)
-            for attempt in range(2 if status == "none" else 0):
+            for attempt in range(12 if status == "none" else 0):
                 # rewarded quests leave the live feed and reach the DB only when the character is saved:
-                # without a save the check read an older row (or none, on a freshly restored character)
-                if attempt and "rewarded" in wants and ctx.get("char"):
-                    await self.fs.headless.gm(realm, ctx["actor"], "save", 0, ctx["char"], 1.5)
+                # without a save the check read an older row (or none, on a freshly restored character).
+                # A character's own .save is skipped within 20 s of its last save, so save from the console
+                if attempt == 1 and "rewarded" in wants:
+                    await asyncio.to_thread(self.fs.commands.run, ctx["actor"], realm, "saveall", True, "test")
+                if attempt:
+                    await asyncio.sleep(0.5)
                 rows = await asyncio.to_thread(
                     self.fs.armory.q, self.cfg.realms[realm].characters_db,
                     "SELECT 1 FROM character_queststatus_rewarded r JOIN characters c ON c.guid = r.guid "
