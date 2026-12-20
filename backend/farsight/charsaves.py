@@ -199,9 +199,24 @@ class CharSaves:
                     out = await asyncio.to_thread(self._ra, actor, realm, f"character erase {meta['name']}")
                     if "deleted" not in out.lower():
                         raise SaveError(f"character erase: {out.strip()[:200]}")
+                    # the erase is committed in the background: until its row is gone, pdump load
+                    # refuses the guid ("Character guid N in use!")
+                    for _ in range(40):
+                        if not await asyncio.to_thread(self._guid_owner, realm, int(r["guid"])):
+                            break
+                        await asyncio.sleep(0.25)
                 account = meta["account"]
                 load = f"pdump load {tmp} {account} {meta['name']}" + (f" {guid}" if guid else "")
                 out = await asyncio.to_thread(self._ra, actor, realm, load)
+                for attempt in range(3):
+                    if not guid or "in use" not in out.lower():
+                        break
+                    if attempt < 2:
+                        await asyncio.sleep(1)
+                    else:
+                        guid = 0      # still taken: load under a new guid (the save's metadata follows below)
+                        load = f"pdump load {tmp} {account} {meta['name']}"
+                    out = await asyncio.to_thread(self._ra, actor, realm, load)
                 if "max amount" in out.lower():
                     # the account is full: make room by erasing another saved quest-test character there
                     gone = await asyncio.to_thread(self._evict_sync, actor, realm, [meta["username"]])
