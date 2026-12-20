@@ -1104,7 +1104,7 @@ class SpellAudit:
                      for t in str(line).split(":", 1)[1].split() if t.isdigit()]
             if guids:
                 rec["friend_guid"], rec["friend_t"] = guids[0], time.monotonic()
-                rec.setdefault("target_setup", []).append("friendly dummy at 50% health")
+                rec.setdefault("target_setup", []).append("friendly dummy")
             else:
                 rec["friend"] = False
                 rec.setdefault("target_setup", []).append(f"no friendly dummy: {out}")

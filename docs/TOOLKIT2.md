@@ -131,10 +131,12 @@ DEV needs `PlayerSave.Stats.MinLevel = 1` and `PlayerSave.Stats.SaveOnlyOnLogout
     `PREP_SPELL`); the "target below 20%/35%" spells (Execute, Hammer of Wrath, Kill Shot) get the dummy
     at 15% before every cast (`.fstest health 15`: the dummy's 2 HP maximum is raised to 1,000,000; it goes
     back to full 5 s after its last hit).
-  - `bad_targets` heals (Binding Heal): a friendly dummy at 50% (`.fstest dummy friend 1 50`, despawns after
+  - `bad_targets` heals (Binding Heal): a friendly dummy (`.fstest dummy friend`, under PvP rules like a pet so it can be healed; overhealing counts; despawns after
     3 min, a new one after 150 s), cast at by guid.
   - Area spells (an effect with a radius: Frost Nova, Thunder Clap) hit both Stormwind dummies: each hit of
-    a multi-target line without crits counts as one hit (they were `no_data` before).
+    a multi-target line without crits counts as one hit, and with one crit the others do (the crit is the
+    line's max; Frost Nova shatters). They were `no_data` before. Checked 2026-12-20: Execute 1.00, Thunder
+    Clap 1.67, Hammer of Wrath 0.73, Swiftmend 1.24 (all checks pass), Binding Heal 1.03, Frost Nova 1.00.
   - Each record lists what was done in `target_setup`. Ground-targeted spells (Rain of Fire, Blizzard) are
     still not cast (no ground target yet).
 
