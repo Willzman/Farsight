@@ -323,6 +323,9 @@ def main(argv=None) -> None:
                    "(sweep realm: a copy of them)")
     t.add_argument("--on-dev", action="store_true", help="run on DEV even when there is a sweep realm")
     t.add_argument("--tag", action="append", help="only scenarios with this tag (repeatable)")
+    t.add_argument("--scenario", action="append", help="only these scenarios, nightly or generated (repeatable)")
+    t.add_argument("--from-nightly", type=int, metavar="SWEEP", help="only the tests that nightly sweep SWEEP's "
+                   "report lists as changed")
     t.add_argument("--confirm", action="store_true", help="needed when a snapshot is restored on DEV")
     t = tsub.add_parser("sweep-resume", help="carry on an interrupted sweep (tests finished on this build are skipped; "
                         "sweeps stopped by a Farsight restart resume by themselves)")
@@ -718,6 +721,12 @@ def main(argv=None) -> None:
             out = call(f"/api/tests/runs/{a.run}")
         elif a.action == "sweep":
             b = {"confirm": a.confirm, "tags": a.tag, "on_dev": a.on_dev}
+            names = list(a.scenario or [])
+            if a.from_nightly:
+                rep = call(f"/api/tests/nightly/{a.from_nightly}", timeout=60)
+                names += [c["scenario"] for c in (rep.get("data", rep) or {}).get("scenarios_changed", [])]
+            if names:
+                b["scenarios"] = names
             if a.no_restore:
                 b["baseline"] = None
             elif a.baseline:

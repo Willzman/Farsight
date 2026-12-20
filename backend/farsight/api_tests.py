@@ -75,7 +75,7 @@ def register(app, ctx, require_admin) -> None:
     # ---------------- sweeps ----------------
     @app.post("/api/{realm}/tests/sweep")
     async def sweep(realm: str, request: Request, actor: str = Depends(require_admin)):
-        """Body: {"baseline": "<snapshot>" or null, "tags": [...], "on_dev": bool}. Asked of DEV, the sweep runs on
+        """Body: {"baseline": "<snapshot>" or null, "tags": [...], "scenarios": [names], "on_dev": bool}. Asked of DEV, the sweep runs on
         the sweep realm ([runner] sweep_realm) when there is one, unless on_dev: DEV is then only read. On DEV, a
         baseline restore restarts the DEV realm."""
         b = await body(request)
@@ -88,7 +88,9 @@ def register(app, ctx, require_admin) -> None:
                        + ("; DEV is put back as it was afterwards, with a second restart" if ctx.cfg.sweep_put_back else "")
                        + "); pass confirm=true, or baseline=null")
         tags = b.get("tags")
-        return env({'realm': realm}, await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None)))
+        names = b.get("scenarios")
+        return env({'realm': realm}, await guard(rn.sweep(actor, realm, baseline, tags if isinstance(tags, list) else None,
+                                                          names=[str(n) for n in names] if isinstance(names, list) else None)))
 
     @app.post("/api/{realm}/tests/sweeps/{sid}/resume")
     async def sweep_resume(realm: str, sid: int, actor: str = Depends(require_admin)):

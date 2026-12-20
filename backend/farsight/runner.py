@@ -1304,7 +1304,7 @@ class Runner:
         return out
 
     async def sweep(self, actor: str, realm: str, baseline: str | None = None, tags: list[str] | None = None,
-                    scheduled: bool = False) -> dict:
+                    scheduled: bool = False, names: list[str] | None = None) -> dict:
         """Restore the baseline DEV snapshot (if any), wait for the realm, then run the scenarios one by one.
         On the sweep realm ([runner] sweep_realm), the baseline goes into its own characters DB instead, with a
         fresh copy of DEV's world DB, and DEV is left alone."""
@@ -1316,12 +1316,21 @@ class Runner:
                 pre_notes.append(f"only {free} MB of RAM free (sweep realm needs {self.cfg.sweep_min_free_mb}): "
                                  f"swept on {self.cfg.devtools_realm} instead")
                 realm = self.cfg.devtools_realm
-        scenarios = self.sweep_scenarios(tags)
+        if names:
+            # a hand-picked list (e.g. the tests a nightly report changed), nightly or generated
+            known = set(self._names())
+            missing = [n for n in names if n not in known]
+            if missing:
+                raise LookupError(f"no such scenario(s): {missing[:10]}")
+            scenarios = [self.scenario(n) for n in dict.fromkeys(names)]
+        else:
+            scenarios = self.sweep_scenarios(tags)
         if not scenarios:
             raise LookupError("no scenarios to sweep")
         if self.lock.locked() and not scheduled:
             raise RuntimeError("a test is running; try again when it's done")
-        plan = {"scenarios": [s["name"] for s in scenarios], "baseline": baseline or None, "tags": tags}
+        plan = {"scenarios": [s["name"] for s in scenarios], "baseline": baseline or None, "tags": tags,
+                "picked": bool(names)}
         sid = self.store.exec("INSERT INTO sweeps(realm,actor,t_start,status,plan,notes) VALUES(?,?,?,?,?,?)",
                               (realm, actor, now_ms(), "running", json.dumps(plan), json.dumps(pre_notes)))
         asyncio.create_task(self._sweep(sid, actor, realm, baseline, scenarios, pre_notes), name=f"sweep-{sid}")
