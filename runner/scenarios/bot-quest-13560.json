@@ -1,0 +1,9 @@
+{
+  "name": "bot-quest-13560",
+  "description": "Playerbots quest test (#17, SkyFire_548#273): a nightelf test bot, prepared partway through the chain, plays An Ocean Not So Deep (Darkshore): kill Greymist Tidehunters for the SmartAI death credit, then hand in (the bags-full hand-in, mod-tester-playerbots#4).",
+  "tags": ["bots", "playerbots"],
+  "covers": [{"kind": "quest", "id": 13560}],
+  "steps": [
+    {"do": "bot_quest", "quest": 13560, "race": "nightelf", "prep": true, "timeout": 2100}
+  ]
+}

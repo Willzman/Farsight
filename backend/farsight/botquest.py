@@ -129,6 +129,12 @@ class BotQuests:
         created = False
         if race and not bot:
             bot, created = self.bot_for_race(actor, realm, race, self._quest_level(quest), cls)
+        elif bot:
+            # a test bot only logs in when told (after a restart they are all offline)
+            for b in self.test_bots(realm):
+                if str(b["name"]).lower() == bot.lower() and not int(b["online"]):
+                    self._ra(actor, realm, f"playerbots testbot login {b['name']}")
+                    bot = self._wait_online(realm, int(b["guid"]))
         if prep is None:
             prep = bool(race)
         since = self.last_id(realm)

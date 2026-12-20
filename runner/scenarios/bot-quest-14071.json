@@ -1,0 +1,9 @@
+{
+  "name": "bot-quest-14071",
+  "description": "Playerbots quest test (#17, SkyFire_548#273): a goblin test bot, prepared partway through the chain, plays Rolling with my Homies (Kezan): use the Keys to the Hot Rod, drive and pick up the three homies.",
+  "tags": ["bots", "playerbots"],
+  "covers": [{"kind": "quest", "id": 14071}],
+  "steps": [
+    {"do": "bot_quest", "quest": 14071, "race": "goblin", "prep": true, "timeout": 2100}
+  ]
+}
