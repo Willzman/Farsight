@@ -1139,7 +1139,7 @@ class Runner:
                 if status in wants or "rewarded" in wants or attempt == 3:
                     break
                 await asyncio.sleep(1)
-            for attempt in range(12 if status == "none" else 0):
+            for attempt in range(40 if status == "none" else 0):
                 # rewarded quests leave the live feed and reach the DB only when the character is saved:
                 # without a save the check read an older row (or none, on a freshly restored character).
                 # A character's own .save is skipped within 20 s of its last save, so save from the console
