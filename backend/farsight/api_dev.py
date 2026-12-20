@@ -222,6 +222,20 @@ def register(app, ctx, require_admin) -> None:
             out["findings"] = [f for f in out["findings"] if f["verdict"] == verdict]
         return {**env(ctx.cfg.devtools_realm), **out}
 
+    @app.get("/api/dev/gaps")
+    async def gaps(only: str | None = None, ids: bool = False, save: bool = True, _: str = Depends(require_admin)):
+        """Re-measure the SkyFire_548 gap issues (quests, scripts, loot, sai) on the DEV world DB: counts, split,
+        change since the last run (stored), ids with ids=true. only: comma-separated gaps."""
+        sel = [g.strip() for g in only.split(",") if g.strip()] if only else None
+        if sel and any(g not in ("quests", "scripts", "loot", "sai") for g in sel):
+            raise HTTPException(400, "only: quests, scripts, loot, sai")
+        return {**env(ctx.cfg.devtools_realm), **await asyncio.to_thread(ctx.gaps.run, sel, ids, save)}
+
+    @app.get("/api/dev/gaps/history")
+    async def gaps_history(gap: str | None = None, limit: int = 20, _: str = Depends(require_admin)):
+        """Earlier `gaps` runs: counts and split per gap, newest first."""
+        return {**env(ctx.cfg.devtools_realm), "runs": await asyncio.to_thread(ctx.gaps.history, gap, limit)}
+
     @app.get("/api/dev/questgen-job")
     async def questgen_job(full: bool = False, _: str = Depends(require_admin)):
         """The background regeneration: progress, per-zone counts (full=true: every quest's result)."""

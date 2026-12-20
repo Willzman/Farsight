@@ -9,7 +9,8 @@ After the nightly scenarios, the scheduled sweep
 Then it writes a report with only the differences: scenarios and quest tests that now fail or now pass, and per
 audited spell a verdict that changed, a flag that is new or gone, a ratio that moved by 0.1 or more, or a cost,
 duration, tick or cooldown check that changed. It is kept in data_dir/nightly/<sweep>.json and raised as an alert
-when anything changed.
+when anything changed. Once a week ([gaps] weekly_days) it also re-measures the gap issues (gaps.py) and adds
+the counts as `gaps` (with a one-line `gaps` in the report list).
 """
 from __future__ import annotations
 
@@ -94,6 +95,10 @@ class Nightly:
                 done["audits"].append(a["id"])
             except Exception as e:  # noqa: BLE001
                 notes.append(f"audit {char} {spec}: {e}")
+        try:   # once a week: re-measure the gap issues (farsight gaps), a line in the report
+            done["gaps"] = await asyncio.to_thread(self.fs.gaps.weekly)
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"gaps: {e}")
         notes.append(f"nightly: {len(done['quests'])} quest tests, audits {done['audits']}")
         return done
 
@@ -137,6 +142,7 @@ class Nightly:
                "counts": {k: sum(1 for x in scen if x["kind"] == k) for k in
                           ("fixed", "regressed", "test_error", "changed", "new_failure", "flaky")},
                "scenarios_changed": scen, "audits_changed": audits,
+               **({"gaps": done["gaps"]} if done.get("gaps") else {}),
                "changed": bool(scen or audits)}
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / f"{sid}.json").write_text(json.dumps(rep), encoding="utf-8")
@@ -224,5 +230,6 @@ class Nightly:
                 continue
             out.append({"sweep": r["sweep"], "t": r["t"], "changed": r["changed"], "runs": r["runs"],
                         "scenarios_changed": len(r["scenarios_changed"]),
-                        "audit_spells_changed": sum(len(x["spells"]) for x in r["audits_changed"])})
+                        "audit_spells_changed": sum(len(x["spells"]) for x in r["audits_changed"])}
+                       | ({"gaps": r["gaps"]["line"]} if r.get("gaps") else {}))
         return out

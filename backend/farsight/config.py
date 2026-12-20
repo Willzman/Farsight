@@ -109,6 +109,7 @@ class Config:
     nightly_audits: list[str] = field(default_factory=list)   # characters audited nightly, one spec a night each
     nightly_max_minutes: int = 240    # stop adding quest tests and audits after this
     nightly_wait_minutes: int = 120   # wait this long for a DEV realm that is down (build, restart) before skipping
+    gaps: dict = field(default_factory=dict)  # [gaps]: paths for `farsight gaps` (defaults in gaps.py)
 
     def test_realm(self, realm: str) -> bool:
         """DEV, or the sweep realm: realms where tests, test sessions and GM commands may run."""
@@ -238,4 +239,5 @@ def load(path: str | None = None) -> Config:
         feedback_conf=str(Path(raw.get("feedback", {}).get("conf", "")).expanduser()) if raw.get("feedback", {}).get("conf") else "",
         feedback_files_dir=str(Path(raw.get("feedback", {}).get("files_dir", "~/skyfire/feedback/files")).expanduser()),
         combat_max_seconds=int(raw.get("runner", {}).get("combat_max_seconds", 900)),
+        gaps=dict(raw.get("gaps", {})),
     )
