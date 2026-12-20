@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import logging
 import math
 import os
 import re
@@ -23,6 +24,8 @@ try:
 except ImportError:  # the client package is installed by deploy/update.sh
     WorldSession = None  # type: ignore
 
+
+log = logging.getLogger("farsight.headless")
 
 class ClientError(Exception):
     pass
@@ -181,6 +184,21 @@ class HeadlessClients:
         finally:
             del pw
 
+    def _online_elsewhere(self, realm: str, user: str) -> list[str]:
+        """Characters of account `user` online on the other test realms (DEV <-> sweep realm), as 'Name@realm'."""
+        out = []
+        for other in {self.cfg.devtools_realm, self.cfg.sweep_realm} - {realm, ""}:
+            if other not in self.cfg.realms:
+                continue
+            try:
+                rows = self.names.query(self.cfg.realms[other].characters_db,
+                                        "SELECT c.name FROM characters c JOIN " + self.cfg.auth_db + ".account a "
+                                        "ON a.id = c.account WHERE a.username = %s AND c.online = 1", (user,))
+            except Exception:  # noqa: BLE001
+                continue
+            out += [f"{x['name']}@{other}" for x in rows]
+        return out
+
     async def _kick_check(self, realm: str, user: str, kick: bool) -> None:
         online = await asyncio.to_thread(self._online_characters, realm, user.upper())
         if online and not kick:
@@ -205,20 +223,31 @@ class HeadlessClients:
                     await self._close(osid, f"needed on {realm}")
                     continue
                 raise ClientError(f"a session for {user.upper()} is already open (a second login would kick it)")
-            try:
-                K, realms = await login(self.cfg.client_auth_host, self.cfg.client_auth_port, user, pw)
-            except AuthError as e:
-                raise ClientError(f"login failed: {e}") from e
-            info = next((x for x in realms if x.id == r.id), None)
-            if not info:
-                raise ClientError(f"realm id {r.id} is not in the realm list")
-            port = int(info.address.rsplit(":", 1)[1])
-            w = WorldSession(self.cfg.client_world_host, port, user, K, r.id, remote_secret=secret)
-            try:
-                await w.connect()
-            except Exception as e:
-                await w.close()
-                raise ClientError(f"world connect failed: {e}") from e
+            for attempt in range(8):
+                try:
+                    K, realms = await login(self.cfg.client_auth_host, self.cfg.client_auth_port, user, pw)
+                except AuthError as e:
+                    raise ClientError(f"login failed: {e}") from e
+                info = next((x for x in realms if x.id == r.id), None)
+                if not info:
+                    raise ClientError(f"realm id {r.id} is not in the realm list")
+                port = int(info.address.rsplit(":", 1)[1])
+                w = WorldSession(self.cfg.client_world_host, port, user, K, r.id, remote_secret=secret)
+                try:
+                    await w.connect()
+                    break
+                except Exception as e:
+                    await w.close()
+                    elsewhere = [] if owner else await asyncio.to_thread(self._online_elsewhere, realm, user.upper())
+                    if attempt < 7 and elsewhere:
+                        # the account is still in the world on the other test realm (a sweep's session that is
+                        # just closing, or a test there): the server refuses a second login until it has left (#20)
+                        log.info("world connect for %s refused (%s still online on %s); retrying", user, elsewhere, realm)
+                        await asyncio.sleep(5)
+                        continue
+                    hint = (f" ({user.upper()} is still in the world on another realm: {', '.join(elsewhere)}; "
+                            "one account can be on one realm at a time)") if elsewhere else ""
+                    raise ClientError(f"world connect failed: {e}{hint}") from e
             sid = next(self._ids)
             now = time.time()
             self.sessions[sid] = {"world": w, "realm": realm, "actor": actor, "started": now, "used": now,
