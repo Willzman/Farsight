@@ -1139,12 +1139,18 @@ class Runner:
                 if status in wants or "rewarded" in wants or attempt == 3:
                     break
                 await asyncio.sleep(1)
-            if status == "none":
+            for attempt in range(2 if status == "none" else 0):
+                # rewarded quests leave the live feed and reach the DB only when the character is saved:
+                # without a save the check read an older row (or none, on a freshly restored character)
+                if attempt and "rewarded" in wants and ctx.get("char"):
+                    await self.fs.headless.gm(realm, ctx["actor"], "save", 0, ctx["char"], 1.5)
                 rows = await asyncio.to_thread(
                     self.fs.armory.q, self.cfg.realms[realm].characters_db,
                     "SELECT 1 FROM character_queststatus_rewarded r JOIN characters c ON c.guid = r.guid "
                     "WHERE c.name = %s AND r.quest = %s", (char, qid))
                 status = "rewarded" if rows else "none"
+                if rows or "rewarded" not in wants:
+                    break
             out["quest"] = {"id": qid, "status": status}
             if status not in wants:
                 raise StepFail(f"quest {qid} is {status}, expected {' or '.join(wants)}")
