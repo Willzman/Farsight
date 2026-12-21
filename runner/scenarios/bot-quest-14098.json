@@ -1,0 +1,9 @@
+{
+  "name": "bot-quest-14098",
+  "description": "Playerbots quest test (SkyFire_548#273, #835): a worgen test bot, prepared partway through the chain, plays Evacuate the Merchant Square (Gilneas): it uses three Merchant Square Doors (goobers that open only to the quest), each once, and the door script credits Market Homes Evacuated.",
+  "tags": ["bots", "playerbots"],
+  "covers": [{"kind": "quest", "id": 14098}],
+  "steps": [
+    {"do": "bot_quest", "quest": 14098, "race": "worgen", "class": "warrior", "level": 5, "prep": true, "timeout": 1200}
+  ]
+}

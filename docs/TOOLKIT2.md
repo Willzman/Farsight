@@ -260,7 +260,7 @@ Since 2026-12-20 (#17, mod-tester-playerbots#4) Farsight drives it: the runner s
 `playerbots_test_results` and report PASS/FAIL/SKIPPED with the step reached and the objective counts.
 A test bot of a chosen race can be prepared partway through a chain (`prep`: earlier quests rewarded,
 level raised, teleported to the giver). A bot the step makes is removed afterwards. The scenarios
-`bot-quest-13560`, `-14071` and `-14204` are nightly. `farsight bots results` lists past results; they
+`bot-quest-13560`, `-14071`, `-14098` and `-14204` are nightly. `farsight bots results` lists past results; they
 are kept across restarts.
 
 ## 5. Groups and dungeons with playerbots
