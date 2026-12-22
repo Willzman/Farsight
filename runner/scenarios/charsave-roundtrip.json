@@ -30,7 +30,8 @@
       "do": "check",
       "quest": {
         "id": 28766,
-        "status": "rewarded"
+        "status": "rewarded",
+        "before": true
       }
     },
     {

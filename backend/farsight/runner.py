@@ -1257,8 +1257,10 @@ class Runner:
                 status = "rewarded" if rows else "none"
                 if rows or "rewarded" not in wants:
                     break
-            if status == "rewarded" and qid in ctx.get("rewarded_at_start", set()) and qid not in ctx.get("turned_in", set()):
+            if status == "rewarded" and not q.get("before") and qid in ctx.get("rewarded_at_start", set()) \
+                    and qid not in ctx.get("turned_in", set()):
                 # the row was there before the test began (#19): this run didn't turn the quest in
+                # ("before": true when that is what the check is about, as in charsave-roundtrip)
                 status = "rewarded before the test"
             out["quest"] = {"id": qid, "status": status}
             if status not in wants:

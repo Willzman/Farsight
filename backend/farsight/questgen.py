@@ -59,6 +59,26 @@ AURA_PHASE, AURA_PHASE_GROUP = 261, 262
 DEFAULT_PHASE = 169
 
 
+# quests whose objective is a ride the generic steps can't work out: the objective steps, as a player does them
+HAND_OBJECTIVES: dict[int, list[dict]] = {
+    # Save Krennan Aranas: Greymane's horse takes the character along on accept and its script gives the credit
+    # (a GM kill of Krennan often gave none: SkyFire_548#690)
+    14293: [{"do": "wait", "quest": {"id": 14293, "status": "complete"}, "timeout": 150}],
+    # Into the Realm of Shadows: slay a Dark Rider, take its Deathcharger, ride it to Death's Breach, use
+    # Horseman's Call and ride up to the Salanar it summons (SkyFire_548#818)
+    12687: [{"do": "gm", "command": "go xyz 2140 -5801 102.5 609", "wait": 3},
+            {"do": "gm", "command": "respawn", "wait": 2},
+            {"do": "gm", "command": "die", "target_entry": 28768, "radius": 60, "wait": 3},
+            {"do": "spellclick", "entry": 28782, "wait": 3},
+            {"do": "vehicle", "action": "wait", "timeout": 15},
+            {"do": "vehicle", "action": "drive", "x": 2280, "y": -5770, "z": 140},
+            {"do": "vehicle", "action": "drive", "x": 2345, "y": -5705, "z": 154.1},
+            {"do": "vehicle", "action": "cast", "slot": 1, "allow_fail": True},
+            {"do": "vehicle", "action": "drive", "x": 2351.5, "y": -5698.5, "z": 154.0},
+            {"do": "wait", "quest": {"id": 12687, "status": "complete"}, "timeout": 30}],
+}
+
+
 class GenError(Exception):
     pass
 
@@ -585,6 +605,9 @@ class QuestGen:
         credit_markers = False
         objectives = self._q("SELECT `index`, type, objectId, amount, description FROM quest_objective "
                              "WHERE questId = %s ORDER BY `index`", (quest_id,))
+        if quest_id in HAND_OBJECTIVES:
+            steps += [dict(x) for x in HAND_OBJECTIVES[quest_id]]
+            objectives = []
         for o in objectives:
             kind, obj, n = OBJ.get(int(o["type"]), str(o["type"])), int(o["objectId"]), int(o["amount"] or 1)
             if kind == "kill":
