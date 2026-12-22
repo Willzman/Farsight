@@ -94,6 +94,14 @@ class GossipBody(BaseModel):
     code: str = ""
 
 
+class CharterBody(BaseModel):
+    name: str = ""
+
+
+class BattlegroundBody(BaseModel):
+    type: int = 0
+
+
 class EquipBody(BaseModel):
     slot: int = 0
     bag: int = 255
@@ -154,6 +162,14 @@ def register(app, ctx, require_admin) -> None:
     @app.post("/api/client/sessions/{sid}/gossip")
     async def gossip(sid: int, body: GossipBody, actor: str = Depends(require_admin)):
         return await run(hc.gossip(own(sid), actor, body.index, body.menu, body.code))
+
+    @app.post("/api/client/sessions/{sid}/charter/{action}")
+    async def charter(sid: int, action: str, body: CharterBody, actor: str = Depends(require_admin)):
+        return await run(hc.charter(own(sid), actor, action, body.name))
+
+    @app.post("/api/client/sessions/{sid}/battleground/{action}")
+    async def battleground(sid: int, action: str, body: BattlegroundBody, actor: str = Depends(require_admin)):
+        return await run(hc.battleground(own(sid), actor, action, body.type))
 
     @app.post("/api/client/sessions/{sid}/cast")
     async def cast(sid: int, body: CastBody, actor: str = Depends(require_admin)):

@@ -502,6 +502,85 @@ async def gossip_select(s: WorldSession, guid: int, menu: int, index: int, code:
     return {"selected": index, "answer": name.removeprefix("SMSG_").lower()}
 
 
+def _petition_guid(item_low: int) -> int:
+    return item_low | (0x400 << 52)     # a charter is an item; its guid names the petition
+
+
+async def petition_buy(s: WorldSession, npc: int, name: str) -> None:
+    """Buy a guild charter from a guild registrar in reach (PetitionsHandler.cpp HandlePetitionBuyOpcode); no reply."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    name_b = name.encode()[:127]
+    w = Writer().guid_mask(npc, 5, 2, 3).bits(len(name_b), 7).guid_mask(npc, 4, 1, 7, 0, 6)
+    w.raw(name_b).guid_bytes(npc, 1, 7, 4, 6, 0, 5, 2, 3)
+    s.send("CMSG_PETITION_BUY", w.bytes())
+    await s._w.drain()
+
+
+async def petition_offer(s: WorldSession, item_low: int, player: int) -> None:
+    """Ask a player to sign the charter (HandleOfferPetitionOpcode); no reply."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    p, t = _petition_guid(item_low), player
+    w = Writer().u32(0)
+    for g, order in ((t, (4, 1)), (p, (2,)), (t, (6,)), (p, (1,)), (t, (2,)), (p, (4,)), (t, (3, 7)), (p, (0, 6)),
+                     (t, (5, 0)), (p, (3, 5, 7))):
+        w.guid_mask(g, *order)
+    w.flush()
+    for g, order in ((t, (7,)), (p, (1, 4, 2)), (t, (6,)), (p, (3, 0, 5)), (t, (0, 2, 5, 3, 4)), (p, (7,)), (t, (1,)),
+                     (p, (6,))):
+        w.guid_bytes(g, *order)
+    s.send("CMSG_OFFER_PETITION", w.bytes())
+    await s._w.drain()
+
+
+async def petition_turn_in(s: WorldSession, item_low: int) -> dict:
+    """Hand in the signed charter (HandleTurnInPetitionOpcode)."""
+    p = _petition_guid(item_low)
+    s.send("CMSG_TURN_IN_PETITION",
+           Writer().guid_mask(p, 1, 2, 3, 0, 5, 7, 4, 6).guid_bytes(p, 2, 1, 4, 6, 0, 7, 5, 3).bytes())
+    await s._w.drain()
+    try:
+        _, data = await s._expect("SMSG_TURN_IN_PETITION_RESULTS", timeout=5)
+    except WorldError:
+        return {"result": "no answer (guild name taken or not valid?)"}
+    code = Reader(data).bits(4)
+    return {"result": {0: "ok", 2: "already in a guild", 4: "needs more signatures"}.get(code, f"code {code}")}
+
+
+async def bg_join(s: WorldSession, bg_type: int) -> dict:
+    """Queue alone for a battleground by its type id, 32 = random (HandleBattlemasterJoinOpcode)."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    g = bg_type
+    w = Writer().u32(0).u32(0).guid_mask(g, 1, 7, 0, 3).bit(0).guid_mask(g, 4).bit(1).guid_mask(g, 6, 2, 5)
+    w.flush().guid_bytes(g, 7, 2, 4, 5, 0, 6, 3, 1)
+    s.send("CMSG_BATTLEMASTER_JOIN", w.bytes())
+    await s._w.drain()
+    try:
+        name, _ = await s._expect("SMSG_BATTLEFIELD_STATUS_QUEUED", "SMSG_BATTLEFIELD_STATUS_FAILED",
+                                  "SMSG_BATTLEFIELD_STATUS_NEEDCONFIRMATION", timeout=5)
+    except WorldError:
+        return {"result": "no answer"}
+    return {"result": name.removeprefix("SMSG_BATTLEFIELD_STATUS_").lower()}
+
+
+async def bg_port(s: WorldSession, enter: bool, slot: int = 0) -> None:
+    """Take the invitation of a queue slot, or leave the queue (HandleBattleFieldPortOpcode)."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    s.send("CMSG_BATTLEFIELD_PORT", Writer().bit(enter).u32(slot).u32(0).u32(0).bits(0, 8).bytes())
+    await s._w.drain()
+
+
+async def bg_leave(s: WorldSession) -> None:
+    """Leave the battleground the character is in (HandleBattlefieldLeaveOpcode)."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    s.send("CMSG_BATTLEFIELD_LEAVE", bytes(8))
+    await s._w.drain()
+
+
 async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) -> dict:
     """Cast a spell on a unit (target GUID) or with no explicit target (self / no target).
 

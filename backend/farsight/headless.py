@@ -920,6 +920,63 @@ class HeadlessClients:
         self.store.audit(actor, "client_gossip", {"session": sid, "menu": menu, "index": index})
         return res
 
+    CHARTER_ITEM = 5863
+
+    async def charter(self, sid: int, actor: str, action: str, name: str = "") -> dict:
+        """Guild charters: buy (from the registrar interacted with last), offer to a player, status, turn-in."""
+        s = self._acting(sid)
+        w = s["world"]
+        me = w.character.guid & 0xFFFFFFFF
+        db = self.cfg.realms[s["realm"]].characters_db
+        out = {"action": action}
+        try:
+            if action == "buy":
+                if not s.get("npc"):
+                    raise ClientError("talk to a guild registrar first (interact)")
+                await actions.petition_buy(w, s["npc"], name)
+                await asyncio.sleep(1.5)
+            petition = await asyncio.to_thread(
+                self.names.query, db, "SELECT petitionguid, name FROM petition WHERE ownerguid = %s", (me,))
+            if not petition:
+                raise ClientError("this character has no charter" + (
+                    " (needs 10 silver, no guild and a free, valid name)" if action == "buy" else ""))
+            low = int(petition[0]["petitionguid"])
+            if action == "offer":
+                row = await asyncio.to_thread(self.names.query, db, "SELECT guid FROM characters WHERE name = %s", (name,))
+                if not row:
+                    raise ClientError(f"no character called {name}")
+                await actions.petition_offer(w, low, int(row[0]["guid"]))
+                await asyncio.sleep(3)
+            elif action == "turn-in":
+                out.update(await actions.petition_turn_in(w, low))
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        signed = await asyncio.to_thread(
+            self.names.query, db, "SELECT c.name FROM petition_sign s JOIN characters c ON c.guid = s.playerguid "
+            "WHERE s.petitionguid = %s", (low,))
+        self.store.audit(actor, "client_charter", {"session": sid, "action": action, "name": name})
+        return {**out, "guild": petition[0]["name"], "signed_by": [r["name"] for r in signed]}
+
+    async def battleground(self, sid: int, actor: str, action: str, bg_type: int = 0) -> dict:
+        """Battleground queue of the character: join (type id, 32 = random), accept, leave-queue, leave."""
+        w = self._acting(sid)["world"]
+        out = {"action": action}
+        try:
+            if action == "join":
+                out.update(await actions.bg_join(w, bg_type))
+            elif action in ("accept", "leave-queue"):
+                await actions.bg_port(w, action == "accept")
+                await asyncio.sleep(3)
+            elif action == "leave":
+                await actions.bg_leave(w)
+                await asyncio.sleep(3)
+            else:
+                raise ClientError("action: join, accept, leave-queue or leave")
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_battleground", {"session": sid, "action": action, "type": bg_type})
+        return {**out, "position": w.position}
+
     async def quest(self, sid: int, actor: str, action: str, quest: int, reward: int = 0) -> dict:
         """Accept or hand in a quest at the NPC talked to last (interact first)."""
         s = self._acting(sid)

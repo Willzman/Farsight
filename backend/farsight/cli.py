@@ -485,6 +485,15 @@ def main(argv=None) -> None:
     c.add_argument("index", type=int)
     c.add_argument("--menu", type=int)
     c.add_argument("--code", default="")
+    c = csub.add_parser("charter", help="guild charter: buy NAME (at the registrar last talked to), offer PLAYER, "
+                        "status, turn-in")
+    c.add_argument("session", type=int)
+    c.add_argument("what", choices=["buy", "offer", "status", "turn-in"])
+    c.add_argument("name", nargs="?", default="")
+    c = csub.add_parser("bg", help="battleground queue: join TYPE (id, 32 = random), accept, leave-queue, leave")
+    c.add_argument("session", type=int)
+    c.add_argument("what", choices=["join", "accept", "leave-queue", "leave"])
+    c.add_argument("type", type=int, nargs="?", default=0)
     c = csub.add_parser("cast", help="cast a spell (on an NPC spawn, on yourself, or with no target)")
     c.add_argument("session", type=int)
     c.add_argument("spell", type=int)
@@ -876,6 +885,10 @@ def main(argv=None) -> None:
         elif a.action == "gossip":
             out = call(f"/api/client/sessions/{a.session}/gossip", method="POST",
                        body={"index": a.index, "menu": a.menu, "code": a.code})
+        elif a.action == "charter":
+            out = call(f"/api/client/sessions/{a.session}/charter/{a.what}", method="POST", body={"name": a.name})
+        elif a.action == "bg":
+            out = call(f"/api/client/sessions/{a.session}/battleground/{a.what}", method="POST", body={"type": a.type})
         elif a.action == "cast":
             out = call(f"/api/client/sessions/{a.session}/cast", method="POST",
                        body={"spell": a.spell, "target_spawn": a.target_spawn, "target_self": a.target_self,
