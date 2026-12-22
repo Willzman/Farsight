@@ -39,9 +39,11 @@ LOGIN_FAILED = {80: "failed", 81: "no world", 82: "duplicate character", 83: "no
 CHAT_TYPES = {0: "system", 1: "say", 2: "party", 3: "raid", 4: "guild", 5: "officer", 6: "yell", 7: "whisper",
               9: "whisper_inform", 10: "emote", 11: "text_emote", 12: "monster_say", 14: "monster_yell",
               15: "monster_whisper", 16: "monster_emote", 17: "channel", 23: "afk", 24: "dnd",
-              0x2C: "raid_warning", 0x2E: "raid_leader", 0x30: "party_leader"}
+              0x2C: "raid_warning", 0x2E: "raid_leader", 0x30: "party_leader",
+              0x42: "instance", 0x43: "instance_leader"}
 SEND_CHAT = {"say": "CMSG_MESSAGECHAT_SAY", "yell": "CMSG_MESSAGECHAT_YELL", "guild": "CMSG_MESSAGECHAT_GUILD",
-             "officer": "CMSG_MESSAGECHAT_OFFICER", "party": "CMSG_MESSAGECHAT_PARTY"}
+             "officer": "CMSG_MESSAGECHAT_OFFICER", "party": "CMSG_MESSAGECHAT_PARTY",
+             "instance": "CMSG_MESSAGECHAT_INSTANCE"}
 
 
 class WorldError(Exception):

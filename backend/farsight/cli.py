@@ -429,7 +429,7 @@ def main(argv=None) -> None:
     c = csub.add_parser("enter", help="enter the world with a character")
     c.add_argument("session", type=int)
     c.add_argument("name")
-    c = csub.add_parser("say", help="send chat: say, yell, guild, officer, party or whisper (--to)")
+    c = csub.add_parser("say", help="send chat: say, yell, guild, officer, party, instance (battleground, dungeon finder) or whisper (--to)")
     c.add_argument("session", type=int)
     c.add_argument("text")
     c.add_argument("--channel", default="say")
