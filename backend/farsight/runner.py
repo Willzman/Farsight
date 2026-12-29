@@ -39,7 +39,7 @@ STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spe
               "gossip",
               "quest", "cast", "equip", "hurt",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat",
-              "bot_quest")
+              "bot_quest", "boss")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
@@ -805,6 +805,8 @@ class Runner:
             return await self._follow(ctx, actor, st)
         if do == "vehicle":
             return await self._vehicle(ctx, actor, st)
+        if do == "boss":
+            return await self._boss(ctx, actor, st)
         if do == "hurt":
             return await self._hurt(ctx, actor, st)
         if do == "wait":
@@ -955,6 +957,147 @@ class Runner:
             raise StepFail(f"creature {entry} still at {hp:.0f} % health after {len(hits)} hits", res)
         await asyncio.sleep(float(st.get("wait", 2)))
         return res
+
+    async def _boss(self, ctx: dict, actor: str, st: dict) -> dict:
+        """A real boss fight, alone in god mode: walk up to the live boss (`entry`), pull it with an auto attack,
+        watch what it casts for `observe` s, bring its health down through `phases` (percent) with `phase_wait` s at
+        each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
+        first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
+        no_start, no_done, no_loot, evaded, survived); `loot` false: nothing to loot; `encounter` false: the instance keeps no state."""
+        hc, realm = self.fs.headless, ctx["realm"]
+        entry, w = int(st["entry"]), self._world(ctx)
+        radius = float(st.get("radius", 80))
+        map_id = w.position["map"]
+        ev0 = self.store.last_event_id()
+        chat0 = w.event_count
+        casts0 = dict(w.unit_casts)
+        problems: dict[str, str] = {}
+
+        async def live(guid=None):
+            u = (await hc.units(realm, w.character.guid, entry, radius)).get("units", [])
+            u = [x for x in u if guid is None or int(x["guid"]) == guid]
+            return next((x for x in u if x["alive"]), u[0] if u else None)
+
+        def casts() -> dict:
+            return {k: n - casts0.get(k, 0) for k, n in w.unit_casts.items() if n > casts0.get(k, 0)}
+
+        def states() -> list[int]:
+            return [int(e.get("state", -1)) for e in self.store.events(realm, since=ev0, types=["encounter"], limit=200)
+                    if int(e.get("map", -1)) == map_id]
+
+        async def gm(cmd: str, target: int = 0, wait: float | None = None):
+            return (await hc.gm(realm, actor, cmd, target, ctx["char"], wait))["output"]
+
+        async def pull(x) -> bool:
+            for _ in range(int(st.get("pull_tries", 3))):
+                px, py, pz = x["pos"]
+                await gm(f"go xyz {px + 2:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
+                try:
+                    await hc.attack(ctx["sid"], actor, None, entry, approach=True)
+                except ClientError as e:
+                    problems["pull"] = str(e)
+                for _ in range(10):
+                    await asyncio.sleep(0.5)
+                    x = await live(int(x["guid"])) or x
+                    if x["in_combat"]:
+                        problems.pop("pull", None)
+                        return True
+            return False
+
+        x = await live()
+        if not x or not x["alive"]:
+            raise StepFail(f"boss {entry} is not there alive within {radius:.0f} yards"
+                           + (" (dead)" if x else await self._phase_hint(ctx, realm, st)))
+        guid, name = int(x["guid"]), x["name"]
+        await gm("gm off")
+        await gm("cheat god on")
+        timeline = []
+        out = {"entry": entry, "name": name, "timeline": timeline}
+        try:
+            if not await pull(x):
+                raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "
+                               f"{st.get('pull_tries', 3)} attacks ({', '.join(hc.attack_events(ctx['sid'])) or 'no swing error'}"
+                               + (f"; {problems['pull']}" if "pull" in problems else "") + ")", out)
+            gone = False
+            stages = [(None, float(st.get("observe", 30)))] + [
+                (float(p), float(st.get("phase_wait", 12))) for p in st.get("phases", [70, 45, 20])]
+            for pct, secs in stages:
+                if pct is not None:
+                    o = await gm("npc info", guid, 0.6)
+                    m = next((re.search(r"\(max\):\s*(\d+).*\(current\):\s*(\d+)", l) for l in o if "(max)" in l), None)
+                    if m:
+                        amt = int(m.group(2)) - int(int(m.group(1)) * pct / 100)
+                        if amt > 0:
+                            await gm(f"damage {amt}", guid, 0.5)
+                before = casts()
+                t0 = time.monotonic()
+                idle = 0
+                while time.monotonic() - t0 < secs:
+                    await asyncio.sleep(1)
+                    x = await live(guid)
+                    if not x or not x["alive"]:
+                        gone = True
+                        break
+                    # out of combat for 3 s on end: it evaded (a moment out of combat between phases is normal)
+                    idle = 0 if x["in_combat"] else idle + 1
+                    if idle == 3:
+                        problems["evaded"] = f"left combat at {x['hp_pct']}% health"
+                        await pull(x)
+                new = {k: n - before.get(k, 0) for k, n in casts().items() if n > before.get(k, 0)}
+                timeline.append({"at_pct": pct if pct is not None else 100, "hp_pct": x["hp_pct"] if x else None,
+                                 "in_combat": bool(x and x["in_combat"]),
+                                 "casts": {f"{e}:{s}": n for (e, s), n in sorted(new.items())}})
+                if gone:
+                    break
+            st_fight = states()
+            if 1 not in st_fight and st.get("encounter", True):
+                problems["no_start"] = f"the instance never recorded the fight as started (states {st_fight})"
+            if not gone:
+                for _ in range(int(st.get("kill_tries", 3))):
+                    await gm("die", guid, 1.5)
+                    x = await live(guid)
+                    if not x or not x["alive"]:
+                        break
+                else:
+                    problems["survived"] = f"alive at {x['hp_pct']}% after {st.get('kill_tries', 3)} kills"
+            await asyncio.sleep(float(st.get("after", 6)))
+            st_all = states()
+            out["states"] = st_all
+            if st.get("encounter", True) and 3 not in st_all:
+                problems["no_done"] = f"the encounter was not recorded as done (states {st_all})"
+            x = await live(guid)
+            out["corpse"] = bool(x)
+            if st.get("loot", True):
+                got = None
+                if x and not x["alive"]:
+                    px, py, pz = x["pos"]
+                    await gm(f"go xyz {px:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
+                    from farsight_client import actions as _a
+                    got = await _a.loot(w, guid)
+                out["loot"] = {k: got[k] for k in ("items", "gold", "currencies")} if got else None
+                if not got or not got["items"]:
+                    problems["no_loot"] = ("no corpse to loot" if not x else "the corpse has no loot window" if not got
+                                           else "the corpse has no items")
+        finally:
+            for c in ("cheat god off", "combatstop"):
+                try:
+                    await gm(c)
+                except Exception:  # noqa: BLE001
+                    pass
+            all_casts = casts()
+            out["casts"] = [{"entry": e, "spell": s, "count": n} for (e, s), n in sorted(all_casts.items())]
+            lines = [e.data for e in w.events_since(chat0) if e.kind == "chat"]
+            out["said"] = [str(d.get("text", ""))[:120] for d in lines
+                           if (int(d.get("sender_full_guid", 0)) >> 32) & 0xFFFFF == entry][:12]
+        own = sorted({s for (e, s) in all_casts if e == entry})
+        out["own_spells"] = own
+        if not own:
+            problems["no_casts"] = "it cast nothing in the whole fight"
+        bad = {k: v for k, v in problems.items() if k not in st.get("allow", [])}
+        out["problems"] = problems
+        if bad:
+            raise StepFail(f"{name} ({entry}): " + "; ".join(f"{k}: {v}" for k, v in bad.items()), out)
+        return out
 
     def _quest_state(self, ctx: dict, qid: int) -> int | None:
         p = self.fs.feeds[ctx["realm"]].players_by_name.get(ctx["char"].lower())

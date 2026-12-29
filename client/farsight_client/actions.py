@@ -433,6 +433,80 @@ async def attack(s: WorldSession, guid: int) -> None:
     await s._w.drain()
 
 
+async def loot(s: WorldSession, guid: int, wait: float = 4.0) -> dict | None:
+    """Open a corpse (CMSG_LOOT: mask 4,5,2,7,0,1,3,6, bytes 3,5,0,6,4,1,7,2) and read what is in it, without
+    taking anything. None: the server showed no loot window (not lootable, not ours, too far)."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    gb = [(guid >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    for i in (4, 5, 2, 7, 0, 1, 3, 6):
+        w.bit(gb[i] != 0)
+    for i in (3, 5, 0, 6, 4, 1, 7, 2):
+        if gb[i]:
+            w.u8(gb[i] ^ 1)
+    n0 = s.event_count
+    s.send("CMSG_LOOT", w.bytes())
+    await s._w.drain()
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < wait:
+        for e in s.events_since(n0):
+            if e.kind == "loot" and e.data["guid"] == guid:
+                return e.data
+        await asyncio.sleep(0.1)
+    return None
+
+
+def parse_loot(data: bytes) -> dict:
+    """SMSG_LOOT_RESPONSE as LootView::WriteData writes it: the corpse, its items, gold (copper), currencies."""
+    r = Reader(data)
+    g, gv, lg, lgv = [0] * 8, [0] * 8, [0] * 8, [0] * 8
+    r.bit(); r.bit()
+    r.guid_mask(g, 4)
+    cur = r.bits(20)
+    r.guid_mask(lg, 2, 3, 7, 1)
+    r.guid_mask(g, 6, 7)
+    gold = not r.bit()
+    r.bit(); r.bit(); r.bit()
+    r.guid_mask(g, 5)
+    r.guid_mask(lg, 6)
+    n = r.bits(19)
+    r.guid_mask(lg, 0)
+    for _ in range(n):
+        r.bits(8)                         # slot type and flags
+    r.guid_mask(g, 1, 0)
+    for _ in range(cur):
+        r.bits(3)
+    r.guid_mask(lg, 5)
+    r.guid_mask(g, 3)
+    r.guid_mask(lg, 4)
+    r.bit()
+    r.guid_mask(g, 2)
+    r.bits(10)                            # loot method, threshold
+    items = []
+    for _ in range(n):
+        _suffix, count, item, _size, _situ, _prop, _slot, _display = r.unpack("IIIIIIBI")
+        items.append({"item": item, "count": count})
+    r.guid_bytes(lg, lgv, 2)
+    money = r.u32() if gold else 0
+    r.guid_bytes(lg, lgv, 7)
+    r.guid_bytes(g, gv, 5)
+    r.guid_bytes(lg, lgv, 3, 4)
+    r.u8()                                # loot type
+    r.guid_bytes(g, gv, 4)
+    r.guid_bytes(lg, lgv, 5)
+    currencies = []
+    for _ in range(cur):
+        count, _slot, cid = r.unpack("IBI")
+        currencies.append({"currency": cid, "count": count})
+    r.guid_bytes(g, gv, 2, 3)
+    r.guid_bytes(lg, lgv, 1)
+    r.guid_bytes(g, gv, 0)
+    r.guid_bytes(lg, lgv, 0)
+    r.guid_bytes(g, gv, 6, 7, 1)
+    return {"guid": Reader.guid(gv), "items": items, "gold": money, "currencies": currencies}
+
+
 async def attack_stop(s: WorldSession) -> None:
     """Stop auto attack (CMSG_ATTACKSTOP, no body)."""
     if s.state != "in_world":

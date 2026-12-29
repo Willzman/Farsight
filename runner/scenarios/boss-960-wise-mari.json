@@ -1,0 +1,66 @@
+{
+  "name": "boss-960-wise-mari",
+  "description": "Wise Mari (56448, map 960) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-960"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 56448
+    },
+    {
+      "kind": "dungeon",
+      "id": 960
+    }
+  ],
+  "nightly": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1050.0 -2560.3 174.7 960",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 960
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 56448,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    }
+  ]
+}

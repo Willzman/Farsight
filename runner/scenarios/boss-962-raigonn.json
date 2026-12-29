@@ -1,0 +1,66 @@
+{
+  "name": "boss-962-raigonn",
+  "description": "Raigonn (56877, map 962) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-962"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 56877
+    },
+    {
+      "kind": "dungeon",
+      "id": 962
+    }
+  ],
+  "nightly": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 961.3 2330.2 296.7 962",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 962
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 56877,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    }
+  ]
+}

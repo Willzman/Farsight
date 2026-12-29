@@ -1,0 +1,66 @@
+{
+  "name": "boss-994-ming-the-cunning",
+  "description": "Ming the Cunning (61444, map 994) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-994"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 61444
+    },
+    {
+      "kind": "dungeon",
+      "id": 994
+    }
+  ],
+  "nightly": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -4254.6 -2613.6 18.1 994",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 994
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 61444,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+"""Write one `boss` scenario per spawned boss of an instance (docs/PHASE8.md, step `boss`).
+
+    python tools/bossgen.py 959 960 961 ...      (map ids; reads the world DB through ~/.my.cnf)
+
+A boss is a spawned creature whose ScriptName starts with "boss_". Existing files are left alone (they may
+have been tuned by hand: `allow`, `loot`, `encounter`) unless --force. The scenarios are `nightly: false`: a fight takes
+one to two minutes. Run them with `farsight test run boss-<map>-<name>`.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent / "runner" / "scenarios"
+SKIP = {23682}      # Headless Horseman: only during Hallow's End
+
+
+def rows(sql: str, db: str) -> list[list[str]]:
+    r = subprocess.run(["mysql", "-N", "-B", db, "-e", sql], capture_output=True, text=True, check=True)
+    return [line.split("\t") for line in r.stdout.splitlines()]
+
+
+def main() -> None:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    maps = [int(a) for a in args]
+    if not maps:
+        sys.exit(__doc__)
+    done = 0
+    for m, entry, name, x, y, z, loot in rows(
+            "SELECT c.map, ct.entry, ct.name, MIN(c.position_x), MIN(c.position_y), MIN(c.position_z), MIN(ct.lootid) "
+            "FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map IN (%s) AND c.spawnMask <> 0 "
+            "AND ct.ScriptName LIKE 'boss\\_%%' GROUP BY c.map, ct.entry, ct.name HAVING COUNT(*) = 1 "
+            "ORDER BY c.map, ct.entry" % ",".join(map(str, maps)), "world_dev"):
+        if int(entry) in SKIP:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
+        f = OUT / f"boss-{m}-{slug}.json"
+        if f.exists() and "--force" not in sys.argv:
+            continue
+        boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12}
+        if int(loot) == 0:
+            boss["loot"] = False
+        home = {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 4}
+        f.write_text(json.dumps({
+            "name": f.stem,
+            "description": f"{name} ({entry}, map {m}) alone in god mode: pulled, watched, brought down in stages and "
+                           "killed; it casts, the instance records the fight, the corpse has loot.",
+            "tags": ["boss", "dungeon", f"map-{m}"],
+            "covers": [{"kind": "boss", "id": int(entry)}, {"kind": "dungeon", "id": int(m)}],
+            "nightly": False,
+            "character": "Fswarrior",
+            "steps": [
+                {"do": "group", "action": "leave"}, home,
+                {"do": "gm", "command": "instance unbind all", "target": "Fswarrior"},
+                {"do": "gm", "command": f"go xyz {float(x) + 3:.1f} {float(y):.1f} {float(z) + 0.5:.1f} {m}", "wait": 6},
+                {"do": "wait", "state": {"map": int(m)}, "timeout": 20},
+                {**boss, "continue": True}, home],
+        }, indent=2) + "\n")
+        done += 1
+        print(f.stem)
+    print(f"{done} written")
+
+
+if __name__ == "__main__":
+    main()

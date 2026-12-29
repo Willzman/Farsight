@@ -146,6 +146,8 @@ class WorldSession:
         # buffs/debuffs on units we can see (SMSG_AURA_UPDATE): {unit guid: {slot: aura}}, aura["t"] =
         # monotonic time it was received (remaining = ms - elapsed)
         self.auras: dict[int, dict[int, dict]] = {}
+        # spells other units were seen casting (SMSG_SPELL_GO): {(creature entry, spell): count}
+        self.unit_casts: dict[tuple[int, int], int] = {}
 
     # ------------------------------------------------------------------ plumbing
     def _seen(self, kind: str, opcode: str, *ids: int) -> None:
@@ -373,6 +375,10 @@ class WorldSession:
                 if self._spell_go_errors <= 3:
                     log.warning("SMSG_SPELL_GO parse: %s", e)
                 return
+            if go["caster"] >> 52 == 0xF13 or go["caster"] >> 52 == 0xF15:      # a creature or a vehicle
+                k = ((go["caster"] >> 32) & 0xFFFFF, go["spell"])
+                if k in self.unit_casts or len(self.unit_casts) < 5000:
+                    self.unit_casts[k] = self.unit_casts.get(k, 0) + 1
             if go["caster"] == self.character.guid and go["cast_count"]:
                 self._seen("spell", name, go["spell"])
                 self._event("spell_go", spell=go["spell"], cast_count=go["cast_count"], hits=go["hits"],
@@ -387,6 +393,9 @@ class WorldSession:
                     log.warning("SMSG_AURA_UPDATE parse: %s", e)
                 return
             self._apply_auras(up)
+        elif name == "SMSG_LOOT_RESPONSE" and data:
+            from .actions import parse_loot
+            self._event("loot", **parse_loot(data))
         elif name == "SMSG_RECEIVED_MAIL":
             self._event("new_mail")
         elif name == "SMSG_LOGOUT_COMPLETE":
