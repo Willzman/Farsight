@@ -1,0 +1,89 @@
+{
+  "name": "boss-962-commander-rimok-heroic",
+  "description": "Commander Ri'mok (56636, map 962) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-962"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 56636
+    },
+    {
+      "kind": "dungeon",
+      "id": 962
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 2
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1267.2 2304.5 381.9 962",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 962
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 56636,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 5,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

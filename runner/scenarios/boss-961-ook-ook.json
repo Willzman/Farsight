@@ -48,6 +48,10 @@
       "target": "Fswarrior"
     },
     {
+      "do": "difficulty",
+      "value": 1
+    },
+    {
       "do": "gm",
       "command": "go xyz -747.6 1334.4 163.2 961",
       "wait": 6
@@ -69,6 +73,15 @@
         20
       ],
       "phase_wait": 12,
+      "max_items": 5,
+      "clear": [
+        56862,
+        56927,
+        57097,
+        59684
+      ],
+      "clear_wait": 15,
+      "radius": 200,
       "continue": true
     },
     {

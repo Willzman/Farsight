@@ -1,0 +1,93 @@
+{
+  "name": "boss-959-taran-zhu-heroic",
+  "description": "Taran Zhu (56884, map 959) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-959"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 56884
+    },
+    {
+      "kind": "dungeon",
+      "id": 959
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 2
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 3883.1 2585.8 757.8 959",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 959
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 56884,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 5,
+      "loot": false,
+      "allow": [
+        "survived"
+      ],
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 """Write one `boss` scenario per spawned boss of an instance (docs/PHASE8.md, step `boss`).
 
-    python tools/bossgen.py 959 960 961 ...      (map ids; reads the world DB through ~/.my.cnf)
+    python tools/bossgen.py 959 960 961 ... [--heroic] [--force]      (map ids; reads the world DB through ~/.my.cnf)
 
 A boss is a spawned creature whose ScriptName starts with "boss_". Existing files are left alone (they may
 have been tuned by hand: `allow`, `loot`, `encounter`) unless --force. The scenarios are `nightly: false`: a fight takes
@@ -16,6 +16,16 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "runner" / "scenarios"
 SKIP = {23682}      # Headless Horseman: only during Hallow's End
+# what a boss needs before or besides the plain fight (step options of `boss`)
+EXTRA = {
+    58633: {"finish": [58664]},             # Instructor Chillheart: her phylactery holds her soul
+    59153: {"clear": [59193]},              # Rattlegore: not attackable while a Boneweaver lives
+    62205: {"radius": 250},                 # Wing Leader Ner'onok flies to the far end of the bridge
+    56541: {"loot": False, "allow": ["survived"]},      # Master Snowdrift and Taran Zhu yield: their loot is in a chest
+    56884: {"loot": False, "allow": ["survived"]},
+    56637: {"clear": [56862, 56927, 57097, 59684], "clear_wait": 15, "radius": 200},   # Ook-Ook comes after 40 dead hozen
+}
+HEROIC = "--heroic" in sys.argv             # boss-<map>-<name>-heroic: difficulty 2, level 90
 
 
 def rows(sql: str, db: str) -> list[list[str]]:
@@ -37,14 +47,15 @@ def main() -> None:
         if int(entry) in SKIP:
             continue
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
-        f = OUT / f"boss-{m}-{slug}.json"
+        f = OUT / f"boss-{m}-{slug}{'-heroic' if HEROIC else ''}.json"
         if f.exists() and "--force" not in sys.argv:
             continue
-        boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12}
+        boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12,
+                "max_items": 5, **EXTRA.get(int(entry), {})}
         if int(loot) == 0:
             boss["loot"] = False
         # a level 90 kills a level 31 boss with its first swing: a bare character two levels above it instead
-        low = int(level) < 85
+        low = int(level) < 85 and not HEROIC
         char = {"name": "Fsbosslow", "race": 1, "class": 1, "level": int(level) + 2} if low else "Fswarrior"
         who = "Fsbosslow" if low else "Fswarrior"
         home = {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 4}
@@ -62,6 +73,7 @@ def main() -> None:
                 {"do": "gm", "command": "revive", "target": who},
                 {"do": "gm", "command": "gm off"}, {"do": "gm", "command": "cheat god on"},
                 {"do": "gm", "command": "instance unbind all", "target": who},
+                {"do": "difficulty", "value": 2 if HEROIC else 1},
                 {"do": "gm", "command": f"go xyz {float(x) + 3:.1f} {float(y):.1f} {float(z) + 0.5:.1f} {m}", "wait": 6},
                 {"do": "wait", "state": {"map": int(m)}, "timeout": 20},
                 {**boss, "continue": True}, home,

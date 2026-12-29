@@ -39,7 +39,7 @@ STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spe
               "gossip",
               "quest", "cast", "equip", "hurt",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat",
-              "bot_quest", "boss")
+              "bot_quest", "boss", "difficulty")
 MAX_STEPS = 500    # generated quest tests of long chains give each earlier quest by GM (3 steps each)
 COVER_KINDS = ("quest", "spell", "boss", "dungeon", "npc", "item", "zone", "feature")
 
@@ -807,6 +807,12 @@ class Runner:
             return await self._vehicle(ctx, actor, st)
         if do == "boss":
             return await self._boss(ctx, actor, st)
+        if do == "difficulty":
+            from farsight_client import actions as _a
+            w, value = self._world(ctx), int(st["value"])
+            await _a.set_difficulty(w, value)
+            await asyncio.sleep(float(st.get("wait", 1)))
+            return {"difficulty": value}
         if do == "hurt":
             return await self._hurt(ctx, actor, st)
         if do == "wait":
@@ -963,7 +969,8 @@ class Runner:
         watch what it casts for `observe` s, bring its health down through `phases` (percent) with `phase_wait` s at
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
-        no_start, no_done, no_loot, evaded, survived); `loot` false: nothing to loot; `encounter` false: the instance keeps no state."""
+        no_start, no_done, no_loot, loot_flood, evaded, survived); `loot` false: nothing to loot; `encounter` false: the
+        instance keeps no state; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
         radius = float(st.get("radius", 80))
@@ -1004,6 +1011,23 @@ class Runner:
                         return True
             return False
 
+        async def slay(entries) -> dict:
+            """Kill every live creature of these entries around, one after the other."""
+            n: dict[str, int] = {}
+            for e in entries:
+                for _ in range(40):
+                    u = (await hc.units(realm, w.character.guid, int(e), radius)).get("units", [])
+                    t = next((c for c in u if c["alive"]), None)
+                    if not t:
+                        break
+                    await gm("die", int(t["guid"]), 0.7)
+                    n[str(e)] = n.get(str(e), 0) + 1
+            return n
+
+        if st.get("clear"):         # the boss waits for these to die (Rattlegore's Boneweavers)
+            await gm("cheat god on")
+            cleared = await slay(st["clear"])
+            await asyncio.sleep(float(st.get("clear_wait", 8)))
         x = await live()
         if not x or not x["alive"]:
             raise StepFail(f"boss {entry} is not there alive within {radius:.0f} yards"
@@ -1016,6 +1040,8 @@ class Runner:
             raise StepError(f"{ctx['char']} is {p.get('life')}: it can't fight")
         timeline = []
         out = {"entry": entry, "name": name, "timeline": timeline}
+        if st.get("clear"):
+            out["cleared"] = cleared
         try:
             if not await pull(x):
                 raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "
@@ -1062,6 +1088,8 @@ class Runner:
                     if not x or not x["alive"]:
                         break
                 else:
+                    if st.get("finish"):    # it only dies with these (Chillheart's phylactery)
+                        out["finished"] = await slay(st["finish"])
                     # a scripted end (Wise Mari kneels, talks, and dies ~11 s later; others turn friendly)
                     t0 = time.monotonic()
                     while x and x["alive"] and time.monotonic() - t0 < float(st.get("death_wait", 30)):
@@ -1088,6 +1116,8 @@ class Runner:
                 if not got or not got["items"]:
                     problems["no_loot"] = ("no corpse to loot" if not x else "the corpse has no loot window" if not got
                                            else "the corpse has no items")
+                elif len(got["items"]) > int(st.get("max_items", 8)):
+                    problems["loot_flood"] = f"{len(got['items'])} items on the corpse (at most {st.get('max_items', 8)})"
         finally:
             # god mode stays on: adds still attack, and a dead character's next attacks are ignored in silence.
             # The scenario turns it off once it is out (tools/bossgen.py)

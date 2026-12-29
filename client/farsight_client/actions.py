@@ -457,6 +457,16 @@ async def loot(s: WorldSession, guid: int, wait: float = 4.0) -> dict | None:
     return None
 
 
+async def set_difficulty(s: WorldSession, difficulty: int) -> None:
+    """Choose the dungeon (1 normal, 2 heroic, 8 challenge) or raid (3-7, 9, 14) difficulty, outside the instance."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    w = Writer()
+    w.u32(difficulty)
+    s.send("CMSG_SET_DUNGEON_DIFFICULTY" if difficulty in (1, 2, 8) else "CMSG_SET_RAID_DIFFICULTY", w.bytes())
+    await s._w.drain()
+
+
 def parse_loot(data: bytes) -> dict:
     """SMSG_LOOT_RESPONSE as LootView::WriteData writes it: the corpse, its items, gold (copper), currencies."""
     r = Reader(data)

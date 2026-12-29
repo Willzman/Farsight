@@ -53,6 +53,10 @@
       "target": "Fsbosslow"
     },
     {
+      "do": "difficulty",
+      "value": 1
+    },
+    {
       "do": "gm",
       "command": "go xyz 203.4 6.1 119.8 1007",
       "wait": 6
@@ -74,6 +78,10 @@
         20
       ],
       "phase_wait": 12,
+      "max_items": 5,
+      "finish": [
+        58664
+      ],
       "continue": true
     },
     {
