@@ -31,6 +31,19 @@
     },
     {
       "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
       "command": "instance unbind all",
       "target": "Fswarrior"
     },
@@ -62,6 +75,10 @@
       "do": "gm",
       "command": "go xyz -8716.6 366.5 101.0 0",
       "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
     }
   ]
 }

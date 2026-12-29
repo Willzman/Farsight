@@ -59,10 +59,13 @@ def main() -> None:
             "character": char,
             "steps": [
                 {"do": "group", "action": "leave"}, home,
+                {"do": "gm", "command": "revive", "target": who},
+                {"do": "gm", "command": "gm off"}, {"do": "gm", "command": "cheat god on"},
                 {"do": "gm", "command": "instance unbind all", "target": who},
                 {"do": "gm", "command": f"go xyz {float(x) + 3:.1f} {float(y):.1f} {float(z) + 0.5:.1f} {m}", "wait": 6},
                 {"do": "wait", "state": {"map": int(m)}, "timeout": 20},
-                {**boss, "continue": True}, home],
+                {**boss, "continue": True}, home,
+                {"do": "gm", "command": "cheat god off"}],
         }, indent=2) + "\n")
         done += 1
         print(f.stem)

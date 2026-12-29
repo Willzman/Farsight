@@ -968,7 +968,7 @@ class Runner:
         entry, w = int(st["entry"]), self._world(ctx)
         radius = float(st.get("radius", 80))
         map_id = w.position["map"]
-        ev0 = self.store.last_event_id()
+        ev0 = ctx["ev0"]        # from the start of the run: a boss may attack on sight, before this step
         chat0 = w.event_count
         casts0 = dict(w.unit_casts)
         problems: dict[str, str] = {}
@@ -1011,6 +1011,9 @@ class Runner:
         guid, name = int(x["guid"]), x["name"]
         await gm("gm off")
         await gm("cheat god on")
+        p = self.fs.feeds[realm].players_by_name.get(ctx["char"].lower()) or {}
+        if p.get("life") not in (None, "alive"):
+            raise StepError(f"{ctx['char']} is {p.get('life')}: it can't fight")
         timeline = []
         out = {"entry": entry, "name": name, "timeline": timeline}
         try:
@@ -1086,11 +1089,12 @@ class Runner:
                     problems["no_loot"] = ("no corpse to loot" if not x else "the corpse has no loot window" if not got
                                            else "the corpse has no items")
         finally:
-            for c in ("cheat god off", "combatstop"):
-                try:
-                    await gm(c)
-                except Exception:  # noqa: BLE001
-                    pass
+            # god mode stays on: adds still attack, and a dead character's next attacks are ignored in silence.
+            # The scenario turns it off once it is out (tools/bossgen.py)
+            try:
+                await gm("combatstop")
+            except Exception:  # noqa: BLE001
+                pass
             all_casts = casts()
             out["casts"] = [{"entry": e, "spell": s, "count": n} for (e, s), n in sorted(all_casts.items())]
             lines = [e.data for e in w.events_since(chat0) if e.kind == "chat"]
