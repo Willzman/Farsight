@@ -74,6 +74,7 @@
       ],
       "phase_wait": 12,
       "max_items": 5,
+      "loot": false,
       "continue": true
     },
     {

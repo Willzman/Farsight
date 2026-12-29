@@ -23,6 +23,7 @@ EXTRA = {
     62205: {"radius": 250},                 # Wing Leader Ner'onok flies to the far end of the bridge
     56541: {"loot": False, "allow": ["survived"]},      # Master Snowdrift and Taran Zhu yield: their loot is in a chest
     56884: {"loot": False, "allow": ["survived"]},
+    61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
     56637: {"clear": [56862, 56927, 57097, 59684], "clear_wait": 15, "radius": 200},   # Ook-Ook comes after 40 dead hozen
 }
 HEROIC = "--heroic" in sys.argv             # boss-<map>-<name>-heroic: difficulty 2, level 90

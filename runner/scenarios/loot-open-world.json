@@ -1,0 +1,382 @@
+{
+  "name": "loot-open-world",
+  "description": "Seven kills each of a Gulp Frog, a Glade Hunter and an Ordon Fire-Watcher: at most four items on a corpse (SkyFire_548#872: they dropped up to 90 pieces of gear).",
+  "tags": [
+    "loot"
+  ],
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 72777
+    },
+    {
+      "kind": "npc",
+      "id": 57299
+    },
+    {
+      "kind": "npc",
+      "id": 72894
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -836.9 -5638.6 3.9 870",
+      "wait": 6
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72777,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 419.7 415.2 147.9 870",
+      "wait": 6
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 57299,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -980.9 -5515.3 48.6 870",
+      "wait": 6
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "boss",
+      "entry": 72894,
+      "observe": 1,
+      "phases": [],
+      "after": 2,
+      "encounter": false,
+      "max_items": 4,
+      "radius": 60,
+      "allow": [
+        "no_casts",
+        "no_loot"
+      ],
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}
