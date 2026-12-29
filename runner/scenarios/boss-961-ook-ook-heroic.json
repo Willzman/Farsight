@@ -82,6 +82,7 @@
       ],
       "clear_wait": 15,
       "radius": 200,
+      "min_level": 90,
       "continue": true
     },
     {

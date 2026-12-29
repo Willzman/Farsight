@@ -78,6 +78,7 @@
       "allow": [
         "survived"
       ],
+      "min_level": 90,
       "continue": true
     },
     {

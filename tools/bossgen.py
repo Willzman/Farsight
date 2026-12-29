@@ -1,6 +1,6 @@
 """Write one `boss` scenario per spawned boss of an instance (docs/PHASE8.md, step `boss`).
 
-    python tools/bossgen.py 959 960 961 ... [--heroic] [--force]      (map ids; reads the world DB through ~/.my.cnf)
+    python tools/bossgen.py 959 960 961 ... [--heroic | --difficulty=N] [--force]      (map ids; reads the world DB through ~/.my.cnf)
 
 A boss is a spawned creature whose ScriptName starts with "boss_". Existing files are left alone (they may
 have been tuned by hand: `allow`, `loot`, `encounter`) unless --force. The scenarios are `nightly: false`: a fight takes
@@ -27,6 +27,9 @@ EXTRA = {
     56637: {"clear": [56862, 56927, 57097, 59684], "clear_wait": 15, "radius": 200},   # Ook-Ook comes after 40 dead hozen
 }
 HEROIC = "--heroic" in sys.argv             # boss-<map>-<name>-heroic: difficulty 2, level 90
+RAIDS = {996, 1008, 1009, 1098, 1136}       # 3 / 4: 10 / 25 normal, 5 / 6: heroic, 7: raid finder
+SUFFIX = {1: "", 2: "-heroic", 3: "", 4: "-25", 5: "-10h", 6: "-25h", 7: "-lfr", 8: "-challenge"}
+DIFF = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--difficulty=")), 2 if HEROIC else 0)
 
 
 def rows(sql: str, db: str) -> list[list[str]]:
@@ -47,16 +50,22 @@ def main() -> None:
             "ORDER BY c.map, ct.entry" % ",".join(map(str, maps)), "world_dev"):
         if int(entry) in SKIP:
             continue
+        raid = int(m) in RAIDS
+        diff = DIFF or (3 if raid else 1)
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
-        f = OUT / f"boss-{m}-{slug}{'-heroic' if HEROIC else ''}.json"
+        f = OUT / f"boss-{m}-{slug}{SUFFIX[diff]}.json"
         if f.exists() and "--force" not in sys.argv:
             continue
         boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12,
                 "max_items": 5, **EXTRA.get(int(entry), {})}
+        if raid:
+            boss["max_items"] = 10          # 25 players: 6 items, a few tokens and a quest or legendary piece
+        if diff != 1:
+            boss["min_level"] = 90
         if int(loot) == 0:
             boss["loot"] = False
         # a level 90 kills a level 31 boss with its first swing: a bare character two levels above it instead
-        low = int(level) < 85 and not HEROIC
+        low = int(level) < 85 and diff == 1
         char = {"name": "Fsbosslow", "race": 1, "class": 1, "level": int(level) + 2} if low else "Fswarrior"
         who = "Fsbosslow" if low else "Fswarrior"
         home = {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 4}
@@ -64,7 +73,7 @@ def main() -> None:
             "name": f.stem,
             "description": f"{name} ({entry}, map {m}) alone in god mode: pulled, watched, brought down in stages and "
                            "killed; it casts, the instance records the fight, the corpse has loot.",
-            "tags": ["boss", "dungeon", f"map-{m}"],
+            "tags": ["boss", "raid" if raid else "dungeon", f"map-{m}"],
             "covers": [{"kind": "boss", "id": int(entry)}, {"kind": "dungeon", "id": int(m)}],
             "nightly": False,
             "github": False,
@@ -74,7 +83,8 @@ def main() -> None:
                 {"do": "gm", "command": "revive", "target": who},
                 {"do": "gm", "command": "gm off"}, {"do": "gm", "command": "cheat god on"},
                 {"do": "gm", "command": "instance unbind all", "target": who},
-                {"do": "difficulty", "value": 2 if HEROIC else 1},
+                {"do": "difficulty", "value": diff},
+                *([{"do": "gm", "command": "gm on"}] if raid else []),      # a raid lets a lone player in only as GM
                 {"do": "gm", "command": f"go xyz {float(x) + 3:.1f} {float(y):.1f} {float(z) + 0.5:.1f} {m}", "wait": 6},
                 {"do": "wait", "state": {"map": int(m)}, "timeout": 20},
                 {**boss, "continue": True}, home,

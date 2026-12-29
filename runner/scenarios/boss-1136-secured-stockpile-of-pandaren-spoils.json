@@ -1,0 +1,95 @@
+{
+  "name": "boss-1136-secured-stockpile-of-pandaren-spoils",
+  "description": "Secured Stockpile of Pandaren Spoils (71889, map 1136) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "raid",
+    "map-1136"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 71889
+    },
+    {
+      "kind": "dungeon",
+      "id": 1136
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 3
+    },
+    {
+      "do": "gm",
+      "command": "gm on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1635.0 -5125.9 -270.5 1136",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 1136
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 71889,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 10,
+      "min_level": 90,
+      "loot": false,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

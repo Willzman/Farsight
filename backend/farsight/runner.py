@@ -969,8 +969,9 @@ class Runner:
         watch what it casts for `observe` s, bring its health down through `phases` (percent) with `phase_wait` s at
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
-        no_start, no_done, no_loot, loot_flood, evaded, survived); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die."""
+        no_start, no_done, no_loot, loot_flood, low_level, evaded, survived); `loot` false: nothing to loot; `encounter` false: the
+        instance keeps no state; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
+        `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
         radius = float(st.get("radius", 80))
@@ -1042,6 +1043,12 @@ class Runner:
         out = {"entry": entry, "name": name, "timeline": timeline}
         if st.get("clear"):
             out["cleared"] = cleared
+        # its level and health on this difficulty (a heroic boss with its normal level: no stats for the difficulty)
+        info = " ".join(await gm("npc info", guid, 0.6))
+        lv, hp = re.search(r"Level:\s*(\d+)", info), re.search(r"\(max\):\s*(\d+)", info)
+        out["level"], out["max_health"] = int(lv.group(1)) if lv else None, int(hp.group(1)) if hp else None
+        if st.get("min_level") and (out["level"] or 0) < int(st["min_level"]):
+            problems["low_level"] = f"level {out['level']}, expected at least {st['min_level']}"
         try:
             if not await pull(x):
                 raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "

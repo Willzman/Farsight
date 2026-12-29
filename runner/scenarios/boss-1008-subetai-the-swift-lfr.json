@@ -1,0 +1,95 @@
+{
+  "name": "boss-1008-subetai-the-swift-lfr",
+  "description": "Subetai the Swift (60710, map 1008) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "raid",
+    "map-1008"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 60710
+    },
+    {
+      "kind": "dungeon",
+      "id": 1008
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 7
+    },
+    {
+      "do": "gm",
+      "command": "gm on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 4260.4 1591.4 439.3 1008",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 1008
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 60710,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 10,
+      "min_level": 90,
+      "loot": false,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

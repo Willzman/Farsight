@@ -75,6 +75,7 @@
       "phase_wait": 12,
       "max_items": 5,
       "loot": false,
+      "min_level": 90,
       "continue": true
     },
     {

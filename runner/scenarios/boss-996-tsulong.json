@@ -1,0 +1,94 @@
+{
+  "name": "boss-996-tsulong",
+  "description": "Tsulong (62442, map 996) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "raid",
+    "map-996"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 62442
+    },
+    {
+      "kind": "dungeon",
+      "id": 996
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 3
+    },
+    {
+      "do": "gm",
+      "command": "gm on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -1015.4 -2786.4 55.9 996",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 996
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 62442,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 10,
+      "min_level": 90,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}
