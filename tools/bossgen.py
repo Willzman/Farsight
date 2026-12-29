@@ -51,6 +51,7 @@ def main() -> None:
             "tags": ["boss", "dungeon", f"map-{m}"],
             "covers": [{"kind": "boss", "id": int(entry)}, {"kind": "dungeon", "id": int(m)}],
             "nightly": False,
+            "github": False,
             "character": "Fswarrior",
             "steps": [
                 {"do": "group", "action": "leave"}, home,

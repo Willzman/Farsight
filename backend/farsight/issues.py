@@ -123,7 +123,7 @@ class Issues:
             new_build, reopened = False, False
         self.store.exec("UPDATE test_runs SET issue=? WHERE id=?", (iid, run["id"]))
         ki = self.store.q("SELECT * FROM known_issues WHERE id=?", (iid,))[0]
-        if not self.cfg.issues_repo:
+        if not self.cfg.issues_repo or sc.get("github") is False:     # filed by hand once the cause is known
             return
         if not ki["github"] and ki["count"] >= self.cfg.issues_min_failures:
             await self._try(iid, self._open(ki, run, sc))

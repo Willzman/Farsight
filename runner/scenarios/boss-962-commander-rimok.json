@@ -17,6 +17,7 @@
     }
   ],
   "nightly": false,
+  "github": false,
   "character": "Fswarrior",
   "steps": [
     {

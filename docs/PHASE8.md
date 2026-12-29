@@ -36,6 +36,8 @@ JSON files in `runner/scenarios/` (or `[runner] scenarios_dir`), or posted whole
 - `covers`: what a pass or fail says something about (`quest`, `spell`, `boss`, `dungeon`, `npc`,
   `item`, `zone`, `feature`), for the coverage map.
 - `nightly: false` keeps a scenario out of sweeps.
+- `github: false`: its failures stay in Farsight's known issues, no GitHub issue is opened (the `boss-*` scenarios:
+  a failure needs a look first).
 
 Steps (every step may have `expect` (`{key: value}` the step's result must have; a list means "one
 of"), `continue: true` (go on after a failure) and `must_work: true` (a step that can't run is a fail,
