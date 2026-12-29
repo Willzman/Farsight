@@ -1059,7 +1059,14 @@ class Runner:
                     if not x or not x["alive"]:
                         break
                 else:
-                    problems["survived"] = f"alive at {x['hp_pct']}% after {st.get('kill_tries', 3)} kills"
+                    # a scripted end (Wise Mari kneels, talks, and dies ~11 s later; others turn friendly)
+                    t0 = time.monotonic()
+                    while x and x["alive"] and time.monotonic() - t0 < float(st.get("death_wait", 30)):
+                        await asyncio.sleep(1)
+                        x = await live(guid)
+                    out["scripted_end_s"] = round(time.monotonic() - t0, 1)
+                    if x and x["alive"]:
+                        problems["survived"] = f"alive at {x['hp_pct']}% after {st.get('kill_tries', 3)} kills"
             await asyncio.sleep(float(st.get("after", 6)))
             st_all = states()
             out["states"] = st_all
