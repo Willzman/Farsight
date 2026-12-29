@@ -78,6 +78,12 @@
       ],
       "phase_wait": 12,
       "max_items": 10,
+      "finish": [
+        69131,
+        69132,
+        69134,
+        69078
+      ],
       "min_level": 90,
       "continue": true
     },

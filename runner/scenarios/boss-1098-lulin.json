@@ -78,6 +78,10 @@
       ],
       "phase_wait": 12,
       "max_items": 10,
+      "finish": [
+        68904,
+        68905
+      ],
       "min_level": 90,
       "loot": false,
       "continue": true

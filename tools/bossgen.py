@@ -24,8 +24,15 @@ EXTRA = {
     56541: {"loot": False, "allow": ["survived"]},      # Master Snowdrift and Taran Zhu yield: their loot is in a chest
     56884: {"loot": False, "allow": ["survived"]},
     61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
+    # councils: each lies at 1 health until all are down, one of them has the loot
+    69131: {"finish": [69132, 69134, 69078, 69131]}, 69132: {"finish": [69131, 69134, 69078, 69132]},
+    69134: {"finish": [69131, 69132, 69078, 69134]}, 69078: {"finish": [69131, 69132, 69134, 69078]},
+    68905: {"finish": [68904, 68905]}, 68904: {"finish": [68905, 68904]},
     56637: {"clear": [56862, 56927, 57097, 59684], "clear_wait": 15, "radius": 200},   # Ook-Ook comes after 40 dead hozen
 }
+# encounter number of a boss that only fights once every earlier one of its raid is done
+AFTER = {60009: 1, 60143: 2, 60984: 3, 60701: 3, 60708: 3, 60709: 3, 60710: 3, 60410: 4, 60399: 5, 60400: 5,     # Mogu'shan Vaults
+         62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5}                                                      # Heart of Fear
 HEROIC = "--heroic" in sys.argv             # boss-<map>-<name>-heroic: difficulty 2, level 90
 RAIDS = {996, 1008, 1009, 1098, 1136}       # 3 / 4: 10 / 25 normal, 5 / 6: heroic, 7: raid finder
 SUFFIX = {1: "", 2: "-heroic", 3: "", 4: "-25", 5: "-10h", 6: "-25h", 7: "-lfr", 8: "-challenge"}
@@ -58,6 +65,8 @@ def main() -> None:
             continue
         boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12,
                 "max_items": 5, **EXTRA.get(int(entry), {})}
+        if int(entry) in AFTER:
+            boss["before"] = [f"instance setbossstate {i} 3" for i in range(AFTER[int(entry)])]
         if raid:
             boss["max_items"] = 10          # 25 players: 6 items, a few tokens and a quest or legendary piece
         if diff != 1:

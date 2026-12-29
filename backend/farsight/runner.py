@@ -969,8 +969,8 @@ class Runner:
         watch what it casts for `observe` s, bring its health down through `phases` (percent) with `phase_wait` s at
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
-        no_start, no_done, no_loot, loot_flood, low_level, evaded, survived); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
+        no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
+        instance keeps no state; `before`: GM commands before the pull; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1025,6 +1025,10 @@ class Runner:
                     n[str(e)] = n.get(str(e), 0) + 1
             return n
 
+        for cmd in st.get("before", []):    # GM commands first: earlier bosses done (`instance setbossstate`)
+            await gm(cmd)
+        if st.get("before"):
+            await asyncio.sleep(float(st.get("before_wait", 5)))
         if st.get("clear"):         # the boss waits for these to die (Rattlegore's Boneweavers)
             await gm("cheat god on")
             cleared = await slay(st["clear"])
@@ -1051,10 +1055,11 @@ class Runner:
             problems["low_level"] = f"level {out['level']}, expected at least {st['min_level']}"
         try:
             if not await pull(x):
+                out["npc_info"] = (await gm("npc info", guid, 0.6))[:12]      # its flags say why
                 raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "
                                f"{st.get('pull_tries', 3)} attacks ({', '.join(hc.attack_events(ctx['sid'])) or 'no swing error'}"
                                + (f"; {problems['pull']}" if "pull" in problems else "") + ")", out)
-            gone = False
+            gone, last_hp = False, x["hp_pct"]
             stages = [(None, float(st.get("observe", 30)))] + [
                 (float(p), float(st.get("phase_wait", 12))) for p in st.get("phases", [70, 45, 20])]
             for pct, secs in stages:
@@ -1071,9 +1076,17 @@ class Runner:
                 while time.monotonic() - t0 < secs:
                     await asyncio.sleep(1)
                     x = await live(guid)
+                    me = self.fs.feeds[realm].players_by_name.get(ctx["char"].lower()) or {}
+                    if me.get("life") not in (None, "alive") and "player_died" not in problems:
+                        # god mode does not stop an instant kill or a fall: the boss then resets or despawns
+                        problems["player_died"] = f"{ctx['char']} is {me['life']} at {x['hp_pct'] if x else 0}% boss health"
                     if not x or not x["alive"]:
                         gone = True
+                        if 3 not in states():
+                            out["gone_at"] = {"boss": bool(x), "player": me.get("life"),
+                                              "seconds": round(time.monotonic() - t0, 1), "last_hp_pct": last_hp}
                         break
+                    last_hp = x["hp_pct"]
                     # out of combat for 3 s on end: it evaded (a moment out of combat between phases is normal)
                     idle = 0 if x["in_combat"] else idle + 1
                     if idle == 3:
