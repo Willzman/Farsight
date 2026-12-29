@@ -29,8 +29,8 @@ def main() -> None:
     if not maps:
         sys.exit(__doc__)
     done = 0
-    for m, entry, name, x, y, z, loot in rows(
-            "SELECT c.map, ct.entry, ct.name, MIN(c.position_x), MIN(c.position_y), MIN(c.position_z), MIN(ct.lootid) "
+    for m, entry, name, x, y, z, loot, level in rows(
+            "SELECT c.map, ct.entry, ct.name, MIN(c.position_x), MIN(c.position_y), MIN(c.position_z), MIN(ct.lootid), MIN(ct.maxlevel) "
             "FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map IN (%s) AND c.spawnMask <> 0 "
             "AND ct.ScriptName LIKE 'boss\\_%%' GROUP BY c.map, ct.entry, ct.name HAVING COUNT(*) = 1 "
             "ORDER BY c.map, ct.entry" % ",".join(map(str, maps)), "world_dev"):
@@ -43,6 +43,10 @@ def main() -> None:
         boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12}
         if int(loot) == 0:
             boss["loot"] = False
+        # a level 90 kills a level 31 boss with its first swing: a bare character two levels above it instead
+        low = int(level) < 85
+        char = {"name": "Fsbosslow", "race": 1, "class": 1, "level": int(level) + 2} if low else "Fswarrior"
+        who = "Fsbosslow" if low else "Fswarrior"
         home = {"do": "gm", "command": "go xyz -8716.6 366.5 101.0 0", "wait": 4}
         f.write_text(json.dumps({
             "name": f.stem,
@@ -52,10 +56,10 @@ def main() -> None:
             "covers": [{"kind": "boss", "id": int(entry)}, {"kind": "dungeon", "id": int(m)}],
             "nightly": False,
             "github": False,
-            "character": "Fswarrior",
+            "character": char,
             "steps": [
                 {"do": "group", "action": "leave"}, home,
-                {"do": "gm", "command": "instance unbind all", "target": "Fswarrior"},
+                {"do": "gm", "command": "instance unbind all", "target": who},
                 {"do": "gm", "command": f"go xyz {float(x) + 3:.1f} {float(y):.1f} {float(z) + 0.5:.1f} {m}", "wait": 6},
                 {"do": "wait", "state": {"map": int(m)}, "timeout": 20},
                 {**boss, "continue": True}, home],

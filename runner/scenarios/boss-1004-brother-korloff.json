@@ -18,7 +18,12 @@
   ],
   "nightly": false,
   "github": false,
-  "character": "Fswarrior",
+  "character": {
+    "name": "Fsbosslow",
+    "race": 1,
+    "class": 1,
+    "level": 36
+  },
   "steps": [
     {
       "do": "group",
@@ -32,7 +37,7 @@
     {
       "do": "gm",
       "command": "instance unbind all",
-      "target": "Fswarrior"
+      "target": "Fsbosslow"
     },
     {
       "do": "gm",
