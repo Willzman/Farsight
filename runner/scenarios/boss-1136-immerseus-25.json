@@ -82,7 +82,10 @@
       "min_level": 90,
       "continue": true,
       "chest": 232092,
-      "radius": 200
+      "radius": 200,
+      "allow": [
+        "survived"
+      ]
     },
     {
       "do": "gm",

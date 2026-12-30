@@ -82,7 +82,10 @@
       "min_level": 90,
       "continue": true,
       "chest": 232166,
-      "radius": 200
+      "radius": 200,
+      "allow": [
+        "no_casts"
+      ]
     },
     {
       "do": "gm",

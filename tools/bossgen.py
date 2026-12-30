@@ -23,6 +23,9 @@ EXTRA = {
     62205: {"radius": 250},                 # Wing Leader Ner'onok flies to the far end of the bridge
     56541: {"loot": False, "allow": ["survived"]},      # Master Snowdrift and Taran Zhu yield: their loot is in a chest
     56884: {"loot": False, "allow": ["survived"]},
+    62442: {"before_wait": 45, "allow": ["survived"]},      # Tsulong flies down first; he, Lei Shi and Immerseus are
+    62983: {"allow": ["survived"]}, 71543: {"allow": ["survived"]},     # freed, not killed
+    71889: {"allow": ["no_casts"]},         # the Spoils: the crates' guards fight
     68065: {"allow": ["no_casts"]},         # Megaera: her heads cast, not her body
     61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
     # councils: each lies at 1 health until all are down, one of them has the loot
@@ -33,7 +36,8 @@ EXTRA = {
 }
 # encounter number of a boss that only fights once every earlier one of its raid is done
 AFTER = {60009: 1, 60143: 2, 60984: 3, 60701: 3, 60708: 3, 60709: 3, 60710: 3, 60410: 4, 60399: 5, 60400: 5,     # Mogu'shan Vaults
-         62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5}                                                      # Heart of Fear
+         62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5,
+         62442: 1, 62983: 2, 60999: 3}                                                      # Heart of Fear
 # loot in a chest instead of on the corpse: (normal and raid finder, heroic)
 CHEST = {60410: (214383, 214384),                                                       # Elegon
          62442: (215356, 215357), 62983: (213076, 213075),                              # Tsulong, Lei Shi

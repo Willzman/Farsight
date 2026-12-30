@@ -82,7 +82,14 @@
       "min_level": 90,
       "continue": true,
       "chest": 215356,
-      "radius": 200
+      "radius": 200,
+      "before_wait": 45,
+      "allow": [
+        "survived"
+      ],
+      "before": [
+        "instance setbossstate 0 3"
+      ]
     },
     {
       "do": "gm",
