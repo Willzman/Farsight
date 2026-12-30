@@ -793,14 +793,17 @@ class HeadlessClients:
                 info = {**info, "live_pos": {"x": x["pos"][0], "y": x["pos"][1], "z": x["pos"][2]}}
         return guid, info
 
-    async def units(self, realm: str, char_guid: int, entry: int | None = None, radius: float = 50) -> dict:
+    async def units(self, realm: str, char_guid: int, entry: int | None = None, radius: float = 50,
+                    objects: bool = False) -> dict:
         """mod-farsight GET /v1/units: live creatures near an online character, with their in-map guids
-        (inside instances these differ from the DB spawn guid)."""
+        (inside instances these differ from the DB spawn guid). `objects`: the game objects instead (`objects`
+        in the answer; `spawned` false: hidden, like a chest that waits for its boss)."""
         import httpx
         rc = self.cfg.realms[realm]
         if not rc.feed_url or not rc.feed_token:
             raise ClientError("no mod-farsight feed configured")
-        params = {"guid": char_guid & 0xFFFFFFFF, "radius": radius, **({"entry": entry} if entry else {})}
+        params = {"guid": char_guid & 0xFFFFFFFF, "radius": radius, **({"entry": entry} if entry else {}),
+                  **({"objects": 1} if objects else {})}
         try:
             async with httpx.AsyncClient(timeout=5) as c:
                 r = await c.get(rc.feed_url + "/v1/units", headers={"Authorization": f"Bearer {rc.feed_token}"},

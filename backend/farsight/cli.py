@@ -241,6 +241,7 @@ def main(argv=None) -> None:
     p.add_argument("name")
     p.add_argument("--entry", type=int)
     p.add_argument("--radius", type=float, default=50)
+    p.add_argument("--objects", action="store_true", help="game objects (chests, doors) instead of creatures")
     p = sub.add_parser("questgen", help="generate quest test scenarios from the world DB (DEV): questgen quest ID "
                        "[--save] | questgen zone ZONE (saves qgen-<id> for each quest; run with farsight test run) | "
                        "questgen zones ZONE [ZONE ...] (in the background, survives a Farsight restart) | "
@@ -679,7 +680,8 @@ def main(argv=None) -> None:
         else:
             out = call(f"/api/dev/charsaves/{q(a.name)}/{q(a.label)}", method="DELETE")
     elif a.cmd == "units":
-        out = call(f"/api/dev/units/{q(a.name)}", {"entry": a.entry, "radius": a.radius})
+        out = call(f"/api/dev/units/{q(a.name)}", {"entry": a.entry, "radius": a.radius,
+                                                  "objects": "true" if a.objects else None})
     elif a.cmd == "questgen":
         if a.what == "job":
             out = call("/api/dev/questgen-job", {"full": "true" if a.full else None})

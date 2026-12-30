@@ -121,15 +121,16 @@ def register(app, ctx, require_admin) -> None:
 
     # ---------------- live creatures ----------------
     @app.get("/api/dev/units/{name}")
-    async def units(name: str, entry: int | None = None, radius: float = 50, _: str = Depends(require_admin)):
+    async def units(name: str, entry: int | None = None, radius: float = 50, objects: bool = False,
+                    _: str = Depends(require_admin)):
         """Live creatures around an online DEV character (mod-farsight /v1/units): in-map guid, entry,
-        spawn, alive, hp, in combat, boss."""
+        spawn, alive, hp, in combat, boss. `objects`: the game objects instead (chests, doors; hidden ones too)."""
         realm = ctx.cfg.devtools_realm
         p = ctx.feeds[realm].players_by_name.get(name.lower())
         if not p:
             raise HTTPException(404, f"{name} is not online on {realm}")
         try:
-            return {**env(realm), "character": p["name"], **await ctx.headless.units(realm, int(p["guid"]), entry, radius)}
+            return {**env(realm), "character": p["name"], **await ctx.headless.units(realm, int(p["guid"]), entry, radius, objects)}
         except ClientError as e:
             raise HTTPException(409, str(e)) from e
 

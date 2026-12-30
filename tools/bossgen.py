@@ -33,6 +33,11 @@ EXTRA = {
 # encounter number of a boss that only fights once every earlier one of its raid is done
 AFTER = {60009: 1, 60143: 2, 60984: 3, 60701: 3, 60708: 3, 60709: 3, 60710: 3, 60410: 4, 60399: 5, 60400: 5,     # Mogu'shan Vaults
          62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5}                                                      # Heart of Fear
+# loot in a chest instead of on the corpse: (normal and raid finder, heroic)
+CHEST = {60410: (214383, 214384),                                                       # Elegon
+         62442: (215356, 215357), 62983: (213076, 213075),                              # Tsulong, Lei Shi
+         68065: (218805, 218806), 69473: (218997, 218997),                              # Megaera, Ra-den
+         71543: (232092, 233028), 71734: (232164, 233029), 71889: (232166, 233030)}     # Immerseus, Sha of Pride, Spoils
 HEROIC = "--heroic" in sys.argv             # boss-<map>-<name>-heroic: difficulty 2, level 90
 RAIDS = {996, 1008, 1009, 1098, 1136}       # 3 / 4: 10 / 25 normal, 5 / 6: heroic, 7: raid finder
 SUFFIX = {1: "", 2: "-heroic", 3: "", 4: "-25", 5: "-10h", 6: "-25h", 7: "-lfr", 8: "-challenge"}
@@ -73,7 +78,9 @@ def main() -> None:
             boss["max_items"] = 10          # 25 players: 6 items, a few tokens and a quest or legendary piece
         if diff != 1:
             boss["min_level"] = 90
-        if int(loot) == 0:
+        if int(entry) in CHEST:
+            boss["chest"] = CHEST[int(entry)][diff in (5, 6)]
+        elif int(loot) == 0:
             boss["loot"] = False
         # a level 90 kills a level 31 boss with its first swing: a bare character two levels above it instead
         low = int(level) < 85 and diff == 1

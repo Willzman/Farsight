@@ -86,8 +86,8 @@
         "instance setbossstate 3 3"
       ],
       "min_level": 90,
-      "loot": false,
-      "continue": true
+      "continue": true,
+      "chest": 214384
     },
     {
       "do": "gm",

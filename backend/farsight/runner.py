@@ -970,7 +970,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
+        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1130,7 +1130,30 @@ class Runner:
                 problems["no_done"] = f"the encounter was not recorded as done (states {st_all})"
             x = await live(guid)
             out["corpse"] = bool(x)
-            if st.get("loot", True):
+            if st.get("chest"):
+                from farsight_client import actions as _a
+                got, seen = None, None
+                for _ in range(int(st.get("chest_wait", 20))):      # some appear only after the closing words
+                    ob = (await hc.units(realm, w.character.guid, int(st["chest"]), 200, objects=True)).get("objects")
+                    if ob is None:
+                        raise StepFail("this worldserver's mod-farsight can't list game objects", out)
+                    seen = next((o for o in ob if o["spawned"]), ob[0] if ob else None)
+                    if seen and seen["spawned"]:
+                        break
+                    await asyncio.sleep(1)
+                if seen and seen["spawned"]:
+                    px, py, pz = seen["pos"]
+                    await gm(f"go xyz {px:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
+                    got = await _a.loot(w, int(seen["guid"]))
+                out["chest"] = seen
+                out["loot"] = {k: got[k] for k in ("items", "gold", "currencies")} if got else None
+                if not got or not got["items"]:
+                    problems["no_loot"] = (f"no chest {st['chest']} within 200 yards" if not seen
+                                           else f"the chest {st['chest']} stayed hidden" if not seen["spawned"]
+                                           else "the chest did not open" if not got else "the chest is empty")
+                elif not seen["name"]:
+                    problems["no_name"] = f"the chest {st['chest']} has no name"
+            elif st.get("loot", True):
                 got = None
                 if x and not x["alive"]:
                     px, py, pz = x["pos"]
