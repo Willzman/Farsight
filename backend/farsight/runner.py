@@ -970,7 +970,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `before`: GM commands before the pull; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
+        instance keeps no state; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1054,6 +1054,11 @@ class Runner:
         if st.get("min_level") and (out["level"] or 0) < int(st["min_level"]):
             problems["low_level"] = f"level {out['level']}, expected at least {st['min_level']}"
         try:
+            if st.get("force"):         # skip the trash event that makes it attackable: lift the flags that forbid it
+                m = re.search(r"Unit Flags:\s*(\d+)", info)
+                if m:       # not attackable 0x2, immune to players 0x100, not selectable 0x2000000
+                    out["forced_flags"] = int(m.group(1))
+                    await gm(f"debug setvalue 61 {int(m.group(1)) & ~0x02000102}", guid, 0.5)
             if not await pull(x):
                 out["npc_info"] = (await gm("npc info", guid, 0.6))[:12]      # its flags say why
                 raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "

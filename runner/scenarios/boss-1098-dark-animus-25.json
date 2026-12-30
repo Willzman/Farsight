@@ -78,6 +78,7 @@
       ],
       "phase_wait": 12,
       "max_items": 10,
+      "force": true,
       "min_level": 90,
       "continue": true
     },

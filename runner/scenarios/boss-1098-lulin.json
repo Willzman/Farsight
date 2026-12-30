@@ -82,6 +82,7 @@
         68904,
         68905
       ],
+      "force": true,
       "min_level": 90,
       "loot": false,
       "continue": true

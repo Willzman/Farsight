@@ -65,6 +65,8 @@ def main() -> None:
             continue
         boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12,
                 "max_items": 5, **EXTRA.get(int(entry), {})}
+        if raid:
+            boss["force"] = True            # raid bosses wait for their trash; the trash is not what is tested
         if int(entry) in AFTER:
             boss["before"] = [f"instance setbossstate {i} 3" for i in range(AFTER[int(entry)])]
         if raid:

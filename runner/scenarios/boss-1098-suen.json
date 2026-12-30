@@ -82,6 +82,7 @@
         68905,
         68904
       ],
+      "force": true,
       "min_level": 90,
       "continue": true
     },
