@@ -1189,14 +1189,15 @@ class Runner:
                 got = None
                 if x and not x["alive"]:
                     from farsight_client import actions as _a
-                    for _ in range(2):          # a flying boss (Ji-Kun) may still fall when its corpse is first looked at
+                    # 2nd and 3rd try beside it: a flying boss may still have been falling, or its corpse lies on the way out (Ji-Kun)
+                    for off in (0, 7, 12):
                         if (self.fs.feeds[realm].players_by_name.get(ctx["char"].lower()) or {}).get("life") not in (None, "alive"):
                             await gm("revive", w.character.guid, 2)
                         px, py, pz = x["pos"]
-                        await gm(f"go xyz {px:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
+                        await gm(f"go xyz {px + off:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
                         got = await _a.loot(w, guid)
                         x = await live(guid) or x
-                        out["corpse_at"] = {"pos": x["pos"], "dist": x["dist"], "player": (self.fs.feeds[realm].players_by_name.get(
+                        out["corpse_at"] = {"pos": x["pos"], "dist": x["dist"], "beside": off, "player": (self.fs.feeds[realm].players_by_name.get(
                             ctx["char"].lower()) or {}).get("life")}
                         if got:
                             break
