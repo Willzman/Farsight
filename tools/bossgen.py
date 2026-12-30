@@ -40,6 +40,8 @@ EXTRA = {
 AFTER = {60009: 1, 60143: 2, 60984: 3, 60701: 3, 60708: 3, 60709: 3, 60710: 3, 60410: 4, 60399: 5, 60400: 5,     # Mogu'shan Vaults
          62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5,      # Heart of Fear
          62442: 1, 62983: 2, 60999: 3}                                  # Terrace of Endless Spring
+# where the fight takes place, for a boss that leaves its spawn first: he lands on his platform, 260 yards away
+MOVES = {62442: "-1017.8 -3035 13.5"}                                  # Tsulong
 # loot in a chest instead of on the corpse: (normal and raid finder, heroic)
 CHEST = {60410: (214383, 214384),                                                       # Elegon
          62442: (215356, 215357), 62983: (213076, 213075),                              # Tsulong, Lei Shi
@@ -85,6 +87,8 @@ def main() -> None:
             boss["force"] = True            # raid bosses wait for their trash; the trash is not what is tested
         if int(entry) in AFTER:
             boss["before"] = [f"instance setbossstate {i} 3" for i in range(AFTER[int(entry)])]
+        if int(entry) in MOVES:
+            boss.setdefault("before", []).append(f"go xyz {MOVES[int(entry)]} {m}")
         if raid:
             boss["max_items"] = 10          # 25 players: 6 items, a few tokens and a quest or legendary piece
         if diff != 1:
