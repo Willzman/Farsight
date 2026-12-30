@@ -23,6 +23,7 @@ EXTRA = {
     62205: {"radius": 250},                 # Wing Leader Ner'onok flies to the far end of the bridge
     56541: {"loot": False, "allow": ["survived"]},      # Master Snowdrift and Taran Zhu yield: their loot is in a chest
     56884: {"loot": False, "allow": ["survived"]},
+    68065: {"allow": ["no_casts"]},         # Megaera: her heads cast, not her body
     61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
     # councils: each lies at 1 health until all are down, one of them has the loot
     69131: {"finish": [69132, 69134, 69078, 69131]}, 69132: {"finish": [69131, 69134, 69078, 69132]},

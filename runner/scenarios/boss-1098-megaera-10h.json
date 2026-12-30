@@ -82,7 +82,10 @@
       "force": true,
       "min_level": 90,
       "chest": 218806,
-      "continue": true
+      "continue": true,
+      "allow": [
+        "no_casts"
+      ]
     },
     {
       "do": "gm",
