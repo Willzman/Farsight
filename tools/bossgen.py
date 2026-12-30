@@ -24,7 +24,9 @@ EXTRA = {
     56541: {"loot": False, "allow": ["survived"]},      # Master Snowdrift and Taran Zhu yield: their loot is in a chest
     56884: {"loot": False, "allow": ["survived"]},
     62442: {"before_wait": 45, "allow": ["survived"]},      # Tsulong flies down first; he, Lei Shi and Immerseus are
-    62983: {"allow": ["survived"]}, 71543: {"allow": ["survived"]},     # freed, not killed
+    62983: {"allow": ["survived"]}, 71543: {"allow": ["survived"], "chest_wait": 30,
+        "finish": [71543, 71603, 71604] * 6},   # Immerseus splits into puddles until his corruption is gone
+        # freed, not killed
     71889: {"allow": ["no_casts"]},         # the Spoils: the crates' guards fight
     68065: {"allow": ["no_casts"]},         # Megaera: her heads cast, not her body
     61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
