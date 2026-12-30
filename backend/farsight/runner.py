@@ -970,7 +970,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done;
+        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1118,13 +1118,22 @@ class Runner:
                     if st.get("finish"):    # it only dies with these (Chillheart's phylactery)
                         out["finished"] = await slay(st["finish"])
                     if st.get("split"):     # it splits into these again and again (Immerseus): they go first, then it
-                        n, t0 = {}, time.monotonic()
+                        n, t0, full, healed = {}, time.monotonic(), {}, set()
                         while 3 not in states() and time.monotonic() - t0 < float(st.get("split_wait", 600)):
                             for e in [*st["split"], entry]:
                                 u = (await hc.units(realm, w.character.guid, int(e), radius)).get("units", [])
-                                t = next((c for c in u if c["alive"]), None)
+                                t = next((c for c in u if c["alive"] and c["guid"] not in healed), None)
                                 if t:
-                                    await gm("die", int(t["guid"]), 0.2)
+                                    if e in st.get("heal", []):     # these count when healed to full, not when killed
+                                        if e not in full:
+                                            m = re.search(r"\(max\):\s*(\d+)", " ".join(await gm("npc info", int(t["guid"]), 0.5)))
+                                            if not m:
+                                                raise StepFail(f"no health in npc info of {e}", out)
+                                            full[e] = int(m.group(1))
+                                        await gm(f"debug setvalue 33 {full[e]}", int(t["guid"]), 0.2)      # its health field
+                                        healed.add(t["guid"])
+                                    else:
+                                        await gm("die", int(t["guid"]), 0.2)
                                     n[str(e)] = n.get(str(e), 0) + 1
                                     break
                             else:
