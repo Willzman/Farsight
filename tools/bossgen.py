@@ -25,6 +25,7 @@ EXTRA = {
     56884: {"loot": False, "allow": ["survived"]},
     62442: {"before_wait": 45, "allow": ["survived"]},      # Tsulong flies down first; he, Lei Shi and Immerseus are
     62837: {"observe": 15, "phase_wait": 5},    # Shek'zeer charms a lone tank after 5 Eyes of the Empress: a wipe
+    60999: {"observe": 15, "phase_wait": 4},    # Sha of Fear sends players off the terrace (~30 s): a lone one leaves nobody
     62983: {"allow": ["survived"]}, 71543: {"allow": ["survived"], "chest_wait": 30,
         "split": [71604, 71603], "heal": [71604]},    # Immerseus splits into puddles until his corruption is gone
         # freed, not killed
