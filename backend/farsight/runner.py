@@ -1149,6 +1149,10 @@ class Runner:
                         await gm("revive", w.character.guid, 2)
                     await gm(f"go xyz {px:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
                     got = await _a.loot(w, int(seen["guid"]))
+                    now = (await hc.units(realm, w.character.guid, int(st["chest"]), 200, objects=True)).get("objects") or []
+                    seen["dist_opened"] = next((o["dist"] for o in now if o["guid"] == seen["guid"]), None)
+                    p = self.fs.feeds[realm].players_by_name.get(ctx["char"].lower()) or {}
+                    seen["player"] = {k: p.get(k) for k in ("life", "pos", "map")}
                 out["chest"] = seen
                 out["loot"] = {k: got[k] for k in ("items", "gold", "currencies")} if got else None
                 if not got or not got["items"]:
