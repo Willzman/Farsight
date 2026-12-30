@@ -86,7 +86,8 @@
         "instance setbossstate 3 3"
       ],
       "min_level": 90,
-      "continue": true
+      "continue": true,
+      "radius": 200
     },
     {
       "do": "gm",

@@ -1,0 +1,102 @@
+{
+  "name": "boss-1098-frost-king-malakk-10h",
+  "description": "Frost King Malakk (69131, map 1098) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "raid",
+    "map-1098"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 69131
+    },
+    {
+      "kind": "dungeon",
+      "id": 1098
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 5
+    },
+    {
+      "do": "gm",
+      "command": "gm on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 6028.2 5393.1 136.7 1098",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 1098
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 69131,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 10,
+      "finish": [
+        69132,
+        69134,
+        69078,
+        69131
+      ],
+      "radius": 200,
+      "force": true,
+      "min_level": 90,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

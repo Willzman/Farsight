@@ -86,7 +86,8 @@
       ],
       "min_level": 90,
       "loot": false,
-      "continue": true
+      "continue": true,
+      "radius": 200
     },
     {
       "do": "gm",

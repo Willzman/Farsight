@@ -81,7 +81,8 @@
       "force": true,
       "min_level": 90,
       "continue": true,
-      "chest": 232164
+      "chest": 232164,
+      "radius": 200
     },
     {
       "do": "gm",

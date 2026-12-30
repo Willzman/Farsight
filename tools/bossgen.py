@@ -55,8 +55,9 @@ def main() -> None:
     if not maps:
         sys.exit(__doc__)
     done = 0
-    for m, entry, name, x, y, z, loot, level in rows(
-            "SELECT c.map, ct.entry, ct.name, MIN(c.position_x), MIN(c.position_y), MIN(c.position_z), MIN(ct.lootid), MIN(ct.maxlevel) "
+    for m, entry, name, x, y, z, loot, level, mask in rows(
+            "SELECT c.map, ct.entry, ct.name, MIN(c.position_x), MIN(c.position_y), MIN(c.position_z), MIN(ct.lootid), MIN(ct.maxlevel), "
+            "BIT_OR(c.spawnMask) "
             "FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map IN (%s) AND c.spawnMask <> 0 "
             "AND ct.ScriptName LIKE 'boss\\_%%' GROUP BY c.map, ct.entry, ct.name HAVING COUNT(*) = 1 "
             "ORDER BY c.map, ct.entry" % ",".join(map(str, maps)), "world_dev"):
@@ -64,6 +65,8 @@ def main() -> None:
             continue
         raid = int(m) in RAIDS
         diff = DIFF or (3 if raid else 1)
+        if not int(mask) >> diff & 1:       # not there on this difficulty (Ra-den: heroic only)
+            continue
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
         f = OUT / f"boss-{m}-{slug}{SUFFIX[diff]}.json"
         if f.exists() and "--force" not in sys.argv:
@@ -71,6 +74,7 @@ def main() -> None:
         boss = {"do": "boss", "entry": int(entry), "observe": 30, "phases": [70, 45, 20], "phase_wait": 12,
                 "max_items": 5, **EXTRA.get(int(entry), {})}
         if raid:
+            boss.setdefault("radius", 200)  # they fly and change platforms (Zor'lok)
             boss["force"] = True            # raid bosses wait for their trash; the trash is not what is tested
         if int(entry) in AFTER:
             boss["before"] = [f"instance setbossstate {i} 3" for i in range(AFTER[int(entry)])]

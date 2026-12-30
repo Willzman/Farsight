@@ -1,6 +1,6 @@
 {
-  "name": "boss-1098-ra-den-25",
-  "description": "Ra-den (69473, map 1098) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "name": "boss-1098-jinrokh-the-breaker-10h",
+  "description": "Jin'rokh the Breaker (69465, map 1098) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
   "tags": [
     "boss",
     "raid",
@@ -9,7 +9,7 @@
   "covers": [
     {
       "kind": "boss",
-      "id": 69473
+      "id": 69465
     },
     {
       "kind": "dungeon",
@@ -49,7 +49,7 @@
     },
     {
       "do": "difficulty",
-      "value": 4
+      "value": 5
     },
     {
       "do": "gm",
@@ -57,7 +57,7 @@
     },
     {
       "do": "gm",
-      "command": "go xyz 5383.0 4656.0 -0.6 1098",
+      "command": "go xyz 5894.6 6263.2 124.6 1098",
       "wait": 6
     },
     {
@@ -69,7 +69,7 @@
     },
     {
       "do": "boss",
-      "entry": 69473,
+      "entry": 69465,
       "observe": 30,
       "phases": [
         70,
@@ -78,10 +78,10 @@
       ],
       "phase_wait": 12,
       "max_items": 10,
+      "radius": 200,
       "force": true,
       "min_level": 90,
-      "continue": true,
-      "chest": 218997
+      "continue": true
     },
     {
       "do": "gm",
