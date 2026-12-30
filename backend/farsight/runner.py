@@ -1058,9 +1058,9 @@ class Runner:
         try:
             if st.get("force"):         # skip the trash event that makes it attackable: lift the flags that forbid it
                 m = re.search(r"Unit Flags:\s*(\d+)", info)
-                if m:       # not attackable 0x2, immune to players 0x100, not selectable 0x2000000
+                if m:       # not attackable 0x2, immune to players 0x100, pacified 0x20000 (Immerseus never fights back), not selectable 0x2000000
                     out["forced_flags"] = int(m.group(1))
-                    await gm(f"debug setvalue 61 {int(m.group(1)) & ~0x02000102}", guid, 0.5)
+                    await gm(f"debug setvalue 61 {int(m.group(1)) & ~0x02020102}", guid, 0.5)
             if not await pull(x):
                 out["npc_info"] = (await gm("npc info", guid, 0.6))[:12]      # its flags say why
                 raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "
