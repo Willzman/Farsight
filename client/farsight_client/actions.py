@@ -495,8 +495,8 @@ def parse_loot(data: bytes) -> dict:
     r.bits(10)                            # loot method, threshold
     items = []
     for _ in range(n):
-        _suffix, count, item, _size, _situ, _prop, _slot, _display = r.unpack("IIIIIIBI")
-        items.append({"item": item, "count": count})
+        _suffix, count, item, _size, _situ, _prop, slot, _display = r.unpack("IIIIIIBI")
+        items.append({"item": item, "count": count, "slot": slot})
     r.guid_bytes(lg, lgv, 2)
     money = r.u32() if gold else 0
     r.guid_bytes(lg, lgv, 7)
@@ -665,7 +665,53 @@ async def bg_leave(s: WorldSession) -> None:
     await s._w.drain()
 
 
-async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) -> dict:
+async def object_use(s: WorldSession, guid: int) -> None:
+    """Click a game object (CMSG_GAME_OBJ_REPORT_USE: mask 6,1,3,4,0,5,7,2); no reply."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    gb = [(guid >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    for i in (6, 1, 3, 4, 0, 5, 7, 2):
+        w.bit(gb[i] != 0)
+    for i in (0, 1, 6, 2, 3, 4, 5, 7):
+        if gb[i]:
+            w.u8(gb[i] ^ 1)
+    s.send("CMSG_GAME_OBJ_REPORT_USE", w.bytes())
+    await s._w.drain()
+
+
+async def loot_take(s: WorldSession, guid: int, slots: list[int]) -> None:
+    """Take the items in these slots of the open loot window (CMSG_AUTOSTORE_LOOT_ITEM)."""
+    gb = [(guid >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    w.bits(len(slots), 23)
+    for _ in slots:
+        for i in (2, 7, 0, 6, 5, 3, 1, 4):
+            w.bit(gb[i] != 0)
+    w.flush()
+    for slot in slots:
+        for i in (0, 4, 1, 7, 6, 5, 3, 2):
+            if gb[i]:
+                w.u8(gb[i] ^ 1)
+        w.u8(slot)
+    s.send("CMSG_AUTOSTORE_LOOT_ITEM", w.bytes())
+    await s._w.drain()
+
+
+async def loot_release(s: WorldSession, guid: int) -> None:
+    """Close the loot window (CMSG_LOOT_RELEASE: mask 7,4,2,3,0,5,6,1, bytes 0,6,4,2,5,3,7,1)."""
+    gb = [(guid >> (8 * i)) & 0xFF for i in range(8)]
+    w = Writer()
+    for i in (7, 4, 2, 3, 0, 5, 6, 1):
+        w.bit(gb[i] != 0)
+    for i in (0, 6, 4, 2, 5, 3, 7, 1):
+        if gb[i]:
+            w.u8(gb[i] ^ 1)
+    s.send("CMSG_LOOT_RELEASE", w.bytes())
+    await s._w.drain()
+
+
+async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0, on_object: bool = False) -> dict:
     """Cast a spell on a unit (target GUID) or with no explicit target (self / no target).
 
     The answer is the server's: SMSG_CAST_FAILED for this cast (ok:false, its reason), or SMSG_SPELL_GO
@@ -675,7 +721,7 @@ async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) 
     result "no_answer" (the server dropped the cast without saying why, or it was interrupted)."""
     if s.state != "in_world":
         raise WorldError("not in the world")
-    if target:
+    if target and not on_object:
         set_selection(s, target)
     n = (getattr(s, "_cast_count", 0) % 255) + 1     # 1..255: the server treats 0 as "no client cast"
     s._cast_count = n
@@ -699,7 +745,7 @@ async def cast(s: WorldSession, spell: int, target: int = 0, wait: float = 6.0) 
         w.bit(tb[i] != 0)
     for _ in range(8):    # item target guid: empty
         w.bit(0)
-    w.bits(0x2 if target else 0x0, 20)   # TARGET_FLAG_UNIT or none
+    w.bits((0x800 if on_object else 0x2) if target else 0x0, 20)   # TARGET_FLAG_GAMEOBJECT, _UNIT or none
     for i in (3, 4, 7, 6, 2, 0, 1, 5):
         if tb[i]:
             w.u8(tb[i] ^ 1)

@@ -912,6 +912,51 @@ class HeadlessClients:
         self.store.audit(actor, "client_spell_click", {"session": sid, **{k: info[k] for k in ("spawn", "entry")}})
         return {**info, "distance": round(d, 1), "clicked": True}
 
+    async def use_object(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
+                         spell: int | None = None, take: bool = False, approach: bool = True,
+                         wait: float = 6.0, radius: float = 60) -> dict:
+        """Use the nearest live game object (spawn, or entry): click it, or with `spell` cast that opening spell on
+        it (chests, veins, quest objects). `loot`: what its loot window showed; `take`: take the items."""
+        s = self._acting(sid)
+        w = s["world"]
+        u = (await self.units(s["realm"], w.character.guid, entry, radius, objects=True)).get("objects", [])
+        near = sorted((x for x in u if x.get("spawned", True) and (not spawn or x.get("spawn") == spawn)),
+                      key=lambda x: x.get("dist", 0))
+        if not near:
+            raise ClientError(f"no spawned game object {spawn or entry} within {radius:.0f} yards")
+        go = near[0]
+        guid = int(go["guid"])
+        if approach and go["dist"] > 3:
+            x, y, z = go["pos"]
+            p = w.position
+            d = math.dist((p["x"], p["y"], p["z"]), (x, y, z))
+            f = max(0.0, (d - 2.0) / d)
+            await self.move(sid, actor, p["x"] + (x - p["x"]) * f, p["y"] + (y - p["y"]) * f, p["z"] + (z - p["z"]) * f)
+        out = {"object": go.get("entry"), "name": go.get("name"), "spawn": go.get("spawn"), "distance": go["dist"]}
+        n0 = w.event_count
+        try:
+            if spell:
+                out["cast"] = await actions.cast(w, int(spell), guid, wait, on_object=True)
+                if not out["cast"]["ok"]:
+                    return {**out, "ok": False, "result": out["cast"]["result"]}
+            else:
+                await actions.object_use(w, guid)
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 2.5:
+                ev = [e for e in w.events_since(n0) if e.kind == "loot" and e.data["guid"] == guid]
+                if ev:
+                    out["loot"] = {k: ev[-1].data[k] for k in ("items", "gold", "currencies")}
+                    if take and out["loot"]["items"]:
+                        await actions.loot_take(w, guid, [i["slot"] for i in out["loot"]["items"]])
+                        await asyncio.sleep(1)
+                    await actions.loot_release(w, guid)
+                    break
+                await asyncio.sleep(0.1)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_use_object", {"session": sid, "entry": go.get("entry"), "spell": spell})
+        return {**out, "ok": True, "result": "used"}
+
     async def gossip(self, sid: int, actor: str, index: int, menu: int | None = None, code: str = "") -> dict:
         s = self._acting(sid)
         if not s.get("npc"):

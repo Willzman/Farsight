@@ -35,7 +35,7 @@ SWEEP_BEFORE = "sweep-before"   # DEV as it was before the last sweep (put back 
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "follow", "vehicle",
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "use_object", "follow", "vehicle",
               "gossip",
               "quest", "cast", "equip", "hurt",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat",
@@ -736,6 +736,18 @@ class Runner:
                 raise StepError(f"{e}{info}") from e
         if do == "spellclick":
             res = await hc.spell_click(ctx["sid"], actor, st.get("spawn"), st.get("entry"), st.get("approach", True))
+            await asyncio.sleep(float(st.get("wait", 2)))
+            return res
+        if do == "use_object":
+            # a game object: click it, or open it with `spell` (chests, veins, quest objects); `loot`: true asserts
+            # that a loot window came, false that none did; `take` takes the items
+            res = await hc.use_object(ctx["sid"], actor, st.get("spawn"), st.get("entry"), st.get("spell"),
+                                      bool(st.get("take")), st.get("approach", True), float(st.get("cast_wait", 8)),
+                                      float(st.get("radius", 60)))
+            if not res["ok"] and not st.get("expect") and not st.get("allow_fail"):
+                raise StepFail(f"object {st.get('entry') or st.get('spawn')}: {res['result']}", res)
+            if "loot" in st and bool(st["loot"]) != bool(res.get("loot")):
+                raise StepFail(f"object {res['name']}: {'a' if res.get('loot') else 'no'} loot window", res)
             await asyncio.sleep(float(st.get("wait", 2)))
             return res
         if do == "use_item":
