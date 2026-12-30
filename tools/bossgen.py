@@ -36,8 +36,8 @@ EXTRA = {
 }
 # encounter number of a boss that only fights once every earlier one of its raid is done
 AFTER = {60009: 1, 60143: 2, 60984: 3, 60701: 3, 60708: 3, 60709: 3, 60710: 3, 60410: 4, 60399: 5, 60400: 5,     # Mogu'shan Vaults
-         62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5,
-         62442: 1, 62983: 2, 60999: 3}                                                      # Heart of Fear
+         62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5,      # Heart of Fear
+         62442: 1, 62983: 2, 60999: 3}                                  # Terrace of Endless Spring
 # loot in a chest instead of on the corpse: (normal and raid finder, heroic)
 CHEST = {60410: (214383, 214384),                                                       # Elegon
          62442: (215356, 215357), 62983: (213076, 213075),                              # Tsulong, Lei Shi
