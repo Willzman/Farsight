@@ -1029,6 +1029,8 @@ class Runner:
             await gm(cmd)
         if st.get("before"):
             await asyncio.sleep(float(st.get("before_wait", 5)))
+            # the states those commands set are not this fight's
+            ev0 = max([ev0, *(int(e.get("id", 0)) for e in self.store.events(realm, since=ev0, types=["encounter"], limit=200))])
         if st.get("clear"):         # the boss waits for these to die (Rattlegore's Boneweavers)
             await gm("cheat god on")
             cleared = await slay(st["clear"])
@@ -1143,6 +1145,8 @@ class Runner:
                     await asyncio.sleep(1)
                 if seen and seen["spawned"]:
                     px, py, pz = seen["pos"]
+                    if (self.fs.feeds[realm].players_by_name.get(ctx["char"].lower()) or {}).get("life") not in (None, "alive"):
+                        await gm("revive", w.character.guid, 2)
                     await gm(f"go xyz {px:.1f} {py:.1f} {pz + 0.5:.1f} {map_id}", 0, 1.5)
                     got = await _a.loot(w, int(seen["guid"]))
                 out["chest"] = seen
@@ -1150,7 +1154,9 @@ class Runner:
                 if not got or not got["items"]:
                     problems["no_loot"] = (f"no chest {st['chest']} within 200 yards" if not seen
                                            else f"the chest {st['chest']} stayed hidden" if not seen["spawned"]
-                                           else "the chest did not open" if not got else "the chest is empty")
+                                           else "the chest did not open" + ("" if (self.fs.feeds[realm].players_by_name.get(
+                                               ctx["char"].lower()) or {}).get("life") in (None, "alive") else f" ({ctx['char']} is dead)")
+                                           if not got else "the chest is empty")
                 elif not seen["name"]:
                     problems["no_name"] = f"the chest {st['chest']} has no name"
             elif st.get("loot", True):
