@@ -970,7 +970,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die;
+        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1117,6 +1117,19 @@ class Runner:
                 else:
                     if st.get("finish"):    # it only dies with these (Chillheart's phylactery)
                         out["finished"] = await slay(st["finish"])
+                    if st.get("split"):     # it splits into these again and again (Immerseus): they go first, then it
+                        n, t0 = {}, time.monotonic()
+                        while 3 not in states() and time.monotonic() - t0 < float(st.get("split_wait", 600)):
+                            for e in [*st["split"], entry]:
+                                u = (await hc.units(realm, w.character.guid, int(e), radius)).get("units", [])
+                                t = next((c for c in u if c["alive"]), None)
+                                if t:
+                                    await gm("die", int(t["guid"]), 0.2)
+                                    n[str(e)] = n.get(str(e), 0) + 1
+                                    break
+                            else:
+                                await asyncio.sleep(1)
+                        out["finished"], out["split_s"] = n, round(time.monotonic() - t0, 1)
                     # a scripted end (Wise Mari kneels, talks, and dies ~11 s later; others turn friendly)
                     t0 = time.monotonic()
                     while x and x["alive"] and time.monotonic() - t0 < float(st.get("death_wait", 30)):
