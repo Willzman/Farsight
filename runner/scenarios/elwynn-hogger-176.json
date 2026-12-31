@@ -1,0 +1,143 @@
+{
+ "name": "elwynn-hogger-176",
+ "description": "Wanted: Hogger: at the last hit he gives up, the Stormwind party takes him away, then the credit comes.",
+ "tags": [
+  "quest",
+  "zone-12"
+ ],
+ "covers": [
+  {
+   "kind": "quest",
+   "id": 176
+  }
+ ],
+ "character": {
+  "name": "Fsquest",
+  "race": 1,
+  "class": 1,
+  "level": 7,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "steps": [
+  {
+   "do": "gm",
+   "command": "revive",
+   "target": "Fsquest"
+  },
+  {
+   "do": "gm",
+   "command": "cheat god on"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 176"
+  },
+  {
+   "do": "gm",
+   "command": "save"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 176"
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 176,
+    "status": [
+     "incomplete",
+     "complete"
+    ]
+   }
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -10140.4 671.6 36.6 0",
+   "wait": 2
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "damage 5000",
+   "target_entry": 448,
+   "radius": 40,
+   "wait": 1
+  },
+  {
+   "do": "wait",
+   "quest": {
+    "id": 176,
+    "status": "complete"
+   },
+   "timeout": 90
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 176,
+    "status": "complete"
+   }
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -9465.5 74.0 57.3 0",
+   "wait": 3
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 0
+   },
+   "timeout": 20
+  },
+  {
+   "do": "gm",
+   "command": "combatstop",
+   "wait": 1
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "interact",
+   "entry": 240,
+   "approach": true
+  },
+  {
+   "do": "quest",
+   "action": "complete",
+   "quest": 176,
+   "reward": 6085
+  },
+  {
+   "do": "sleep",
+   "seconds": 2
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 176,
+    "status": "rewarded"
+   }
+  },
+  {
+   "do": "gm",
+   "command": "cheat god off"
+  }
+ ]
+}

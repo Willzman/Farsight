@@ -241,8 +241,11 @@ class CharSaves:
                             self.fs.names.query, self.cfg.realms[realm].characters_db,
                             "SELECT a.id, (SELECT COUNT(*) FROM characters c WHERE c.account = a.id AND c.deleteDate "
                             "IS NULL) AS n FROM " + self.cfg.auth_db + ".account a WHERE a.username = %s", (user,))
-                        if not rows or int(rows[0]["n"]) >= 11:
+                        if not rows:
                             continue
+                        if int(rows[0]["n"]) >= 11 \
+                                and not await asyncio.to_thread(self._evict_sync, actor, realm, [user]):
+                            continue      # full, and no saved quest-test character there to make room with
                         account = int(rows[0]["id"])
                         load = f"pdump load {tmp} {account} {meta['name']}" + (f" {guid}" if guid else "")
                         out = await asyncio.to_thread(self._ra, actor, realm, load)
