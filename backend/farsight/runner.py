@@ -787,8 +787,20 @@ class Runner:
             return res
         if do == "cast":
             spawn = st.get("target_spawn")
+            tguid = None
+            if st.get("target_entry") and st.get("summoned"):
+                # a creature a script summoned: the live feed leaves those out, the units query has them
+                w = self._world(ctx)
+                near = sorted((x for x in (await hc.units(realm, w.character.guid, int(st["target_entry"]),
+                                                          float(st.get("range", 40)))).get("units", []) if x["alive"]),
+                              key=lambda x: x["dist"])
+                if not near:
+                    raise StepFail(f"no summoned creature {st['target_entry']} within {st.get('range', 40)} yards")
+                tguid, p = int(near[0]["guid"]), w.position
+                await hc.face(ctx["sid"], actor, None, math.atan2(near[0]["pos"][1] - p["y"],
+                                                                  near[0]["pos"][0] - p["x"]))
             for attempt in range(2):
-                if st.get("target_entry"):
+                if st.get("target_entry") and not tguid:
                     # creatures roam: face where the live feed last saw it (retry once if it moved behind us)
                     if attempt:
                         await asyncio.sleep(1.2)
@@ -797,7 +809,8 @@ class Runner:
                     p = self._world(ctx).position
                     await hc.face(ctx["sid"], actor, None, math.atan2(c["pos"][1] - p["y"], c["pos"][0] - p["x"]))
                 res = await hc.cast(ctx["sid"], actor, int(st["spell"]), spawn, bool(st.get("self")),
-                                    face=not st.get("target_entry"), wait=float(st.get("wait", 6)))
+                                    face=not st.get("target_entry"), wait=float(st.get("wait", 6)),
+                                    target_guid=tguid)
                 if not (st.get("target_entry") and res.get("result") == "unit_not_infront"):
                     break
             if st.get("target_entry"):

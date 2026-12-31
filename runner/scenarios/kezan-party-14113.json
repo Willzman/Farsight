@@ -1,0 +1,468 @@
+{
+ "name": "kezan-party-14113",
+ "description": "Life of the Party: give ten party guests what each asks for.",
+ "tags": [
+  "quest",
+  "zone-4737"
+ ],
+ "covers": [
+  {
+   "kind": "quest",
+   "id": 14113
+  }
+ ],
+ "character": {
+  "name": "Fqgobliwarr",
+  "race": 9,
+  "class": 1,
+  "level": 1,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "steps": [
+  {
+   "do": "gm",
+   "command": "revive",
+   "target": "Fqgobliwarr"
+  },
+  {
+   "do": "gm",
+   "command": "cheat god on"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 14113"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 14115"
+  },
+  {
+   "do": "gm",
+   "command": "save"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14138"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14138"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14138"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14069"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14069"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14069"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14075"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14075"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14075"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 25473"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 25473"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 25473"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 28349"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 28349"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 28349"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14071"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14071"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14071"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 26712"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 26712"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 26712"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14109"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14109"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14109"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24567"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24567"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24567"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24488"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24488"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24488"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24502"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24502"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24502"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 28414"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 28414"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 28414"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24520"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24520"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24520"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8425.2 1367.8 105.3 648",
+   "wait": 3
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 648
+   },
+   "timeout": 20
+  },
+  {
+   "do": "gm",
+   "command": "combatstop",
+   "wait": 1
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "interact",
+   "entry": 35053,
+   "approach": true
+  },
+  {
+   "do": "quest",
+   "action": "accept",
+   "quest": 14113,
+   "allow_fail": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 14113,
+    "status": [
+     "incomplete",
+     "complete"
+    ]
+   }
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8462.2 1373.2 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66909,
+   "target_entry": 35175,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8472.75 1377.0 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66909,
+   "target_entry": 35175,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8459.5 1349.2 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66910,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8473.6 1374.9 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66910,
+   "target_entry": 35175,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8458.8 1346.3 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66911,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8455.4 1325.8 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66911,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8450.0 1335.9 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66912,
+   "target_entry": 35175,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8458.2 1327.0 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66912,
+   "target_entry": 35175,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8452.9 1333.8 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66913,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8458.0 1324.5 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66913,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8450.5 1315.1 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66909,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8483.4 1379.1 102.6 648",
+   "wait": 2.5
+  },
+  {
+   "do": "cast",
+   "spell": 66910,
+   "target_entry": 35186,
+   "range": 10,
+   "summoned": true,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 14113,
+    "status": "complete"
+   }
+  },
+  {
+   "do": "gm",
+   "command": "cheat god off",
+   "continue": true
+  }
+ ]
+}

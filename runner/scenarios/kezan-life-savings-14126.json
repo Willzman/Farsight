@@ -1,0 +1,431 @@
+{
+ "name": "kezan-life-savings-14126",
+ "description": "Life Savings: Sassy drives to the dock, the mortar shoots the player onto the yacht, handing in leads to the Lost Isles.",
+ "tags": [
+  "quest",
+  "zone-4737"
+ ],
+ "covers": [
+  {
+   "kind": "quest",
+   "id": 14126
+  }
+ ],
+ "character": {
+  "name": "Fqgobliwarr",
+  "race": 9,
+  "class": 1,
+  "level": 1,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "steps": [
+  {
+   "do": "gm",
+   "command": "revive",
+   "target": "Fqgobliwarr"
+  },
+  {
+   "do": "gm",
+   "command": "cheat god on"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 14126"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 14239"
+  },
+  {
+   "do": "gm",
+   "command": "save"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14138"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14138"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14138"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14069"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14069"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14069"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14075"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14075"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14075"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 25473"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 25473"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 25473"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 28349"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 28349"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 28349"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14071"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14071"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14071"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 26712"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 26712"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 26712"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14109"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14109"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14109"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24567"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24567"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24567"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24488"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24488"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24488"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24502"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24502"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24502"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 28414"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 28414"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 28414"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 24520"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 24520"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 24520"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14113"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14113"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14113"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14115"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14115"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14115"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14116"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14116"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14116"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14120"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14120"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14120"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14121"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14121"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14121"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14122"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14122"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14122"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14123"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14123"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14123"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14124"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14124"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14124"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14125"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 14125"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 14125"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8423.8 1366.1 105.3 648",
+   "wait": 3
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 648
+   },
+   "timeout": 20
+  },
+  {
+   "do": "gm",
+   "command": "combatstop",
+   "wait": 1
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "interact",
+   "entry": 34668,
+   "approach": true
+  },
+  {
+   "do": "quest",
+   "action": "accept",
+   "quest": 14126,
+   "allow_fail": true,
+   "entry": 34668,
+   "offer_wait": 90
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 14126,
+    "status": [
+     "incomplete",
+     "complete"
+    ]
+   }
+  },
+  {
+   "do": "gm",
+   "command": "additem 49866 1",
+   "continue": true
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8424.7 1324.0 103.2 648",
+   "wait": 3
+  },
+  {
+   "do": "interact",
+   "entry": 34668
+  },
+  {
+   "do": "gossip",
+   "index": 0
+  },
+  {
+   "do": "sleep",
+   "seconds": 95
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -7880.9 1829.0 5.0 648",
+   "wait": 3
+  },
+  {
+   "do": "use_object",
+   "entry": 207355,
+   "allow_fail": true,
+   "wait": 10
+  },
+  {
+   "do": "interact",
+   "entry": 35222,
+   "approach": true
+  },
+  {
+   "do": "quest",
+   "action": "complete",
+   "quest": 14126,
+   "reward": 0,
+   "entry": 35222,
+   "offer_wait": 30
+  },
+  {
+   "do": "sleep",
+   "seconds": 2
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 14126,
+    "status": "rewarded"
+   }
+  },
+  {
+   "do": "wait",
+   "state": {
+    "zone": 4720
+   },
+   "timeout": 150
+  },
+  {
+   "do": "gm",
+   "command": "cheat god off",
+   "continue": true
+  }
+ ]
+}

@@ -773,7 +773,18 @@ class HeadlessClients:
     async def _npc_live(self, realm: str, w, spawn: int | None, entry: int | None) -> tuple[int, dict]:
         """_npc, then the guid of the creature the character really sees: several phased copies of an NPC
         often stand on one spot (one per phase), and only the one in the character's phase answers."""
-        guid, info = await asyncio.to_thread(self._npc, realm, w, spawn, entry)
+        try:
+            guid, info = await asyncio.to_thread(self._npc, realm, w, spawn, entry)
+        except LookupError:
+            # no spawn in the database: a creature a script summoned
+            live = (await self.units(realm, w.character.guid, entry, 60)).get("units", []) if entry else []
+            live = sorted((x for x in live if x.get("alive")), key=lambda x: x.get("dist", 0))
+            if not live:
+                raise
+            x = live[0]
+            pos = {"x": x["pos"][0], "y": x["pos"][1], "z": x["pos"][2]}
+            return int(x["guid"]), {"spawn": 0, "entry": entry, "summoned": True, "spawn_pos": pos, "live_pos": pos,
+                                    "distance": round(x.get("dist", 0), 1)}
         try:
             u = (await self.units(realm, w.character.guid, info["entry"], 60)).get("units", [])
         except (ClientError, ValueError, KeyError):
