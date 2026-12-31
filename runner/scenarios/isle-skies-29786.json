@@ -1,0 +1,736 @@
+{
+ "name": "isle-skies-29786",
+ "description": "Battle for the Skies: Zhao-Ren circles, the firework launcher hits him as he passes, his death gives credit to who hit him.",
+ "tags": [
+  "quest",
+  "zone-5736"
+ ],
+ "covers": [
+  {
+   "kind": "quest",
+   "id": 29786
+  }
+ ],
+ "character": {
+  "name": "Fqpandawarr",
+  "race": 24,
+  "class": 1,
+  "level": 5,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "steps": [
+  {
+   "do": "gm",
+   "command": "revive",
+   "target": "Fqpandawarr"
+  },
+  {
+   "do": "gm",
+   "command": "cheat god on"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 29786"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 29787"
+  },
+  {
+   "do": "gm",
+   "command": "save"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29406"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29406"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29406"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29524"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29524"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29524"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29408"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29408"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29408"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29409"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29409"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29409"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29410"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29410"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29410"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29419"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29419"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29419"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29424"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29424"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29424"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29414"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29414"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29414"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29522"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29522"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29522"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29417"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29417"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29417"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29418"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29418"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29418"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29523"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29523"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29523"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29420"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29420"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29420"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29664"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29664"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29664"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29421"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29421"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29421"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29422"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29422"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29422"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29423"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29423"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29423"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29662"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29662"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29662"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29521"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29521"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29521"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29661"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29661"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29661"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29663"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29663"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29663"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29676"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29676"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29676"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29677"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29677"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29677"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29666"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29666"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29666"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29678"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29678"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29678"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29679"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29679"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29679"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29680"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29680"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29680"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29770"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29770"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29770"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29769"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29769"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29769"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29771"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29771"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29771"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29768"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29768"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29768"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29772"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29772"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29772"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29774"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29774"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29774"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29775"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29775"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29775"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29776"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29776"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29776"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29778"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29778"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29778"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29777"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29777"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29777"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29783"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29783"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29783"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29779"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29779"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29779"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29780"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29780"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29780"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29781"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29781"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29781"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29784"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29784"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29784"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 29785"
+  },
+  {
+   "do": "gm",
+   "command": "quest complete 29785"
+  },
+  {
+   "do": "gm",
+   "command": "quest reward 29785"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz 1151.8 4099.3 197.0 860",
+   "wait": 3
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 860
+   },
+   "timeout": 20
+  },
+  {
+   "do": "gm",
+   "command": "combatstop",
+   "wait": 1
+  },
+  {
+   "do": "gm",
+   "command": "respawn",
+   "wait": 1.5
+  },
+  {
+   "do": "interact",
+   "entry": 55595,
+   "approach": true
+  },
+  {
+   "do": "quest",
+   "action": "accept",
+   "quest": 29786,
+   "allow_fail": true,
+   "entry": 55595,
+   "offer_wait": 90
+  },
+  {
+   "do": "sleep",
+   "seconds": 1.5
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 29786,
+    "status": [
+     "incomplete",
+     "complete"
+    ]
+   }
+  },
+  {
+   "do": "gm",
+   "command": "go xyz 736.9 4181.5 202.5 860",
+   "wait": 3
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "spellclick",
+   "entry": 64507,
+   "approach": false,
+   "wait": 2,
+   "continue": true
+  },
+  {
+   "do": "gm",
+   "command": "die",
+   "target_entry": 55786,
+   "radius": 80,
+   "wait": 2
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 29786,
+    "status": "complete"
+   }
+  },
+  {
+   "do": "gm",
+   "command": "cheat god off",
+   "continue": true
+  }
+ ]
+}

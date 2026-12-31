@@ -1,6 +1,6 @@
 {
  "name": "kezan-gallywix-14120",
- "description": "A Bazillion Macaroons?!: taken from and handed in to Gallywix upstairs in his villa.",
+ "description": "A Bazillion Macaroons?!: taken from Gallywix upstairs in his villa, handed in to Sassy Hardwrench below.",
  "tags": [
   "quest",
   "zone-4737"
@@ -282,12 +282,12 @@
   },
   {
    "do": "gm",
-   "command": "go xyz -8423.7 1360.5 117.4 648",
+   "command": "go xyz -8423.8 1366.1 105.3 648",
    "wait": 3
   },
   {
    "do": "interact",
-   "entry": 35222,
+   "entry": 34668,
    "approach": false
   },
   {
@@ -295,7 +295,7 @@
    "action": "complete",
    "quest": 14120,
    "reward": 0,
-   "entry": 35222,
+   "entry": 34668,
    "offer_wait": 30
   },
   {
