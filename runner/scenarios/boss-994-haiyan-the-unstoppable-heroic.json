@@ -64,6 +64,15 @@
       "timeout": 20
     },
     {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -4232 -2613.5 17 994",
+      "wait": 2
+    },
+    {
       "do": "boss",
       "entry": 61445,
       "observe": 30,
@@ -76,12 +85,15 @@
       "max_items": 5,
       "min_level": 90,
       "continue": true,
-      "clear": [
+      "ready": 300,
+      "rivals": [
         61442,
         61444
       ],
-      "clear_wait": 1,
-      "ready": 240
+      "encounter": false,
+      "allow": [
+        "survived"
+      ]
     },
     {
       "do": "gm",

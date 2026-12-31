@@ -1003,7 +1003,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `on_boss`: GM commands on it before the pull (its faction, an aura to lift); `clear`: entries to kill before the pull; `ready`: seconds its own event may take until it can be attacked (at least `ready_min`), with the `clear` waves killed as they come; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
+        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `on_boss`: GM commands on it before the pull (its faction, an aura to lift); `clear`: entries to kill before the pull; `ready`: seconds its own event may take until it can be attacked (at least `ready_min`), with the `clear` waves killed as they come and `rivals` once they fight (the kings who come before it); `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1046,14 +1046,15 @@ class Runner:
                         return True
             return False
 
-        async def slay(entries, once: set | None = None) -> dict:
+        async def slay(entries, once: set | None = None, fighting: bool = False) -> dict:
             """Kill every live creature of these entries around, one after the other. `once`: those already struck,
             left alone after (they yield instead of dying)."""
             n: dict[str, int] = {}
             for e in entries:
                 for _ in range(40):
                     u = (await hc.units(realm, w.character.guid, int(e), radius)).get("units", [])
-                    t = next((c for c in u if c["alive"] and (once is None or c["guid"] not in once)), None)
+                    t = next((c for c in u if c["alive"] and (once is None or c["guid"] not in once)
+                              and (c["in_combat"] or not fighting)), None)
                     if not t:
                         break
                     if once is not None:
@@ -1082,7 +1083,8 @@ class Runner:
                     m = re.search(r"Unit Flags:\s*(\d+)", " ".join(await gm("npc info", int(x["guid"]), 0.6)))
                     if m and not int(m.group(1)) & 0x02000102 and time.monotonic() - t0 >= float(st.get("ready_min", 0)):
                         break
-                for k, n in (await slay(st.get("clear", []), struck)).items():
+                killed = {**await slay(st.get("clear", []), struck), **await slay(st.get("rivals", []), struck, True)}
+                for k, n in killed.items():
                     cleared[k] = cleared.get(k, 0) + n
                 await asyncio.sleep(1)
         x = await live()
@@ -1097,7 +1099,7 @@ class Runner:
             raise StepError(f"{ctx['char']} is {p.get('life')}: it can't fight")
         timeline = []
         out = {"entry": entry, "name": name, "timeline": timeline}
-        if st.get("clear"):
+        if cleared:
             out["cleared"] = cleared
         # its level and health on this difficulty (a heroic boss with its normal level: no stats for the difficulty)
         info = " ".join(await gm("npc info", guid, 0.6))
