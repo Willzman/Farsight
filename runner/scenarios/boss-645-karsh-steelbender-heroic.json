@@ -1,0 +1,90 @@
+{
+  "name": "boss-645-karsh-steelbender-heroic",
+  "description": "Karsh Steelbender (39698, map 645) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-645"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 39698
+    },
+    {
+      "kind": "dungeon",
+      "id": 645
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 2
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 236.8 794.1 96.4 645",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 645
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 39698,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 5,
+      "min_level": 85,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

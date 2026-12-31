@@ -88,6 +88,7 @@
         "survived"
       ],
       "before": [
+        "instance setbossstate 0 0",
         "instance setbossstate 0 3",
         "go xyz -1017.8 -3035 13.5 996"
       ]

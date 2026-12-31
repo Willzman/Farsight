@@ -1,0 +1,100 @@
+{
+  "name": "boss-755-siamat-heroic",
+  "description": "Siamat (44819, map 755) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "dungeon",
+    "map-755"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 44819
+    },
+    {
+      "kind": "dungeon",
+      "id": 755
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 2
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -10945.5 -1399.8 36.1 755",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 755
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 44819,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 5,
+      "min_level": 85,
+      "continue": true,
+      "before": [
+        "instance setbossstate 0 0",
+        "instance setbossstate 0 3",
+        "instance setbossstate 1 0",
+        "instance setbossstate 1 3",
+        "instance setbossstate 2 0",
+        "instance setbossstate 2 3",
+        "instance setbossstate 3 0",
+        "instance setbossstate 3 3"
+      ]
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

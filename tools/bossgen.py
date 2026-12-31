@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "runner" / "scenarios"
-SKIP = {23682}      # Headless Horseman: only during Hallow's End
+SKIP = {23682, 40788, 49045}       # Headless Horseman: only during Hallow's End; Mindbender Ghur'sha: Erunak's test finishes him; Augh: after Lockmaw's death
 # what a boss needs before or besides the plain fight (step options of `boss`)
 EXTRA = {
     58633: {"finish": [58664]},             # Instructor Chillheart: her phylactery holds her soul
@@ -32,6 +32,9 @@ EXTRA = {
     71889: {"allow": ["no_casts"]},         # the Spoils: the crates' guards fight
     68065: {"allow": ["no_casts"]},         # Megaera: her heads cast, not her body
     61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
+    # Erunak is freed at 50%, then Mindbender Ghur'sha fights
+    40825: {"phases": [70, 48], "phase_wait": 25, "finish": [40788], "allow": ["evaded", "survived"], "loot": False},
+    43612: {"phases": [70, 49, 20], "phase_wait": 40, "adds": [43927]},      # Barim: the Harbinger of Darkness fights in between
     # councils: each lies at 1 health until all are down, one of them has the loot
     69131: {"finish": [69132, 69134, 69078, 69131]}, 69132: {"finish": [69131, 69134, 69078, 69132]},
     69134: {"finish": [69131, 69132, 69078, 69134]}, 69078: {"finish": [69131, 69132, 69134, 69078]},
@@ -50,7 +53,8 @@ CHEST = {60410: (214383, 214384),                                               
          68065: (218805, 218806), 69473: (218997, 218997),                              # Megaera, Ra-den
          71543: (232092, 233028), 71734: (232164, 233029), 71889: (232166, 233030)}     # Immerseus, Sha of Pride, Spoils
 HEROIC = "--heroic" in sys.argv             # boss-<map>-<name>-heroic: difficulty 2, level 90
-RAIDS = {996, 1008, 1009, 1098, 1136}       # 3 / 4: 10 / 25 normal, 5 / 6: heroic, 7: raid finder
+RAIDS = {669, 671, 720, 754, 757, 967, 996, 1008, 1009, 1098, 1136}       # 3 / 4: 10 / 25 normal, 5 / 6: heroic, 7: raid finder
+CATACLYSM = {568, 643, 644, 645, 657, 669, 670, 671, 720, 754, 757, 967, 725, 755, 859, 938, 939, 940}      # heroic at level 85
 SUFFIX = {1: "", 2: "-heroic", 3: "", 4: "-25", 5: "-10h", 6: "-25h", 7: "-lfr", 8: "-challenge"}
 DIFF = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--difficulty=")), 2 if HEROIC else 0)
 
@@ -88,13 +92,13 @@ def main() -> None:
             boss.setdefault("radius", 200)  # they fly and change platforms (Zor'lok)
             boss["force"] = True            # raid bosses wait for their trash; the trash is not what is tested
         if int(entry) in AFTER:
-            boss["before"] = [f"instance setbossstate {i} 3" for i in range(AFTER[int(entry)])]
+            boss["before"] = [f"instance setbossstate {i} {s}" for i in range(AFTER[int(entry)]) for s in (0, 3)]     # the first state only initialises
         if int(entry) in MOVES:
             boss.setdefault("before", []).append(f"go xyz {MOVES[int(entry)]} {m}")
         if raid:
             boss["max_items"] = 10          # 25 players: 6 items, a few tokens and a quest or legendary piece
         if diff != 1:
-            boss["min_level"] = 90
+            boss["min_level"] = 85 if int(m) in CATACLYSM else 90
         if int(entry) in CHEST:
             boss["chest"] = CHEST[int(entry)][diff in (5, 6)]
         elif int(loot) == 0:

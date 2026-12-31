@@ -76,6 +76,7 @@
       "max_items": 5,
       "continue": true,
       "before": [
+        "instance setbossstate 2 0",
         "instance setbossstate 2 3"
       ],
       "radius": 300,

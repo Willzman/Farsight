@@ -73,7 +73,15 @@
     },
     {
       "do": "gm",
+      "command": "instance setbossstate 0 0"
+    },
+    {
+      "do": "gm",
       "command": "instance setbossstate 0 3"
+    },
+    {
+      "do": "gm",
+      "command": "instance setbossstate 1 0"
     },
     {
       "do": "gm",
@@ -81,11 +89,23 @@
     },
     {
       "do": "gm",
+      "command": "instance setbossstate 2 0"
+    },
+    {
+      "do": "gm",
       "command": "instance setbossstate 2 3"
     },
     {
       "do": "gm",
+      "command": "instance setbossstate 3 0"
+    },
+    {
+      "do": "gm",
       "command": "instance setbossstate 3 3"
+    },
+    {
+      "do": "gm",
+      "command": "instance setbossstate 4 0"
     },
     {
       "do": "gm",

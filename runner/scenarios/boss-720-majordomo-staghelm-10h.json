@@ -1,0 +1,96 @@
+{
+  "name": "boss-720-majordomo-staghelm-10h",
+  "description": "Majordomo Staghelm (52571, map 720) alone in god mode: pulled, watched, brought down in stages and killed; it casts, the instance records the fight, the corpse has loot.",
+  "tags": [
+    "boss",
+    "raid",
+    "map-720"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 52571
+    },
+    {
+      "kind": "dungeon",
+      "id": 720
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance unbind all",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "difficulty",
+      "value": 5
+    },
+    {
+      "do": "gm",
+      "command": "gm on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 573.2 -61.8 90.9 720",
+      "wait": 6
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 720
+      },
+      "timeout": 20
+    },
+    {
+      "do": "boss",
+      "entry": 52571,
+      "observe": 30,
+      "phases": [
+        70,
+        45,
+        20
+      ],
+      "phase_wait": 12,
+      "max_items": 10,
+      "radius": 200,
+      "force": true,
+      "min_level": 85,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

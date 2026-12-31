@@ -92,7 +92,8 @@
       "encounter": false,
       "allow": [
         "survived"
-      ]
+      ],
+      "loot": false
     },
     {
       "do": "gm",

@@ -87,7 +87,9 @@
         "survived"
       ],
       "before": [
+        "instance setbossstate 0 0",
         "instance setbossstate 0 3",
+        "instance setbossstate 1 0",
         "instance setbossstate 1 3"
       ]
     },
