@@ -1,0 +1,206 @@
+{
+ "name": "kezan-homies-14071",
+ "description": "Rolling with my Homies as a player: call the Hot Rod, drive to each friend, stay in the car.",
+ "tags": [
+  "quest",
+  "zone-4737"
+ ],
+ "covers": [
+  {
+   "kind": "quest",
+   "id": 14071
+  }
+ ],
+ "character": {
+  "name": "Fqgobliwarr",
+  "race": 9,
+  "class": 1,
+  "level": 1,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "steps": [
+  {
+   "do": "gm",
+   "command": "revive",
+   "target": "Fqgobliwarr"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 14126"
+  },
+  {
+   "do": "gm",
+   "command": "quest remove 14071"
+  },
+  {
+   "do": "gm",
+   "command": "save"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8419 1335 102.5 648",
+   "wait": 4
+  },
+  {
+   "do": "gm",
+   "command": "gm off"
+  },
+  {
+   "do": "gm",
+   "command": "quest add 14071"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8490 1322.5 102.3 648",
+   "wait": 3
+  },
+  {
+   "do": "use_item",
+   "item": 46856,
+   "self": true,
+   "wait": 3
+  },
+  {
+   "do": "vehicle",
+   "action": "wait",
+   "timeout": 10
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8500,
+   "y": 1326,
+   "z": 102
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8504,
+   "y": 1339,
+   "z": 101.8
+  },
+  {
+   "do": "sleep",
+   "seconds": 5
+  },
+  {
+   "do": "vehicle",
+   "action": "wait",
+   "timeout": 3
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8493,
+   "y": 1322.6,
+   "z": 102.2
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8443.8,
+   "y": 1324,
+   "z": 101.7
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8381,
+   "y": 1323,
+   "z": 102.5
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8357,
+   "y": 1337,
+   "z": 95.5
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8333,
+   "y": 1325.8,
+   "z": 80.5
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8302,
+   "y": 1313.2,
+   "z": 67.5
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8258,
+   "y": 1304,
+   "z": 48.2
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8223,
+   "y": 1315,
+   "z": 33
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8188,
+   "y": 1318.8,
+   "z": 27.5
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8182,
+   "y": 1321,
+   "z": 27.7
+  },
+  {
+   "do": "sleep",
+   "seconds": 4
+  },
+  {
+   "do": "vehicle",
+   "action": "wait",
+   "timeout": 3
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8110,
+   "y": 1400,
+   "z": 20
+  },
+  {
+   "do": "vehicle",
+   "action": "drive",
+   "x": -8041,
+   "y": 1490,
+   "z": 10.1
+  },
+  {
+   "do": "sleep",
+   "seconds": 4
+  },
+  {
+   "do": "vehicle",
+   "action": "wait",
+   "timeout": 3
+  },
+  {
+   "do": "check",
+   "quest": {
+    "id": 14071,
+    "status": "complete"
+   }
+  }
+ ]
+}
