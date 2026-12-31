@@ -687,6 +687,8 @@ class Runner:
                 except ClientError as e0:
                     if "no answer" not in str(e0):
                         raise
+                    if st.get("answer") is False:   # the click starts a script (a ride, a scene) and opens no window
+                        return {"clicked": True}
                     # right after a teleport the server may not answer yet, or the NPC walks around (the step
                     # goes to its spawn point): go to where it is now, then one more try, noted in the result
                     try:
