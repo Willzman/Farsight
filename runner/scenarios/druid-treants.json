@@ -1,0 +1,126 @@
+{
+ "name": "druid-treants",
+ "description": "Force of Nature (feral 102703, guardian 102706): the treant has 40% of the druid's health and hits the dummy with the druid's attack power.",
+ "tags": [
+  "combat",
+  "class",
+  "druid"
+ ],
+ "covers": [
+  {
+   "kind": "spell",
+   "id": 102703
+  },
+  {
+   "kind": "spell",
+   "id": 102706
+  }
+ ],
+ "character": "Fsdruid",
+ "steps": [
+  {
+   "do": "gm",
+   "command": "go xyz -8725.5 365.5 101.0 0",
+   "wait": 3
+  },
+  {
+   "do": "gm",
+   "command": "learn 102703"
+  },
+  {
+   "do": "gm",
+   "command": "learn 102706"
+  },
+  {
+   "do": "gm",
+   "command": "cooldown"
+  },
+  {
+   "do": "gm",
+   "command": "combatstop"
+  },
+  {
+   "do": "sleep",
+   "seconds": 6
+  },
+  {
+   "do": "combatlog"
+  },
+  {
+   "do": "cast",
+   "spell": 102703,
+   "target_spawn": 30882
+  },
+  {
+   "do": "sleep",
+   "seconds": 2
+  },
+  {
+   "do": "gm",
+   "command": "npc info",
+   "target_entry": 54984,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 10
+  },
+  {
+   "do": "combatlog",
+   "on": false
+  },
+  {
+   "do": "check",
+   "combat": {
+    "damage_done_at_least": 1,
+    "deaths": 0
+   }
+  },
+  {
+   "do": "sleep",
+   "seconds": 8
+  },
+  {
+   "do": "gm",
+   "command": "cooldown"
+  },
+  {
+   "do": "combatlog"
+  },
+  {
+   "do": "cast",
+   "spell": 102706,
+   "target_spawn": 30882,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 2
+  },
+  {
+   "do": "gm",
+   "command": "npc info",
+   "target_entry": 54985,
+   "continue": true
+  },
+  {
+   "do": "sleep",
+   "seconds": 10
+  },
+  {
+   "do": "combatlog",
+   "on": false,
+   "continue": true
+  },
+  {
+   "do": "gm",
+   "command": "unlearn 102703",
+   "continue": true
+  },
+  {
+   "do": "gm",
+   "command": "unlearn 102706",
+   "continue": true
+  }
+ ]
+}
