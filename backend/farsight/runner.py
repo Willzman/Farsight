@@ -1046,15 +1046,18 @@ class Runner:
                         return True
             return False
 
-        async def slay(entries) -> dict:
-            """Kill every live creature of these entries around, one after the other."""
+        async def slay(entries, once: set | None = None) -> dict:
+            """Kill every live creature of these entries around, one after the other. `once`: those already struck,
+            left alone after (they yield instead of dying)."""
             n: dict[str, int] = {}
             for e in entries:
                 for _ in range(40):
                     u = (await hc.units(realm, w.character.guid, int(e), radius)).get("units", [])
-                    t = next((c for c in u if c["alive"]), None)
+                    t = next((c for c in u if c["alive"] and (once is None or c["guid"] not in once)), None)
                     if not t:
                         break
+                    if once is not None:
+                        once.add(t["guid"])
                     await gm("die", int(t["guid"]), 0.7)
                     n[str(e)] = n.get(str(e), 0) + 1
             return n
@@ -1070,7 +1073,7 @@ class Runner:
             cleared = await slay(st["clear"])
             await asyncio.sleep(float(st.get("clear_wait", 8)))
         if st.get("ready"):         # its event runs first: kill the waves (`clear`) until it can be attacked
-            t0 = time.monotonic()
+            t0, struck = time.monotonic(), set()
             while time.monotonic() - t0 < float(st["ready"]):
                 x = await live()
                 if x and x["alive"]:
@@ -1079,9 +1082,9 @@ class Runner:
                     m = re.search(r"Unit Flags:\s*(\d+)", " ".join(await gm("npc info", int(x["guid"]), 0.6)))
                     if m and not int(m.group(1)) & 0x02000102 and time.monotonic() - t0 >= float(st.get("ready_min", 0)):
                         break
-                for k, n in (await slay(st.get("clear", []))).items():
+                for k, n in (await slay(st.get("clear", []), struck)).items():
                     cleared[k] = cleared.get(k, 0) + n
-                await asyncio.sleep(2)
+                await asyncio.sleep(1)
         x = await live()
         if not x or not x["alive"]:
             raise StepFail(f"boss {entry} is not there alive within {radius:.0f} yards"
