@@ -1,0 +1,207 @@
+{
+  "name": "brawlpub-spy-quests",
+  "description": "To Catch A Spy and Stirred, Not Shaken: three drinks to three guests, then Professor Kilt appears in the Boom Room.",
+  "tags": [
+    "quest",
+    "brawlers-guild"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 32381
+    },
+    {
+      "kind": "quest",
+      "id": 32426
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 32381"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 32426"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 32381"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -107 2468 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -107 2468 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68526,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -79 2476 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68537,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -107 2468 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68526,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -91 2502.5 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68540,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -107 2468 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68526,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -122 2471 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68539,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 32381,
+        "status": "complete"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 32381"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -107 2468 -42.5 369",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "quest add 32426"
+    },
+    {
+      "do": "interact",
+      "entry": 68526,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -147 2546 -29 369",
+      "wait": 3
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "interact",
+      "entry": 68531,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 32426,
+        "status": "complete"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 32426"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 32381"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8913.6 636.2 99.9 0",
+      "wait": 4
+    }
+  ]
+}

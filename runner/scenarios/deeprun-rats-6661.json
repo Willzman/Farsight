@@ -1,0 +1,253 @@
+{
+  "name": "deeprun-rats-6661",
+  "description": "Deeprun Rat Roundup: Monty gives the flute, five rats follow the player, Monty takes them.",
+  "tags": [
+    "quest"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 6661
+    },
+    {
+      "kind": "npc",
+      "id": 12997
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 6661"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -19.6 38 -4.2 369",
+      "wait": 5
+    },
+    {
+      "do": "interact",
+      "entry": 12997,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "accept",
+      "quest": 6661
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -33.0721 71.5201 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 29.6179 38.2688 -4.0 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 21.3299 25.4681 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -68.9704 31.4125 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 29.0048 21.2194 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -74.642 23.6852 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 23.6695 11.4518 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -61.7636 10.1818 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -64.5688 12.0402 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 20.6148 5.48651 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 13.6699 80.6694 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 35.2117 16.0156 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 27.0473 1.40549 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -58.41 -12.1924 -3.8 369",
+      "wait": 2
+    },
+    {
+      "do": "use_item",
+      "item": 17117,
+      "entry": 13016,
+      "cast_wait": 8,
+      "wait": 2,
+      "allow_fail": true
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 6661,
+        "status": "complete"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -19.6 38 -4.2 369",
+      "wait": 4
+    },
+    {
+      "do": "interact",
+      "entry": 12997,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 6661
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8913.6 636.2 99.9 0",
+      "wait": 5
+    }
+  ]
+}

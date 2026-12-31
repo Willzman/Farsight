@@ -1,0 +1,142 @@
+{
+  "name": "isle-driver-29419",
+  "description": "The Missing Driver: walking up to Min Dimwind rescues him.",
+  "tags": [
+    "quest",
+    "wandering-isle"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 29419
+    }
+  ],
+  "character": {
+    "name": "Fqpandawarr",
+    "race": 24,
+    "class": 1,
+    "level": 5,
+    "restore": "qbase",
+    "baseline": true
+  },
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fqpandawarr"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 29419"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 29406"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 29406"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 29406"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 29524"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 29524"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 29524"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 29408"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 29408"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 29408"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 29409"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 29409"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 29409"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 29410"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 29410"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 29410"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 29419"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1440 3529 85.5 860",
+      "wait": 4
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 29419,
+        "status": "incomplete"
+      }
+    },
+    {
+      "do": "move",
+      "x": 1420.0,
+      "y": 3533.0,
+      "z": 86.5
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 29419,
+        "status": "complete"
+      }
+    }
+  ]
+}

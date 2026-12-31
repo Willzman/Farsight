@@ -1,0 +1,109 @@
+{
+  "name": "brawlers-guild-queue",
+  "description": "Brawler's Guild (Alliance): the pass makes a member, the bouncer signs the player up, Bizmo announces the fight in the ring.",
+  "tags": [
+    "npc",
+    "brawlers-guild"
+  ],
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 68408
+    },
+    {
+      "kind": "npc",
+      "id": 68323
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 132639"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -90 2500 -43 369",
+      "wait": 5
+    },
+    {
+      "do": "gm",
+      "command": "additem 93195 1"
+    },
+    {
+      "do": "use_item",
+      "item": 93195,
+      "self": true,
+      "allow_fail": true
+    },
+    {
+      "do": "interact",
+      "entry": 68408,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "wait_chat",
+      "entry": 68323,
+      "contains": "arena",
+      "timeout": 40
+    },
+    {
+      "do": "wait_chat",
+      "entry": 68323,
+      "contains": "Also entering",
+      "timeout": 15
+    },
+    {
+      "do": "sleep",
+      "seconds": 12
+    },
+    {
+      "do": "gm",
+      "command": "damage 90000000",
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "gps",
+      "expect_output": "Map: 369"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8913.6 636.2 99.9 0",
+      "wait": 5
+    },
+    {
+      "do": "gm",
+      "command": "unaura 132639"
+    }
+  ]
+}

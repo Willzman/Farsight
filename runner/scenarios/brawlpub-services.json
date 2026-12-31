@@ -1,0 +1,77 @@
+{
+  "name": "brawlpub-services",
+  "description": "Bizmo's Brawlpub: Townsley, Leila and the guests talk, Quackenbush and Lidiya open their shops.",
+  "tags": [
+    "npc",
+    "brawlers-guild"
+  ],
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 68526
+    },
+    {
+      "kind": "npc",
+      "id": 70752
+    },
+    {
+      "kind": "npc",
+      "id": 68363
+    },
+    {
+      "kind": "npc",
+      "id": 68792
+    },
+    {
+      "kind": "npc",
+      "id": 68796
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -90 2500 -43 369",
+      "wait": 5
+    },
+    {
+      "do": "interact",
+      "entry": 68526,
+      "approach": true
+    },
+    {
+      "do": "interact",
+      "entry": 68796,
+      "approach": true
+    },
+    {
+      "do": "interact",
+      "entry": 68363,
+      "approach": true
+    },
+    {
+      "do": "interact",
+      "entry": 68792,
+      "approach": true
+    },
+    {
+      "do": "interact",
+      "entry": 70752,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8913.6 636.2 99.9 0",
+      "wait": 5
+    }
+  ]
+}

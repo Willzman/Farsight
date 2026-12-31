@@ -1,0 +1,110 @@
+{
+  "name": "brawlgar-arena-queue",
+  "description": "Brawler's Guild (Horde): the pass makes a member, the grunt signs the player up, Bazzelflange announces the fight.",
+  "tags": [
+    "npc",
+    "brawlers-guild"
+  ],
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 67267
+    },
+    {
+      "kind": "npc",
+      "id": 67260
+    }
+  ],
+  "character": {
+    "name": "Fqorcwarr",
+    "race": 2,
+    "class": 1,
+    "level": 90
+  },
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fqorcwarr"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 132639"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 2064 -4766 87.2 1043",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "additem 93228 1"
+    },
+    {
+      "do": "use_item",
+      "item": 93228,
+      "self": true,
+      "allow_fail": true
+    },
+    {
+      "do": "interact",
+      "entry": 67267,
+      "approach": true
+    },
+    {
+      "do": "gossip",
+      "index": 0
+    },
+    {
+      "do": "wait_chat",
+      "entry": 67260,
+      "contains": "arena",
+      "timeout": 40
+    },
+    {
+      "do": "wait_chat",
+      "entry": 67260,
+      "contains": "Also entering",
+      "timeout": 15
+    },
+    {
+      "do": "sleep",
+      "seconds": 12
+    },
+    {
+      "do": "gm",
+      "command": "damage 90000000",
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "gps",
+      "expect_output": "Map: 1043"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 132639"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1569 -4397 16 1",
+      "wait": 4
+    }
+  ]
+}
