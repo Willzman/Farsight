@@ -1,0 +1,55 @@
+{
+  "name": "npc-services",
+  "description": "A banker, an auctioneer and a flight master in Stormwind open their windows.",
+  "tags": [
+    "npc",
+    "smoke"
+  ],
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 2455
+    },
+    {
+      "kind": "npc",
+      "id": 8719
+    },
+    {
+      "kind": "npc",
+      "id": 352
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8913.6 636.2 99.9 0",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 2455,
+      "approach": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8813.8 661.0 99.9 0",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 8719,
+      "approach": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8835.3 490.4 109.9 0",
+      "wait": 3
+    },
+    {
+      "do": "interact",
+      "entry": 352,
+      "approach": true
+    }
+  ]
+}

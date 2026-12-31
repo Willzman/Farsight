@@ -84,7 +84,10 @@
       ],
       "min_level": 90,
       "continue": true,
-      "radius": 200
+      "radius": 200,
+      "allow": [
+        "evaded"
+      ]
     },
     {
       "do": "gm",

@@ -1,0 +1,316 @@
+{
+  "name": "potion-once-per-fight",
+  "description": "A second potion in the same fight is refused, also after its own cooldown; after the fight it works again (Master Healing Potion 76097).",
+  "tags": [
+    "item",
+    "combat"
+  ],
+  "covers": [
+    {
+      "kind": "item",
+      "id": 76097
+    },
+    {
+      "kind": "feature",
+      "id": "potion-sickness"
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "go xyz -8710.5 366.0 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "cooldown"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 90
+    },
+    {
+      "do": "sleep",
+      "seconds": 6
+    },
+    {
+      "do": "gm",
+      "command": "additem 76097 3"
+    },
+    {
+      "do": "cast",
+      "spell": 100,
+      "target_spawn": 30886
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "use_item",
+      "item": 76097,
+      "self": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 2
+    },
+    {
+      "do": "use_item",
+      "item": 76097,
+      "self": true,
+      "allow_fail": true,
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "modify rage 100"
+    },
+    {
+      "do": "cast",
+      "spell": 78,
+      "target_spawn": 30886,
+      "continue": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "use_item",
+      "item": 76097,
+      "self": true,
+      "allow_fail": true,
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 300 101.0 0",
+      "wait": 3
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "wait",
+      "state": {
+        "in_combat": "false"
+      },
+      "timeout": 90
+    },
+    {
+      "do": "sleep",
+      "seconds": 62
+    },
+    {
+      "do": "use_item",
+      "item": 76097,
+      "self": true
+    },
+    {
+      "do": "gm",
+      "command": "additem 76097 -3"
+    }
+  ]
+}

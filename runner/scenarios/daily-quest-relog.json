@@ -1,0 +1,142 @@
+{
+  "name": "daily-quest-relog",
+  "description": "A daily quest handed in today can't be taken again, neither at once nor after logging out and in (The Multiphase Survey, 11880).",
+  "tags": [
+    "quest",
+    "daily"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 11880
+    },
+    {
+      "kind": "feature",
+      "id": "daily-quests"
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "quest remove 11880"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -1928.2 5329.9 -12 530",
+      "wait": 4
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 530
+      },
+      "timeout": 20
+    },
+    {
+      "do": "interact",
+      "entry": 19475,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "accept",
+      "quest": 11880,
+      "allow_fail": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 11880,
+        "status": [
+          "incomplete",
+          "complete"
+        ]
+      }
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 11880"
+    },
+    {
+      "do": "interact",
+      "entry": 19475,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 11880
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "interact",
+      "entry": 19475,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "accept",
+      "quest": 11880,
+      "allow_fail": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 11880,
+        "status": [
+          "none",
+          "rewarded"
+        ]
+      }
+    },
+    {
+      "do": "offline",
+      "gm": "server info"
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "interact",
+      "entry": 19475,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "accept",
+      "quest": 11880,
+      "allow_fail": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 1
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 11880,
+        "status": [
+          "none",
+          "rewarded"
+        ]
+      }
+    }
+  ]
+}

@@ -561,6 +561,7 @@ async def gossip_hello(s: WorldSession, guid: int) -> dict:
     try:
         name, data = await s._expect("SMSG_GOSSIP_MESSAGE", "SMSG_QUESTGIVER_QUEST_DETAILS", "SMSG_LIST_INVENTORY",
                                      "SMSG_TRAINER_LIST", "SMSG_SHOW_BANK", "SMSG_BINDER_CONFIRM",
+                                     "SMSG_AUCTION_HELLO", "SMSG_SHOW_TAXI_NODES",
                                      "SMSG_QUESTGIVER_REQUEST_ITEMS", "SMSG_QUESTGIVER_OFFER_REWARD",
                                      "SMSG_QUESTGIVER_QUEST_LIST", timeout=5)
     except WorldError:

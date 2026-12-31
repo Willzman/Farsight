@@ -78,6 +78,10 @@
       "continue": true,
       "before": [
         "instance setbossstate 2 3"
+      ],
+      "radius": 300,
+      "finish": [
+        56895
       ]
     },
     {
