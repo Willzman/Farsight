@@ -1,6 +1,6 @@
 {
   "name": "daily-quest-relog",
-  "description": "A daily quest handed in today can't be taken again, neither at once nor after logging out and in (The Multiphase Survey, 11880).",
+  "description": "A daily quest handed in today can't be taken again, neither at once nor after logging out and in (The Multiphase Survey, 11880). The starter clothes go first: they fill the backpack in the sweep baseline.",
   "tags": [
     "quest",
     "daily"
@@ -13,6 +13,18 @@
   ],
   "character": "Fswarrior",
   "steps": [
+    {
+      "do": "gm",
+      "command": "additem 58231 -1"
+    },
+    {
+      "do": "gm",
+      "command": "additem 39 -1"
+    },
+    {
+      "do": "gm",
+      "command": "additem 40 -1"
+    },
     {
       "do": "gm",
       "command": "quest remove 11880"

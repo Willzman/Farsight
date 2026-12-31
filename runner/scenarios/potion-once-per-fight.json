@@ -1,6 +1,6 @@
 {
   "name": "potion-once-per-fight",
-  "description": "A second potion in the same fight is refused, also after its own cooldown; after the fight it works again (Master Healing Potion 76097).",
+  "description": "A second potion in the same fight is refused, also after its own cooldown; after the fight it works again (Master Healing Potion 76097). The starter clothes go first: they fill the backpack in the sweep baseline.",
   "tags": [
     "item",
     "combat"
@@ -13,6 +13,18 @@
   ],
   "character": "Fswarrior",
   "steps": [
+    {
+      "do": "gm",
+      "command": "additem 58231 -1"
+    },
+    {
+      "do": "gm",
+      "command": "additem 39 -1"
+    },
+    {
+      "do": "gm",
+      "command": "additem 40 -1"
+    },
     {
       "do": "gm",
       "command": "go xyz -8710.5 366.0 101.0 0",
