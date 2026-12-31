@@ -44,6 +44,10 @@
     },
     {
       "do": "gm",
+      "command": "modify reputation 1419 0"
+    },
+    {
+      "do": "gm",
       "command": "unaura 132639"
     },
     {
