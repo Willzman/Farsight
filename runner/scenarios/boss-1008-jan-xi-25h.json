@@ -73,7 +73,8 @@
     },
     {
       "do": "gm",
-      "command": "instance setbossstate 0 0"
+      "command": "go xyz 3942.4 1546 369.9 1008",
+      "wait": 4
     },
     {
       "do": "gm",
@@ -81,15 +82,7 @@
     },
     {
       "do": "gm",
-      "command": "instance setbossstate 1 0"
-    },
-    {
-      "do": "gm",
       "command": "instance setbossstate 1 3"
-    },
-    {
-      "do": "gm",
-      "command": "instance setbossstate 2 0"
     },
     {
       "do": "gm",
@@ -97,24 +90,11 @@
     },
     {
       "do": "gm",
-      "command": "instance setbossstate 3 0"
-    },
-    {
-      "do": "gm",
       "command": "instance setbossstate 3 3"
     },
     {
       "do": "gm",
-      "command": "instance setbossstate 4 0"
-    },
-    {
-      "do": "gm",
       "command": "instance setbossstate 4 3"
-    },
-    {
-      "do": "gm",
-      "command": "go xyz 3942.4 1546 369.9 1008",
-      "wait": 4
     },
     {
       "do": "use_object",

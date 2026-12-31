@@ -86,7 +86,10 @@
         "instance setbossstate 1 3"
       ],
       "ready": 150,
-      "ready_min": 80
+      "ready_min": 80,
+      "allow": [
+        "evaded"
+      ]
     },
     {
       "do": "gm",

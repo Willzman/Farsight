@@ -73,15 +73,7 @@
     },
     {
       "do": "gm",
-      "command": "instance setbossstate 0 0"
-    },
-    {
-      "do": "gm",
       "command": "instance setbossstate 0 3"
-    },
-    {
-      "do": "gm",
-      "command": "instance setbossstate 1 0"
     },
     {
       "do": "gm",

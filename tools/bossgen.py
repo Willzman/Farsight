@@ -33,8 +33,9 @@ EXTRA = {
     68065: {"allow": ["no_casts"]},         # Megaera: her heads cast, not her body
     61243: {"loot": False},                # Gekkan: his loot is in the Ancient Mogu Treasure
     # Erunak is freed at 50%, then Mindbender Ghur'sha fights
-    40825: {"phases": [70, 48], "phase_wait": 25, "finish": [40788], "allow": ["evaded", "survived"], "loot": False},
+    40825: {"phases": [70, 48], "phase_wait": 25, "finish": [40788], "kill_tries": 0, "allow": ["evaded", "survived"], "loot": False},
     43612: {"phases": [70, 49, 20], "phase_wait": 40, "adds": [43927]},      # Barim: the Harbinger of Darkness fights in between
+    54432: {"phases": [70, 45, 20, 6], "allow": ["survived"]},      # Murozond gives up below 8%
     # councils: each lies at 1 health until all are down, one of them has the loot
     69131: {"finish": [69132, 69134, 69078, 69131]}, 69132: {"finish": [69131, 69134, 69078, 69132]},
     69134: {"finish": [69131, 69132, 69078, 69134]}, 69078: {"finish": [69131, 69132, 69134, 69078]},
@@ -45,6 +46,8 @@ EXTRA = {
 AFTER = {60009: 1, 60143: 2, 60984: 3, 60701: 3, 60708: 3, 60709: 3, 60710: 3, 60410: 4, 60399: 5, 60400: 5,     # Mogu'shan Vaults
          62543: 1, 62164: 2, 62397: 3, 62511: 4, 62837: 5,      # Heart of Fear
          62442: 1, 62983: 2, 60999: 3}                                  # Terrace of Endless Spring
+AFTER |= {53494: 4, 52571: 5, 52409: 6,      # Firelands: Baleroc, Staghelm, Ragnaros
+          55312: 1, 55308: 1, 55689: 3}          # Dragon Soul: Yor'sahj, Zon'ozz, Hagara
 # where the fight takes place, for a boss that leaves its spawn first: he lands on his platform, 260 yards away
 MOVES = {62442: "-1017.8 -3035 13.5"}                                  # Tsulong
 # loot in a chest instead of on the corpse: (normal and raid finder, heroic)
@@ -92,7 +95,7 @@ def main() -> None:
             boss.setdefault("radius", 200)  # they fly and change platforms (Zor'lok)
             boss["force"] = True            # raid bosses wait for their trash; the trash is not what is tested
         if int(entry) in AFTER:
-            boss["before"] = [f"instance setbossstate {i} {s}" for i in range(AFTER[int(entry)]) for s in (0, 3)]     # the first state only initialises
+            boss["before"] = [f"instance setbossstate {i} 3" for i in range(AFTER[int(entry)])]
         if int(entry) in MOVES:
             boss.setdefault("before", []).append(f"go xyz {MOVES[int(entry)]} {m}")
         if raid:

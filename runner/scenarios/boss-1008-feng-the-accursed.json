@@ -80,7 +80,6 @@
       "max_items": 10,
       "force": true,
       "before": [
-        "instance setbossstate 0 0",
         "instance setbossstate 0 3"
       ],
       "min_level": 90,

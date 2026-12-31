@@ -82,7 +82,8 @@
       "allow": [
         "evaded",
         "survived"
-      ]
+      ],
+      "kill_tries": 0
     },
     {
       "do": "gm",

@@ -70,13 +70,17 @@
       "phases": [
         70,
         45,
-        20
+        20,
+        6
       ],
       "phase_wait": 12,
       "max_items": 5,
       "min_level": 85,
       "loot": false,
-      "continue": true
+      "continue": true,
+      "allow": [
+        "survived"
+      ]
     },
     {
       "do": "gm",

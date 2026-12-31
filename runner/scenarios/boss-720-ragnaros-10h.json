@@ -81,7 +81,15 @@
       "radius": 200,
       "force": true,
       "min_level": 85,
-      "continue": true
+      "continue": true,
+      "before": [
+        "instance setbossstate 0 3",
+        "instance setbossstate 1 3",
+        "instance setbossstate 2 3",
+        "instance setbossstate 3 3",
+        "instance setbossstate 4 3",
+        "instance setbossstate 5 3"
+      ]
     },
     {
       "do": "gm",
