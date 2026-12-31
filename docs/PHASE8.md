@@ -47,8 +47,8 @@ not an error)):
 |---|---|---|
 | `enter` | `character` | log in as another character of Farsight's account |
 | `testchar` | as `character` above | create/prepare a test character and switch to it |
-| `gm` | `command`, `target` (character), `wait`, `expect_output` | a GM command typed in game by the test character (`.` added). Without `wait` it returns as soon as the server has run the command (2026-12-18: a played-time request sent after it is answered only after the command, so its output is in; quest tests run about twice as fast); commands whose effect comes later (`.go`, `.tele`, `.save`, `.respawn`, `.npc`, `.gobject`, `.summon` ...) keep a fixed 1.5 s, and `wait` always waits that long |
-| `cmd` | `command`, `expect_output` | a console command over RA (DEV) |
+| `gm` | `command`, `target` (character), `wait`, `expect_output`, `refuse_output` | a GM command typed in game by the test character (`.` added). Without `wait` it returns as soon as the server has run the command (2026-12-18: a played-time request sent after it is answered only after the command, so its output is in; quest tests run about twice as fast); commands whose effect comes later (`.go`, `.tele`, `.save`, `.respawn`, `.npc`, `.gobject`, `.summon` ...) keep a fixed 1.5 s, and `wait` always waits that long |
+| `cmd` | `command`, `expect_output`, `refuse_output` | a console command over RA (DEV) |
 | `move` | `x`, `y`, `z`, `straight` | run there along the navmesh |
 | `interact` | `spawn` or `entry`, `approach` | talk to an NPC (by `entry` also one that a script summoned) |
 | `spellclick` | `spawn` or `entry`, `approach` (default true), `wait` (2 s) | spell click an NPC (a launcher, a vehicle to board), as a right click on it |

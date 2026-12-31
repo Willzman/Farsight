@@ -1,0 +1,157 @@
+{
+ "name": "challenge-mode-items",
+ "description": "Challenge mode: a 2-piece set bonus and a legendary cloak's proc aura go off inside and come back outside.",
+ "tags": [
+  "dungeon",
+  "warrior",
+  "items"
+ ],
+ "covers": [
+  {
+   "kind": "spell",
+   "id": 123146
+  },
+  {
+   "kind": "spell",
+   "id": 146195
+  }
+ ],
+ "character": {
+  "name": "Fqchalwarr",
+  "race": 1,
+  "class": 1,
+  "level": 90,
+  "restore": "qbase",
+  "baseline": true
+ },
+ "steps": [
+  {
+   "do": "gm",
+   "command": "revive",
+   "wait": 0.5
+  },
+  {
+   "do": "gm",
+   "command": "cheat god on",
+   "wait": 0.5
+  },
+  {
+   "do": "gm",
+   "command": "additem 85326",
+   "wait": 0.5
+  },
+  {
+   "do": "gm",
+   "command": "additem 85328",
+   "wait": 0.5
+  },
+  {
+   "do": "gm",
+   "command": "additem 102249",
+   "wait": 0.5
+  },
+  {
+   "do": "gm",
+   "command": "save",
+   "wait": 2
+  },
+  {
+   "do": "equip",
+   "item": 85326
+  },
+  {
+   "do": "equip",
+   "item": 85328
+  },
+  {
+   "do": "equip",
+   "item": 102249
+  },
+  {
+   "do": "sleep",
+   "seconds": 2
+  },
+  {
+   "do": "gm",
+   "command": "list auras",
+   "target": "Fqchalwarr",
+   "expect_output": "123146"
+  },
+  {
+   "do": "gm",
+   "command": "list auras",
+   "target": "Fqchalwarr",
+   "expect_output": "146195"
+  },
+  {
+   "do": "difficulty",
+   "value": 8,
+   "wait": 2
+  },
+  {
+   "do": "gm",
+   "command": "go xyz 953.37 -2487.5 180.5 960",
+   "wait": 6
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 960
+   },
+   "timeout": 20
+  },
+  {
+   "do": "sleep",
+   "seconds": 3
+  },
+  {
+   "do": "gm",
+   "command": "list auras",
+   "target": "Fqchalwarr",
+   "refuse_output": "123146"
+  },
+  {
+   "do": "gm",
+   "command": "list auras",
+   "target": "Fqchalwarr",
+   "refuse_output": "146195"
+  },
+  {
+   "do": "gm",
+   "command": "go xyz -8716.6 366.5 101.0 0",
+   "wait": 6
+  },
+  {
+   "do": "wait",
+   "state": {
+    "map": 0
+   },
+   "timeout": 20
+  },
+  {
+   "do": "difficulty",
+   "value": 1
+  },
+  {
+   "do": "sleep",
+   "seconds": 3
+  },
+  {
+   "do": "gm",
+   "command": "list auras",
+   "target": "Fqchalwarr",
+   "expect_output": "123146"
+  },
+  {
+   "do": "gm",
+   "command": "list auras",
+   "target": "Fqchalwarr",
+   "expect_output": "146195"
+  },
+  {
+   "do": "gm",
+   "command": "cheat god off",
+   "wait": 0.5
+  }
+ ]
+}

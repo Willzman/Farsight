@@ -588,6 +588,8 @@ class Runner:
             out = {"output": res["output"]}
             if st.get("expect_output") and not any(st["expect_output"].lower() in o.lower() for o in res["output"]):
                 raise StepFail(f"no GM output containing {st['expect_output']!r}: {res['output'][:5]}")
+            if st.get("refuse_output") and any(st["refuse_output"].lower() in o.lower() for o in res["output"]):
+                raise StepFail(f"GM output contains {st['refuse_output']!r}")
             return out
         if do == "bot_quest":
             # {"do": "bot_quest", "quest": 14204, "race": "worgen" | "bot": "Name", "prep": true, "timeout": 1800}:
