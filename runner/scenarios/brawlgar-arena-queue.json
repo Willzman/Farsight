@@ -49,6 +49,10 @@
     },
     {
       "do": "gm",
+      "command": "modify reputation 1374 0"
+    },
+    {
+      "do": "gm",
       "command": "go xyz 2064 -4766 87.2 1043",
       "wait": 6
     },
