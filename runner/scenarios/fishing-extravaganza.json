@@ -1,0 +1,140 @@
+{
+  "name": "fishing-extravaganza",
+  "description": "Stranglethorn Fishing Extravaganza: with 40 Speckled Tastyfish Riggle Bassbait gives the prize, and the Fishbot takes a rare fish. The test starts and stops the event.",
+  "tags": [
+    "quest",
+    "event"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 8193
+    },
+    {
+      "kind": "quest",
+      "id": 8221
+    },
+    {
+      "kind": "npc",
+      "id": 15077
+    },
+    {
+      "kind": "npc",
+      "id": 15079
+    }
+  ],
+  "nightly": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "event start 15",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "event start 62",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 8193"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 8221"
+    },
+    {
+      "do": "gm",
+      "command": "learn 7620",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "setskill 356 75 75",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "additem 19807 40",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "additem 19805 1",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -14470 464 20.5 0",
+      "wait": 5
+    },
+    {
+      "do": "interact",
+      "entry": 15077,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 8193,
+      "reward": 19970
+    },
+    {
+      "do": "sleep",
+      "seconds": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 8193,
+        "status": "rewarded"
+      }
+    },
+    {
+      "do": "interact",
+      "entry": 15079,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 8221,
+      "reward": 0
+    },
+    {
+      "do": "sleep",
+      "seconds": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 8221,
+        "status": "rewarded"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "event stop 15",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "event stop 62",
+      "wait": 1
+    }
+  ]
+}

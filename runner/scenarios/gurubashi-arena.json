@@ -1,0 +1,156 @@
+{
+  "name": "gurubashi-arena",
+  "description": "The Gurubashi Arena treasure chest can be looted, and both challenge quests bring a challenger whose death completes them.",
+  "tags": [
+    "quest"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 26451
+    },
+    {
+      "kind": "quest",
+      "id": 26452
+    }
+  ],
+  "nightly": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "wait": 1,
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "cooldown",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "combatstop",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 26451",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 26452",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -13204 270 23 0",
+      "wait": 5
+    },
+    {
+      "do": "use_object",
+      "entry": 179697,
+      "take": true,
+      "loot": true,
+      "radius": 100
+    },
+    {
+      "do": "gm",
+      "command": "quest add 26451",
+      "wait": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 26451,
+        "status": "incomplete"
+      }
+    },
+    {
+      "do": "use_item",
+      "item": 58860,
+      "self": true,
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "die",
+      "target_entry": 43110,
+      "radius": 60,
+      "wait": 1,
+      "allow_fail": true
+    },
+    {
+      "do": "wait",
+      "quest": {
+        "id": 26451,
+        "status": "complete"
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 26451",
+      "wait": 2
+    },
+    {
+      "do": "gm",
+      "command": "quest add 26452",
+      "wait": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 26452,
+        "status": "incomplete"
+      }
+    },
+    {
+      "do": "use_item",
+      "item": 60387,
+      "self": true,
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "die",
+      "target_entry": 43110,
+      "radius": 60,
+      "wait": 1,
+      "allow_fail": true
+    },
+    {
+      "do": "wait",
+      "quest": {
+        "id": 26452,
+        "status": "complete"
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 26452",
+      "wait": 2
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off",
+      "wait": 1
+    }
+  ]
+}
