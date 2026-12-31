@@ -1,0 +1,560 @@
+{
+  "name": "lithe-stalker-13143",
+  "description": "New Recruit (13143): a weakened Lithe Stalker obeys the sigil, follows, and runs off at the rocks with credit.",
+  "tags": [
+    "quest"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 13143
+    },
+    {
+      "kind": "npc",
+      "id": 30944
+    }
+  ],
+  "nightly": false,
+  "character": {
+    "name": "Fsquest",
+    "race": 1,
+    "class": 1,
+    "level": 77,
+    "restore": "qbase",
+    "baseline": true
+  },
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fsquest"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 13143"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 13145"
+    },
+    {
+      "do": "gm",
+      "command": "save"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13226"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13226"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13226"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13036"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13036"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13036"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13008"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13008"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13008"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13039"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13039"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13039"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13040"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13040"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13040"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13044"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13044"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13044"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13045"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13045"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13045"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13070"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13070"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13070"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13086"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13086"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13086"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13104"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13104"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13104"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13110"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13110"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13110"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13118"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13118"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13118"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13122"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13122"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13122"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13125"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13125"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13125"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13130"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13130"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13130"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13135"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13135"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13135"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13139"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13139"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13139"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13141"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13141"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13141"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13157"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13157"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13157"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13225"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13225"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13225"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13386"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13386"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13386"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13387"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13387"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13387"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13388"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13388"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13388"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13389"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13389"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13389"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13168"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13168"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13168"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13171"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13171"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13171"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13169"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13169"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13169"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13170"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13170"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13170"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13174"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13174"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13174"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13172"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13172"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13172"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13155"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 13155"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 13155"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 6439.6 2065.6 563.9 571",
+      "wait": 3
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 571
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "combatstop",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 1.5
+    },
+    {
+      "do": "interact",
+      "entry": 30944,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "accept",
+      "quest": 13143,
+      "allow_fail": true,
+      "entry": 30944,
+      "offer_wait": 90
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.5
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 13143,
+        "status": [
+          "incomplete",
+          "complete"
+        ]
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 6516 1960 652 571",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "npc add temp 30894",
+      "wait": 2
+    },
+    {
+      "do": "hurt",
+      "entry": 30894,
+      "pct": 20
+    },
+    {
+      "do": "use_item",
+      "item": 43315,
+      "entry": 30894,
+      "wait": 3
+    },
+    {
+      "do": "wait",
+      "quest": {
+        "id": 13143,
+        "status": "complete"
+      },
+      "timeout": 90
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 13143,
+        "status": "complete"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 6439.6 2065.6 563.9 571",
+      "wait": 3
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 571
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "combatstop",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 1.5
+    },
+    {
+      "do": "interact",
+      "entry": 30944,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 13143,
+      "reward": 0,
+      "entry": 30944,
+      "offer_wait": 90
+    },
+    {
+      "do": "sleep",
+      "seconds": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 13143,
+        "status": "rewarded"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}

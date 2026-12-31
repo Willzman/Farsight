@@ -1,0 +1,192 @@
+{
+  "name": "razormaw-9689",
+  "description": "Razormaw (9689): the bones on the fire bring Razormaw down from the mountain; killing him completes it.",
+  "tags": [
+    "quest"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 9689
+    },
+    {
+      "kind": "npc",
+      "id": 17674
+    }
+  ],
+  "nightly": false,
+  "character": {
+    "name": "Fsquest",
+    "race": 1,
+    "class": 1,
+    "level": 19,
+    "restore": "qbase",
+    "baseline": true
+  },
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fsquest"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 9689"
+    },
+    {
+      "do": "gm",
+      "command": "save"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 9687"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 9687"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 9687"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 9688"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 9688"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 9688"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -1507.1 -12525.4 5.1 530",
+      "wait": 3
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 530
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "combatstop",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 1.5
+    },
+    {
+      "do": "interact",
+      "entry": 17674,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "accept",
+      "quest": 9689,
+      "allow_fail": true
+    },
+    {
+      "do": "sleep",
+      "seconds": 1.5
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 9689,
+        "status": [
+          "incomplete",
+          "complete"
+        ]
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -1209.5 -12451.5 95 530",
+      "wait": 4
+    },
+    {
+      "do": "use_object",
+      "entry": 181988,
+      "wait": 45
+    },
+    {
+      "do": "gm",
+      "command": "die",
+      "target_entry": 17592,
+      "radius": 80,
+      "wait": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 9689,
+        "status": "complete"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -1507.1 -12525.4 5.1 530",
+      "wait": 3
+    },
+    {
+      "do": "wait",
+      "state": {
+        "map": 530
+      },
+      "timeout": 20
+    },
+    {
+      "do": "gm",
+      "command": "combatstop",
+      "wait": 1
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 1.5
+    },
+    {
+      "do": "interact",
+      "entry": 17674,
+      "approach": true
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 9689,
+      "reward": 24346
+    },
+    {
+      "do": "sleep",
+      "seconds": 2
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 9689,
+        "status": "rewarded"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}
