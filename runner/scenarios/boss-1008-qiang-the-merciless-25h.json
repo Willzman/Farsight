@@ -86,7 +86,15 @@
       ],
       "min_level": 90,
       "continue": true,
-      "radius": 200
+      "radius": 200,
+      "on_boss": [
+        "modify faction 14",
+        "unaura 118205",
+        "unaura 118319"
+      ],
+      "allow": [
+        "survived"
+      ]
     },
     {
       "do": "gm",

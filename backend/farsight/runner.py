@@ -1003,7 +1003,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `ready`: seconds its own event may take until it can be attacked (at least `ready_min`), with the `clear` waves killed as they come; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
+        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `on_boss`: GM commands on it before the pull (its faction, an aura to lift); `clear`: entries to kill before the pull; `ready`: seconds its own event may take until it can be attacked (at least `ready_min`), with the `clear` waves killed as they come; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1108,6 +1108,8 @@ class Runner:
                 if m:       # not attackable 0x2, immune to players 0x100, pacified 0x20000 (Immerseus never fights back), not selectable 0x2000000
                     out["forced_flags"] = int(m.group(1))
                     await gm(f"debug setvalue 61 {int(m.group(1)) & ~0x02020102}", guid, 0.5)
+            for cmd in st.get("on_boss", []):       # GM commands with the boss selected
+                await gm(cmd, guid, 0.5)
             if not await pull(x):
                 out["npc_info"] = (await gm("npc info", guid, 0.6))[:12]      # its flags say why
                 raise StepFail(f"{name} ({entry}) can't be pulled: never in combat after "

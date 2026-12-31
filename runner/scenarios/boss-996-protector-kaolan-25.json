@@ -78,10 +78,15 @@
       ],
       "phase_wait": 12,
       "max_items": 10,
-      "force": true,
       "min_level": 90,
       "continue": true,
-      "radius": 200
+      "radius": 200,
+      "clear": [
+        64368,
+        66100
+      ],
+      "clear_wait": 3,
+      "ready": 60
     },
     {
       "do": "gm",
