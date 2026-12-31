@@ -75,7 +75,13 @@
       "phase_wait": 12,
       "max_items": 5,
       "loot": false,
-      "continue": true
+      "continue": true,
+      "clear": [
+        61444,
+        61445
+      ],
+      "clear_wait": 1,
+      "ready": 240
     },
     {
       "do": "gm",

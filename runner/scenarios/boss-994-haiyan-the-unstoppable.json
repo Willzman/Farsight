@@ -74,7 +74,13 @@
       ],
       "phase_wait": 12,
       "max_items": 5,
-      "continue": true
+      "continue": true,
+      "clear": [
+        61442,
+        61444
+      ],
+      "clear_wait": 1,
+      "ready": 240
     },
     {
       "do": "gm",

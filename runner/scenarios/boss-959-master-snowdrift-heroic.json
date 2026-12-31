@@ -64,6 +64,24 @@
       "timeout": 20
     },
     {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 3660.7 3021.6 805.2 959",
+      "wait": 3
+    },
+    {
+      "do": "areatrigger",
+      "id": 7088
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 3697.0 3065.0 817.0 959",
+      "wait": 2
+    },
+    {
       "do": "boss",
       "entry": 56541,
       "observe": 30,
@@ -79,7 +97,15 @@
         "survived"
       ],
       "min_level": 90,
-      "continue": true
+      "continue": true,
+      "clear": [
+        56395,
+        56472,
+        56473
+      ],
+      "clear_wait": 1,
+      "ready": 420,
+      "radius": 150
     },
     {
       "do": "gm",

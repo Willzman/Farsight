@@ -923,6 +923,16 @@ class HeadlessClients:
         self.store.audit(actor, "client_spell_click", {"session": sid, **{k: info[k] for k in ("spawn", "entry")}})
         return {**info, "distance": round(d, 1), "clicked": True}
 
+    async def area_trigger(self, sid: int, actor: str, trigger: int, enter: bool = True) -> dict:
+        """Report an area trigger as the client does on walking in; the server checks that the character stands in it."""
+        s = self._acting(sid)
+        try:
+            await actions.area_trigger(s["world"], trigger, enter)
+        except WorldError as e:
+            raise ClientError(str(e)) from e
+        self.store.audit(actor, "client_area_trigger", {"session": sid, "trigger": trigger, "enter": enter})
+        return {"trigger": trigger, "enter": enter}
+
     async def use_object(self, sid: int, actor: str, spawn: int | None = None, entry: int | None = None,
                          spell: int | None = None, take: bool = False, approach: bool = True,
                          wait: float = 6.0, radius: float = 60) -> dict:

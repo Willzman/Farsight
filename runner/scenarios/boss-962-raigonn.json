@@ -74,7 +74,10 @@
       ],
       "phase_wait": 12,
       "max_items": 5,
-      "continue": true
+      "continue": true,
+      "before": [
+        "instance setbossstate 2 3"
+      ]
     },
     {
       "do": "gm",

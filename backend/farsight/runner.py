@@ -35,7 +35,7 @@ SWEEP_BEFORE = "sweep-before"   # DEV as it was before the last sweep (put back 
 log = logging.getLogger("farsight.runner")
 
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "use_item", "use_object", "follow", "vehicle",
+STEP_TYPES = ("enter", "testchar", "gm", "cmd", "move", "face", "interact", "spellclick", "areatrigger", "use_item", "use_object", "follow", "vehicle",
               "gossip",
               "quest", "cast", "equip", "hurt",
               "wait", "check", "sleep", "combatlog", "save", "restore", "group", "offline", "wait_chat",
@@ -742,6 +742,10 @@ class Runner:
             res = await hc.spell_click(ctx["sid"], actor, st.get("spawn"), st.get("entry"), st.get("approach", True))
             await asyncio.sleep(float(st.get("wait", 2)))
             return res
+        if do == "areatrigger":     # walking into a client area trigger (id): stand in it first
+            res = await hc.area_trigger(ctx["sid"], actor, int(st["id"]), st.get("enter", True))
+            await asyncio.sleep(float(st.get("wait", 1)))
+            return res
         if do == "use_object":
             # a game object: click it, or open it with `spell` (chests, veins, quest objects); `loot`: true asserts
             # that a loot window came, false that none did; `take` takes the items
@@ -999,7 +1003,7 @@ class Runner:
         each, kill it, then look at the encounter state and the corpse. Every problem found is listed, not only the
         first: the step fails when there is one. `allow` names problems that are right for this boss (codes: no_casts,
         no_start, no_done, no_loot, loot_flood, low_level, evaded, survived, player_died); `loot` false: nothing to loot; `encounter` false: the
-        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
+        instance keeps no state; `chest`: the loot is in this game object (entry), not on the corpse; `before`: GM commands before the pull; `force`: make it attackable without its trash event; `clear`: entries to kill before the pull; `ready`: seconds its own event may take until it can be attacked (at least `ready_min`), with the `clear` waves killed as they come; `finish`: entries to kill when it won't die; `split`: adds it splits into over and over, killed before it until the fight is recorded as done, `heal`: those of them to heal instead;
         `min_level`: the lowest right level on this difficulty."""
         hc, realm = self.fs.headless, ctx["realm"]
         entry, w = int(st["entry"]), self._world(ctx)
@@ -1009,6 +1013,7 @@ class Runner:
         chat0 = w.event_count
         casts0 = dict(w.unit_casts)
         problems: dict[str, str] = {}
+        cleared: dict[str, int] = {}
 
         async def live(guid=None):
             u = (await hc.units(realm, w.character.guid, entry, radius)).get("units", [])
@@ -1064,6 +1069,19 @@ class Runner:
             await gm("cheat god on")
             cleared = await slay(st["clear"])
             await asyncio.sleep(float(st.get("clear_wait", 8)))
+        if st.get("ready"):         # its event runs first: kill the waves (`clear`) until it can be attacked
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < float(st["ready"]):
+                x = await live()
+                if x and x["alive"]:
+                    if x["in_combat"]:
+                        break
+                    m = re.search(r"Unit Flags:\s*(\d+)", " ".join(await gm("npc info", int(x["guid"]), 0.6)))
+                    if m and not int(m.group(1)) & 0x02000102 and time.monotonic() - t0 >= float(st.get("ready_min", 0)):
+                        break
+                for k, n in (await slay(st.get("clear", []))).items():
+                    cleared[k] = cleared.get(k, 0) + n
+                await asyncio.sleep(2)
         x = await live()
         if not x or not x["alive"]:
             raise StepFail(f"boss {entry} is not there alive within {radius:.0f} yards"

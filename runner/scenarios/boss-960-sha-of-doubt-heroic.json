@@ -75,7 +75,8 @@
       "phase_wait": 12,
       "max_items": 5,
       "min_level": 90,
-      "continue": true
+      "continue": true,
+      "force": true
     },
     {
       "do": "gm",

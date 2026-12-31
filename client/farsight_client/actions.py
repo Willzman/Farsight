@@ -417,6 +417,18 @@ async def spell_click(s: WorldSession, guid: int) -> None:
     await s._w.drain()
 
 
+async def area_trigger(s: WorldSession, trigger: int, enter: bool = True) -> None:
+    """Tell the server the character walked into (or out of) a client area trigger (AreaTrigger.dbc); no reply."""
+    if s.state != "in_world":
+        raise WorldError("not in the world")
+    w = Writer()
+    w.u32(trigger)
+    w.bit(True)
+    w.bit(enter)
+    s.send("CMSG_AREATRIGGER", w.bytes())
+    await s._w.drain()
+
+
 async def attack(s: WorldSession, guid: int) -> None:
     """Start auto attack on a unit (CMSG_ATTACKSWING: mask 6,5,7,0,3,1,4,2, bytes 6,7,1,3,2,0,4,5)."""
     if s.state != "in_world":

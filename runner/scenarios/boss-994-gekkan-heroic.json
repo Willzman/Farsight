@@ -76,7 +76,14 @@
       "max_items": 5,
       "loot": false,
       "min_level": 90,
-      "continue": true
+      "continue": true,
+      "finish": [
+        61337,
+        61338,
+        61339,
+        61340
+      ],
+      "encounter": false
     },
     {
       "do": "gm",

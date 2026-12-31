@@ -64,6 +64,32 @@
       "timeout": 20
     },
     {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "instance setbossstate 1 3"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1376.8 2280.5 402.2 962",
+      "wait": 4
+    },
+    {
+      "do": "use_object",
+      "entry": 211129
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 1267.2 2304.5 381.9 962",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 56636,
       "observe": 30,
