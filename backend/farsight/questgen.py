@@ -531,7 +531,9 @@ class QuestGen:
 
     def generate(self, quest_id: int) -> dict:
         qs = self._q("SELECT Id, Title, Level, MinLevel, RequiredRaces, RequiredClasses, PrevQuestId, ZoneOrSort, "
-                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain, SourceItemId, RequiredSkillId, RequiredSkillPoints FROM quest_template WHERE Id = %s", (quest_id,))
+                     "Flags, SpecialFlags, RewardChoiceItemId1, NextQuestId, NextQuestIdChain, SourceItemId, RequiredSkillId, RequiredSkillPoints, "
+                     "RequiredMinRepFaction, RequiredMinRepValue, RequiredMaxRepFaction, RequiredMaxRepValue "
+                     "FROM quest_template WHERE Id = %s", (quest_id,))
         if not qs:
             raise LookupError(f"no quest {quest_id}")
         q = qs[0]
@@ -564,6 +566,13 @@ class QuestGen:
         for fac in self._hated_factions(quest_id, ch):
             steps.append({"do": "gm", "command": f"modify reputation {fac} 3000"})
             assisted.append(f"reputation {fac} set to friendly by GM: its NPCs attack this character otherwise")
+        # the quest's own reputation rules: at least the minimum, below the maximum (Avast Ye, Scallywag 1036 wants
+        # no friend of Booty Bay)
+        for fac, value in ((int(q.get("RequiredMinRepFaction") or 0), int(q.get("RequiredMinRepValue") or 0)),
+                           (int(q.get("RequiredMaxRepFaction") or 0), int(q.get("RequiredMaxRepValue") or 0) - 1)):
+            if fac:
+                steps.append({"do": "gm", "command": f"modify reputation {fac} {value}"})
+                assisted.append(f"reputation {fac} set to {value} by GM: the quest asks for it")
         steps.append({"do": "gm", "command": "save"})
         # earlier quests, found recursively and given in order (GM-made, "assisted"): PrevQuestId > 0 must be
         # rewarded, < 0 must be active; and a quest whose NextQuestId is this one must be rewarded (often one per
