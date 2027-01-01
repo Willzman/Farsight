@@ -567,12 +567,22 @@ class QuestGen:
             steps.append({"do": "gm", "command": f"modify reputation {fac} 3000"})
             assisted.append(f"reputation {fac} set to friendly by GM: its NPCs attack this character otherwise")
         # the quest's own reputation rules: at least the minimum, below the maximum (Avast Ye, Scallywag 1036 wants
-        # no friend of Booty Bay)
-        for fac, value in ((int(q.get("RequiredMinRepFaction") or 0), int(q.get("RequiredMinRepValue") or 0)),
-                           (int(q.get("RequiredMaxRepFaction") or 0), int(q.get("RequiredMaxRepValue") or 0) - 1)):
-            if fac:
-                steps.append({"do": "gm", "command": f"modify reputation {fac} {value}"})
-                assisted.append(f"reputation {fac} set to {value} by GM: the quest asks for it")
+        # Booty Bay hostile: also as objective rows, type 6 = at least, type 7 = below, which decide over the template)
+        low, high = {}, {}
+        if q.get("RequiredMinRepFaction"):
+            low[int(q["RequiredMinRepFaction"])] = int(q["RequiredMinRepValue"] or 0)
+        if q.get("RequiredMaxRepFaction"):
+            high[int(q["RequiredMaxRepFaction"])] = int(q["RequiredMaxRepValue"] or 0) - 1
+        for r in self._q("SELECT type, objectId, amount FROM quest_objective WHERE questId = %s AND type IN (6, 7)",
+                         (quest_id,)):
+            fac, value = int(r["objectId"]), int(r["amount"])
+            if int(r["type"]) == 6:
+                low[fac] = max(low.get(fac, value), value)
+            else:
+                high[fac] = min(high.get(fac, value - 1), value - 1)
+        for fac, value in [*low.items(), *high.items()]:
+            steps.append({"do": "gm", "command": f"modify reputation {fac} {value}"})
+            assisted.append(f"reputation {fac} set to {value} by GM: the quest asks for it")
         steps.append({"do": "gm", "command": "save"})
         # earlier quests, found recursively and given in order (GM-made, "assisted"): PrevQuestId > 0 must be
         # rewarded, < 0 must be active; and a quest whose NextQuestId is this one must be rewarded (often one per
@@ -767,6 +777,7 @@ class QuestGen:
                   {"do": "sleep", "seconds": 2},
                   {"do": "check", "quest": {"id": quest_id, "status": "rewarded"}},
                   {"do": "gm", "command": "cheat god off"}]
+        steps += [{"do": "gm", "command": f"modify reputation {fac} 0"} for fac, value in high.items() if value < 0]
         title = re.sub(r"\s+", " ", str(q["Title"] or "")).strip()
         return {
             "name": f"qgen-{quest_id}",
