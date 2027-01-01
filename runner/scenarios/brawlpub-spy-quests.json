@@ -15,12 +15,12 @@
       "id": 32426
     }
   ],
-  "character": "Fswarrior",
+  "character": "Fsmage",
   "steps": [
     {
       "do": "gm",
       "command": "revive",
-      "target": "Fswarrior"
+      "target": "Fsmage"
     },
     {
       "do": "gm",

@@ -42,7 +42,7 @@ HASTE_COOLDOWN_AURAS = {416: "melee haste", 347: "spell haste"}
 ATTR5_HASTE_AFFECT_DURATION = 0x00002000   # haste shortens the tick period; the tick count is rounded
 # spells that take more than their listed cost when more is there: Ferocious Bite up to 25 more energy, Light of
 # Dawn, Word of Glory and Eternal Flame up to 3 holy power (tooltips: "consumes up to ...")
-EXTRA_COST = {22568: 25, 85222: 2, 85673: 2, 114163: 2}
+EXTRA_COST = {2944: 2, 22568: 25, 85222: 2, 85673: 2, 114163: 2}
 WEAPON_EFFECTS = {17: "weapon_damage_noschool", 31: "weapon_percent_damage", 58: "weapon_damage",
                   121: "normalized_weapon_damage"}
 ATTR0_PASSIVE = 0x40
