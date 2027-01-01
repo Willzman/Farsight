@@ -1,0 +1,155 @@
+{
+  "name": "banshees-revenge-13142",
+  "description": "Banshee's Revenge: the War Horn of Jotunheim calls Possessed Vardmadra, Balargarde comes, yields at half health to the Lich King, then dies for the quest credit.",
+  "tags": [
+    "quest",
+    "zone-210",
+    "quest-13142"
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 13142
+    },
+    {
+      "kind": "npc",
+      "id": 31016
+    },
+    {
+      "kind": "npc",
+      "id": 31029
+    },
+    {
+      "kind": "npc",
+      "id": 31083
+    }
+  ],
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 13142"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 7072 4309 874 571",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "quest add 13142"
+    },
+    {
+      "do": "use_object",
+      "entry": 193028
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31029,
+      "contains": "on his way",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31016,
+      "contains": "dare to challenge",
+      "timeout": 60
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31016,
+      "contains": "Prepare to die",
+      "timeout": 40
+    },
+    {
+      "do": "sleep",
+      "seconds": 12
+    },
+    {
+      "do": "gm",
+      "command": "damage 600000",
+      "target_entry": 31016
+    },
+    {
+      "do": "gm",
+      "command": "damage 650000",
+      "target_entry": 31016
+    },
+    {
+      "do": "gm",
+      "command": "damage 200000",
+      "target_entry": 31016
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31016,
+      "contains": "STOP! Kneel you fo",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31083,
+      "contains": "Honor guard",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31083,
+      "contains": "disguise",
+      "timeout": 40
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31016,
+      "contains": "DIE DOGS",
+      "timeout": 60
+    },
+    {
+      "do": "sleep",
+      "seconds": 4
+    },
+    {
+      "do": "gm",
+      "command": "damage 90000000",
+      "target_entry": 31016
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 13142,
+        "status": "complete"
+      }
+    },
+    {
+      "do": "wait_chat",
+      "entry": 31083,
+      "contains": "bested",
+      "timeout": 40
+    }
+  ]
+}

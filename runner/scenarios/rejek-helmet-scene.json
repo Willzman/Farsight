@@ -1,0 +1,122 @@
+{
+  "tags": [
+    "creature",
+    "zone-3711"
+  ],
+  "character": "Fswarrior",
+  "name": "rejek-helmet-scene",
+  "description": "Rejek (29043) shows two pups his new helmet after Stormwatcher's Head. The quest is a daily: one pass per character per day",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 12758"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 12732"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 5271 4500 -82 571",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "quest add 12758"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 12758"
+    },
+    {
+      "do": "interact",
+      "entry": 29043
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 12758,
+      "expect": {
+        "ok": true,
+        "result": "rewarded"
+      }
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "new helmet",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 28139,
+      "contains": "wanna see",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 28139,
+      "contains": "Show me too",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "Rejek show",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "What you think",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 28139,
+      "contains": "Metalhead",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "big-tongue cowards",
+      "timeout": 30
+    }
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 12758
+    },
+    {
+      "kind": "npc",
+      "id": 29043
+    }
+  ]
+}

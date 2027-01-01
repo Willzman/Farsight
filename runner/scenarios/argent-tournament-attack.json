@@ -1,0 +1,71 @@
+{
+  "tags": [
+    "creature",
+    "zone-210"
+  ],
+  "character": "Fswarrior",
+  "name": "argent-tournament-attack",
+  "description": "Fjola Lightbane and Eydis Darkbane fly in and attack the tournament chapel; Argent Confessor Paletress meets them",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 8515 845 560 571",
+      "wait": 5
+    },
+    {
+      "do": "gm",
+      "command": "respawn"
+    },
+    {
+      "do": "wait_chat",
+      "entry": 34102,
+      "contains": "grave mistake",
+      "timeout": 180
+    },
+    {
+      "do": "wait_chat",
+      "entry": 34102,
+      "contains": "you do not belong here",
+      "timeout": 40
+    }
+  ],
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 36065
+    },
+    {
+      "kind": "npc",
+      "id": 36066
+    },
+    {
+      "kind": "npc",
+      "id": 34102
+    }
+  ]
+}

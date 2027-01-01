@@ -15,12 +15,14 @@ class Hostility:
         self._lock = threading.Lock()
         self.ft: dict[int, tuple] | None = None
         self.race_ft: dict[int, int] = {}
+        self.fac: dict[int, tuple] = {}
 
     def ensure(self) -> "Hostility":
         with self._lock:
             if self.ft is None:
                 self.race_ft = {r[0]: r[2] for r in Dbc(self.dir / "ChrRaces.dbc").rows()}
                 self.ft = {r[0]: r for r in Dbc(self.dir / "FactionTemplate.dbc").rows()}
+                self.fac = {r[0]: r for r in Dbc(self.dir / "Faction.dbc").rows()}
         return self
 
     def hostile(self, a_ft: int, b_ft: int) -> bool:
@@ -60,3 +62,19 @@ class Hostility:
         self.ensure()
         p = self.race_ft.get(race, 0)
         return self.hostile(creature_ft, p) or self.hostile(p, creature_ft)
+
+    def hated_reputation(self, creature_ft: int, race: int, cls: int) -> int:
+        """The reputation faction of a creature that starts out hating this player (Hostile or worse, under -3000),
+        or 0. Such an NPC attacks instead of talking: "Pretty Boy" Duncan 2545 of the Bloodsail Buccaneers.
+        Faction.dbc: id, reputation index, race masks[4], class masks[4], base values[4]."""
+        self.ensure()
+        t = self.ft.get(creature_ft)
+        f = self.fac.get(t[1]) if t else None
+        if not f or f[1] == 0xFFFFFFFF or f[1] < 0:
+            return 0
+        for i in range(4):
+            races, classes, base = f[2 + i], f[6 + i], f[10 + i]
+            if (races & (1 << (race - 1)) or (not races and classes)) and (not classes or classes & (1 << (cls - 1))):
+                base = base - (1 << 32) if base >= 1 << 31 else base
+                return f[0] if base < -3000 else 0
+        return 0

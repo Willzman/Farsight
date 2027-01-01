@@ -153,6 +153,18 @@ class QuestGen:
         except (OSError, ValueError):
             return False
 
+    def _hated_factions(self, quest_id: int, ch: dict) -> list[int]:
+        """Reputation factions of the quest's NPCs that start out hating the character."""
+        self._friendly_to_all(35)          # loads self._host
+        rows = self._q("SELECT DISTINCT faction_A ft FROM creature_template WHERE entry IN (SELECT id FROM "
+                       "creature_queststarter WHERE quest = %s UNION SELECT id FROM creature_questender WHERE quest = %s)",
+                       (quest_id, quest_id))
+        try:
+            return sorted({self._host.hated_reputation(int(r["ft"] or 0), int(ch["race"]), int(ch["class"]))
+                           for r in rows} - {0})
+        except (OSError, ValueError):
+            return []
+
     def _spellclick_npc(self, entry: int) -> bool:
         """UNIT_NPC_FLAG_SPELLCLICK with an npc_spellclick_spells row: the player clicks it (to rescue, to ride)."""
         return bool(self._q("SELECT 1 FROM creature_template t JOIN npc_spellclick_spells s ON s.npc_entry = t.entry "
@@ -549,6 +561,9 @@ class QuestGen:
                 steps += [{"do": "gm", "command": f"learn {PROFESSION_SPELLS[skill]}"},
                           {"do": "gm", "command": f"setskill {skill} {pts} {max(75, pts)}"}]
                 assisted.append(f"needs skill {skill} at {pts}: learned by GM")
+        for fac in self._hated_factions(quest_id, ch):
+            steps.append({"do": "gm", "command": f"modify reputation {fac} 3000"})
+            assisted.append(f"reputation {fac} set to friendly by GM: its NPCs attack this character otherwise")
         steps.append({"do": "gm", "command": "save"})
         # earlier quests, found recursively and given in order (GM-made, "assisted"): PrevQuestId > 0 must be
         # rewarded, < 0 must be active; and a quest whose NextQuestId is this one must be rewarded (often one per

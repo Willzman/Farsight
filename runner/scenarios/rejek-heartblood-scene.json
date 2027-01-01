@@ -1,0 +1,110 @@
+{
+  "tags": [
+    "creature",
+    "zone-3711"
+  ],
+  "character": "Fspriest",
+  "name": "rejek-heartblood-scene",
+  "description": "Rejek (29043) eats the heart after The Heartblood's Strength. The quest is a daily: one pass per character per day",
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fspriest"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 12732"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 5271 4500 -82 571",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "modify reputation 1104 21000"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 12692"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 12692"
+    },
+    {
+      "do": "gm",
+      "command": "quest reward 12692"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 12732"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 12732"
+    },
+    {
+      "do": "interact",
+      "entry": 29043
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 12732,
+      "expect": {
+        "ok": true,
+        "result": "rewarded"
+      }
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "Still warm",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "feel strong",
+      "timeout": 30
+    },
+    {
+      "do": "wait_chat",
+      "entry": 29043,
+      "contains": "will teach the enemies",
+      "timeout": 30
+    }
+  ],
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 12732
+    },
+    {
+      "kind": "npc",
+      "id": 29043
+    }
+  ]
+}
