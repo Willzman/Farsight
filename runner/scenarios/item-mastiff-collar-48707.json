@@ -1,0 +1,88 @@
+{
+  "name": "item-mastiff-collar-48707",
+  "description": "The Gilnean Mastiff Collar calls the mastiff (the client sees no answer to this summon, so the mastiff itself is checked)",
+  "covers": [
+    {
+      "kind": "npc",
+      "id": 35631
+    },
+    {
+      "kind": "item",
+      "id": 48707
+    }
+  ],
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fsmage"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -1750 1400 20.5 654",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 14204"
+    },
+    {
+      "do": "gm",
+      "command": "quest add 14204",
+      "wait": 2
+    },
+    {
+      "do": "sleep",
+      "seconds": 4
+    },
+    {
+      "do": "use_item",
+      "item": 48707,
+      "expect": {
+        "spell": 67807
+      }
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "gm",
+      "command": "npc info",
+      "target_entry": 35631
+    },
+    {
+      "do": "gm",
+      "command": "damage 900000",
+      "target_entry": 35631
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 14204"
+    }
+  ],
+  "tags": [
+    "quest"
+  ],
+  "character": "Fsmage"
+}

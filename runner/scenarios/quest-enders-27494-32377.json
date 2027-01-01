@@ -1,0 +1,127 @@
+{
+  "name": "quest-enders-27494-32377",
+  "description": "Move the Mountain (27494) and A Kor'kron In Our Midst (32377) can be handed in",
+  "covers": [
+    {
+      "kind": "quest",
+      "id": 27494
+    },
+    {
+      "kind": "quest",
+      "id": 32377
+    }
+  ],
+  "steps": [
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fsmage"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "gm visible on"
+    },
+    {
+      "do": "gm",
+      "command": "unaura 60190"
+    },
+    {
+      "do": "gm",
+      "command": "combatstop"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 27494"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -4171.1 -4723.22 127.4 0",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "quest add 27494"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 27494"
+    },
+    {
+      "do": "interact",
+      "entry": 45668
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 27494,
+      "expect": {
+        "ok": true,
+        "result": "rewarded"
+      }
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 27494,
+        "status": "rewarded"
+      }
+    },
+    {
+      "do": "gm",
+      "command": "quest remove 32377"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 3083.0 772.033 528.0 870",
+      "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "quest add 32377"
+    },
+    {
+      "do": "gm",
+      "command": "quest complete 32377"
+    },
+    {
+      "do": "interact",
+      "entry": 68375
+    },
+    {
+      "do": "quest",
+      "action": "complete",
+      "quest": 32377,
+      "expect": {
+        "ok": true,
+        "result": "rewarded"
+      }
+    },
+    {
+      "do": "sleep",
+      "seconds": 3
+    },
+    {
+      "do": "check",
+      "quest": {
+        "id": 32377,
+        "status": "rewarded"
+      }
+    }
+  ],
+  "tags": [
+    "quest"
+  ],
+  "character": "Fsmage"
+}
