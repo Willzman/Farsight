@@ -92,6 +92,10 @@ RANGED_SPOT = "go xyz -8716.6 366.5 101.0 0"
 MELEE_SPOT = "go xyz -8722.3 362.3 101.0 0"
 
 
+# DoTs that end before their duration by design, so fewer ticks are right: Seed of Corruption bursts on enough damage
+BURSTS_EARLY = {27243, 114790}
+
+
 class AuditError(Exception):
     pass
 
@@ -1167,7 +1171,10 @@ class SpellAudit:
             ticks = sum(x["hits"] for x in full[0].get("lines", []) if x["spell"] == spid and x["periodic"])
             want = exp // periods[0]
             chk = {"observed": ticks, "expected": int(want), "period_ms": periods[0]}
-            if not rec.get("needs_combo"):
+            if spid in BURSTS_EARLY:
+                chk["ok"] = True
+                chk["note"] = "ends early by design"
+            elif not rec.get("needs_combo"):
                 # haste adds ticks (and partial ticks in 5.4); fewer than three quarters is a dropped DoT
                 chk["ok"] = ticks >= 0.75 * want
             rec["tick_check"] = chk
