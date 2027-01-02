@@ -170,6 +170,14 @@ class QuestGen:
         return bool(self._q("SELECT 1 FROM creature_template t JOIN npc_spellclick_spells s ON s.npc_entry = t.entry "
                             "WHERE t.entry = %s AND t.npcflag & 0x01000000 LIMIT 1", (entry,)))
 
+    def _ride_only(self, entry: int) -> bool:
+        """Every click spell is the plain vehicle ride (46598), and the click itself gives no credit."""
+        rows = self._q("SELECT spell_id FROM npc_spellclick_spells WHERE npc_entry = %s", (entry,))
+        return bool(rows) and all(int(r["spell_id"]) == 46598 for r in rows) and not self._q(
+            "SELECT 1 FROM smart_scripts WHERE source_type = 0 AND entryorguid = %s AND event_type IN (27, 73) "
+            "AND action_type IN (33, 36) LIMIT 1", (entry,)) and not self._q(
+            "SELECT 1 FROM creature_template WHERE entry = %s AND ScriptName <> ''", (entry,))
+
     def _spellclick_credit(self, quest_id: int) -> dict | None:
         """The spawn whose SmartAI gives the quest credit (action 15/26) when a player spell clicks it (event 73,
         directly or through linked rows): Ultrasafe Personnel Launcher 25839, Sanitron 500 27635."""
@@ -630,6 +638,8 @@ class QuestGen:
         # the rewards of the earlier quests may have lowered these again
         if order:
             steps += [{"do": "gm", "command": f"modify reputation {fac} 3000"} for fac in self._hated_factions(quest_id, ch)]
+            # rewards of the earlier quests may have lifted it past the maximum
+            steps += [{"do": "gm", "command": f"modify reputation {fac} {value}"} for fac, value in high.items()]
         # items the quest is only offered with (30139: the egg picked before)
         for c in self._q("SELECT ConditionValue1 v, ConditionValue2 n FROM conditions WHERE SourceTypeOrReferenceId "
                          "IN (19, 20) AND SourceEntry = %s AND ElseGroup = 0 AND NegativeCondition = 0 "
@@ -692,6 +702,12 @@ class QuestGen:
                 if sps and n <= MAX_KILLS and self._spellclick_npc(obj):
                     # a creature the player clicks for the credit (Injured Razor Hill Grunt 39270: rescued, not
                     # killed): click each one as a player would
+                    if self._ride_only(obj):
+                        # clicking only mounts it; the credit comes at the end of the ride (Escaped Yak 59319)
+                        assisted.append(f"objective {o['index']} ({n} x creature {obj}): ridden to its goal: "
+                                        "completed by GM")
+                        need_complete = True
+                        continue
                     for i in range(n):
                         sp = sps[i % len(sps)]
                         steps += [{"do": "gm", "command": self._go(sp), "wait": 2},

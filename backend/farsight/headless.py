@@ -917,6 +917,8 @@ class HeadlessClients:
                             p["z"] + (sp["z"] - p["z"]) * f)
             d = 2.5
         try:
+            # the click's spell may ask to face it (rescue spells with a cast time)
+            await self._face_point(w, sp)
             await actions.spell_click(w, guid)
         except WorldError as e:
             raise ClientError(str(e)) from e
