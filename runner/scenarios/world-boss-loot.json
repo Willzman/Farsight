@@ -1,0 +1,107 @@
+{
+  "name": "world-boss-loot",
+  "description": "Galleon, Oondasta and Sha of Anger leave gear on the corpse (fork #943).",
+  "tags": [
+    "boss",
+    "creature"
+  ],
+  "covers": [
+    {
+      "kind": "boss",
+      "id": 62346
+    },
+    {
+      "kind": "boss",
+      "id": 69161
+    },
+    {
+      "kind": "boss",
+      "id": 60491
+    }
+  ],
+  "nightly": false,
+  "github": false,
+  "character": "Fswarrior",
+  "steps": [
+    {
+      "do": "group",
+      "action": "leave"
+    },
+    {
+      "do": "gm",
+      "command": "revive",
+      "target": "Fswarrior"
+    },
+    {
+      "do": "gm",
+      "command": "gm off"
+    },
+    {
+      "do": "gm",
+      "command": "cheat god on"
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -568.4 -94.5 158.3 870",
+      "wait": 6
+    },
+    {
+      "do": "boss",
+      "entry": 62346,
+      "observe": 20,
+      "phases": [
+        60
+      ],
+      "phase_wait": 8,
+      "encounter": false,
+      "max_items": 8,
+      "min_level": 90,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz 6025.0 1114.3 58.8 870",
+      "wait": 6
+    },
+    {
+      "do": "boss",
+      "entry": 69161,
+      "observe": 20,
+      "phases": [
+        60
+      ],
+      "phase_wait": 8,
+      "encounter": false,
+      "max_items": 8,
+      "min_level": 90,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go creature id 60491",
+      "wait": 6
+    },
+    {
+      "do": "boss",
+      "entry": 60491,
+      "observe": 20,
+      "phases": [
+        60
+      ],
+      "phase_wait": 8,
+      "encounter": false,
+      "max_items": 8,
+      "min_level": 90,
+      "continue": true
+    },
+    {
+      "do": "gm",
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4
+    },
+    {
+      "do": "gm",
+      "command": "cheat god off"
+    }
+  ]
+}
