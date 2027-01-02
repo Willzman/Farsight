@@ -6,63 +6,63 @@
   ],
   "covers": [
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 58883
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 59694
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 60668
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 61848
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 62269
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 63516
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 64411
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 65962
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 66263
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 67039
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 68005
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 69815
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 73703
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 62602
     },
     {
-      "kind": "creature",
+      "kind": "npc",
       "id": 66784
     }
   ],
