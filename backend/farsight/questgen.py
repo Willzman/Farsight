@@ -356,6 +356,27 @@ class QuestGen:
             ph = spells.get(int(r["spell"]))
             if ph:
                 out.append({**{k: int(v or 0) for k, v in r.items()}, "phases": ph})
+        # phase_area rows too: their conditions (source 26) on quests, one row per else group
+        conds: dict[tuple, list] = defaultdict(list)
+        for c in self._q("SELECT SourceGroup p, SourceEntry a, ElseGroup g, ConditionTypeOrReference t, ConditionValue1 v, "
+                         "ConditionValue2 v2, NegativeCondition n FROM conditions WHERE SourceTypeOrReferenceId = 26"):
+            conds[(int(c["a"]), int(c["p"]), int(c["g"]))].append(c)
+        for (area, phase, _), cs in conds.items():
+            if area not in areas:
+                continue
+            row = {"spell": 0, "area": area, "quest_start": 0, "quest_end": 0, "racemask": 0, "gender": 2,
+                   "quest_start_status": 0, "quest_end_status": 0, "phases": {phase}}
+            for c in cs:
+                # 8 = rewarded, 43 = daily done today, 47 = status mask
+                mask = {8: QS_BIT["rewarded"], 43: QS_BIT["rewarded"], 47: int(c["v2"] or 0)}.get(int(c["t"]))
+                if mask is None:
+                    break
+                if int(c["n"]):
+                    row.update(quest_end=int(c["v"]), quest_end_status=~mask & 0x7F)
+                else:
+                    row.update(quest_start=int(c["v"]), quest_start_status=mask)
+            else:
+                out.append(row)
         return out
 
     @staticmethod
@@ -455,12 +476,12 @@ class QuestGen:
             for x in pre:
                 if int(x["ExclusiveGroup"] or 0) < 0:
                     needs += [(y, True) for y in group(int(x["ExclusiveGroup"]))]
-        # the quest's availability conditions (conditions source 19/20): quest rewarded (8) or taken (9),
+        # the quest's availability conditions (conditions source 19/20): quest rewarded (8, or 43 today) or taken (9),
         # first else-group only
         for c in self._q("SELECT ConditionTypeOrReference t, ConditionValue1 v FROM conditions "
                          "WHERE SourceTypeOrReferenceId IN (19, 20) AND SourceEntry = %s AND ElseGroup = 0 "
-                         "AND NegativeCondition = 0 AND ConditionTypeOrReference IN (8, 9)", (quest_id,)):
-            needs.append((int(c["v"]), int(c["t"]) == 8))
+                         "AND NegativeCondition = 0 AND ConditionTypeOrReference IN (8, 9, 43)", (quest_id,)):
+            needs.append((int(c["v"]), int(c["t"]) != 9))
         for pid, reward in needs:
             if pid in seen:
                 continue
@@ -539,6 +560,9 @@ class QuestGen:
         q = qs[0]
         if TEST_QUEST.search(str(q["Title"] or "")):
             raise GenError(f"quest {quest_id} ({q['Title']}) is a test or removed quest, not in the 5.4.8 game")
+        if self._q("SELECT 1 FROM creature_queststarter s JOIN creature_template t ON t.entry = s.id WHERE s.quest = %s "
+                   "AND t.ScriptName = 'npc_assigment_map'", (quest_id,)):
+            raise GenError(f"quest {quest_id}: picked on a choice board, which has its own window: not generated")
         assisted: list[str] = []
         # start clean: this quest and the quests that follow it (a later chain quest in the log or
         # rewarded blocks taking this one again); .save so the DB (read by the checks) agrees
@@ -597,6 +621,25 @@ class QuestGen:
             if reward:
                 steps += [{"do": "gm", "command": f"quest complete {pid}"}, {"do": "gm", "command": f"quest reward {pid}"}]
             assisted.append(f"earlier quest {pid} given by GM")
+        # an earlier quest that had to be active for others, but leads to this one, must be done by now: the server
+        # refuses a quest while the one before it in the chain is in the log (31039 before 31049)
+        for pid, reward in order:
+            if not reward and self._q("SELECT 1 FROM quest_template WHERE Id = %s AND NextQuestIdChain = %s",
+                                      (pid, quest_id)):
+                steps += [{"do": "gm", "command": f"quest complete {pid}"}, {"do": "gm", "command": f"quest reward {pid}"}]
+        # the rewards of the earlier quests may have lowered these again
+        if order:
+            steps += [{"do": "gm", "command": f"modify reputation {fac} 3000"} for fac in self._hated_factions(quest_id, ch)]
+        # items the quest is only offered with (30139: the egg picked before)
+        for c in self._q("SELECT ConditionValue1 v, ConditionValue2 n FROM conditions WHERE SourceTypeOrReferenceId "
+                         "IN (19, 20) AND SourceEntry = %s AND ElseGroup = 0 AND NegativeCondition = 0 "
+                         "AND ConditionTypeOrReference = 2", (quest_id,)):
+            steps.append({"do": "gm", "command": f"additem {int(c['v'])} {max(int(c['n'] or 1), 1)}"})
+            assisted.append(f"item {int(c['v'])} given by GM: the quest is only offered with it")
+        # a rotating daily: offered only on its day, so make it today's (.quest activate)
+        if self._q("SELECT 1 FROM pool_quest WHERE entry = %s", (quest_id,)):
+            steps.append({"do": "gm", "command": f"quest activate {quest_id}"})
+            assisted.append("rotating quest: made today's by GM")
         # accept
         # a quest can list several givers; some rows are stray (a mob with dozens of spawns, an NPC on another
         # continent). Prefer the giver with the fewest spawns (the named NPC), on the zone's map if one is.

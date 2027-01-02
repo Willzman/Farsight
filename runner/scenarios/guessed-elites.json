@@ -7,23 +7,11 @@
   "covers": [
     {
       "kind": "npc",
-      "id": 71292
-    },
-    {
-      "kind": "npc",
-      "id": 68048
-    },
-    {
-      "kind": "npc",
       "id": 54253
     },
     {
       "kind": "npc",
       "id": 48334
-    },
-    {
-      "kind": "npc",
-      "id": 47546
     },
     {
       "kind": "npc",
@@ -55,19 +43,11 @@
     },
     {
       "kind": "npc",
-      "id": 30697
-    },
-    {
-      "kind": "npc",
       "id": 32772
     },
     {
       "kind": "npc",
       "id": 28242
-    },
-    {
-      "kind": "npc",
-      "id": 30502
     },
     {
       "kind": "npc",
@@ -137,42 +117,6 @@
     },
     {
       "do": "gm",
-      "command": "go xyz 290.7 -4767.5 12.3 1",
-      "wait": 8
-    },
-    {
-      "do": "boss",
-      "entry": 71292,
-      "observe": 25,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 1,
-      "continue": true
-    },
-    {
-      "do": "gm",
-      "command": "go xyz -1247 -5342 15.1 1",
-      "wait": 8
-    },
-    {
-      "do": "boss",
-      "entry": 68048,
-      "observe": 25,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 1,
-      "continue": true
-    },
-    {
-      "do": "gm",
       "command": "go xyz 815.9 -395 194.5 861",
       "wait": 8
     },
@@ -197,24 +141,6 @@
     {
       "do": "boss",
       "entry": 48334,
-      "observe": 25,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 1,
-      "continue": true
-    },
-    {
-      "do": "gm",
-      "command": "go xyz -10473.8 1262.2 59.9 1",
-      "wait": 8
-    },
-    {
-      "do": "boss",
-      "entry": 47546,
       "observe": 25,
       "phases": [
         60
@@ -353,24 +279,6 @@
     },
     {
       "do": "gm",
-      "command": "go xyz 6562.7 3334.9 665.5 571",
-      "wait": 8
-    },
-    {
-      "do": "boss",
-      "entry": 30697,
-      "observe": 25,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 1,
-      "continue": true
-    },
-    {
-      "do": "gm",
       "command": "go xyz 7610.4 1630.2 340.9 571",
       "wait": 8
     },
@@ -395,24 +303,6 @@
     {
       "do": "boss",
       "entry": 28242,
-      "observe": 25,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 1,
-      "continue": true
-    },
-    {
-      "do": "gm",
-      "command": "go xyz 7359.9 -1141.5 908.2 571",
-      "wait": 8
-    },
-    {
-      "do": "boss",
-      "entry": 30502,
       "observe": 25,
       "phases": [
         60
