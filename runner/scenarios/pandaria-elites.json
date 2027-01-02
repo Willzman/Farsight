@@ -93,6 +93,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 58883,
       "observe": 25,
@@ -109,6 +114,11 @@
       "do": "gm",
       "command": "go xyz 3265.1 1659.5 832.0 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
@@ -129,6 +139,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 60668,
       "observe": 25,
@@ -145,6 +160,11 @@
       "do": "gm",
       "command": "go xyz 3653.5 2025.6 1151.8 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
@@ -165,6 +185,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 62269,
       "observe": 25,
@@ -181,6 +206,11 @@
       "do": "gm",
       "command": "go xyz 4503.4 1048.6 52.4 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
@@ -201,6 +231,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 64411,
       "observe": 25,
@@ -217,6 +252,11 @@
       "do": "gm",
       "command": "go xyz 1683.6 1366.5 454.6 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
@@ -237,6 +277,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 66263,
       "observe": 25,
@@ -253,6 +298,11 @@
       "do": "gm",
       "command": "go xyz -167.1 3463.0 105.0 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
@@ -273,6 +323,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 68005,
       "observe": 25,
@@ -289,6 +344,11 @@
       "do": "gm",
       "command": "go xyz 2779.2 -2245.4 175.9 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
@@ -309,6 +369,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 73703,
       "observe": 25,
@@ -327,6 +392,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 62602,
       "observe": 25,
@@ -343,6 +413,11 @@
       "do": "gm",
       "command": "go xyz 7.3 3882.0 194.2 870",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",

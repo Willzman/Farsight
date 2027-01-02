@@ -46,6 +46,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 62346,
       "observe": 20,
@@ -64,6 +69,11 @@
       "wait": 6
     },
     {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
+    },
+    {
       "do": "boss",
       "entry": 69161,
       "observe": 20,
@@ -80,6 +90,11 @@
       "do": "gm",
       "command": "go creature id 60491",
       "wait": 6
+    },
+    {
+      "do": "gm",
+      "command": "respawn",
+      "wait": 3
     },
     {
       "do": "boss",
