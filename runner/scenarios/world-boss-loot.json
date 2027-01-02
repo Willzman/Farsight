@@ -1,6 +1,6 @@
 {
   "name": "world-boss-loot",
-  "description": "Galleon, Oondasta and Sha of Anger leave gear on the corpse (fork #943).",
+  "description": "Galleon and Oondasta leave gear on the corpse (fork #943). Sha of Anger is left out: he is at one of five places.",
   "tags": [
     "boss",
     "creature"
@@ -13,10 +13,6 @@
     {
       "kind": "boss",
       "id": 69161
-    },
-    {
-      "kind": "boss",
-      "id": 60491
     }
   ],
   "nightly": false,
@@ -43,12 +39,14 @@
     {
       "do": "gm",
       "command": "go xyz -568.4 -94.5 158.3 870",
-      "wait": 6
+      "wait": 6,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -66,12 +64,14 @@
     {
       "do": "gm",
       "command": "go xyz 6025.0 1114.3 58.8 870",
-      "wait": 6
+      "wait": 6,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -88,35 +88,14 @@
     },
     {
       "do": "gm",
-      "command": "go creature id 60491",
-      "wait": 6
-    },
-    {
-      "do": "gm",
-      "command": "respawn",
-      "wait": 3
-    },
-    {
-      "do": "boss",
-      "entry": 60491,
-      "observe": 20,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 90,
+      "command": "go xyz -8716.6 366.5 101.0 0",
+      "wait": 4,
       "continue": true
     },
     {
       "do": "gm",
-      "command": "go xyz -8716.6 366.5 101.0 0",
-      "wait": 4
-    },
-    {
-      "do": "gm",
-      "command": "cheat god off"
+      "command": "cheat god off",
+      "continue": true
     }
   ]
 }

@@ -11,10 +11,6 @@
     },
     {
       "kind": "npc",
-      "id": 48334
-    },
-    {
-      "kind": "npc",
       "id": 42516
     },
     {
@@ -114,12 +110,14 @@
     {
       "do": "gm",
       "command": "go xyz 815.9 -395 194.5 861",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -136,36 +134,15 @@
     },
     {
       "do": "gm",
-      "command": "go xyz -10307.1 505.5 25.5 1",
-      "wait": 8
-    },
-    {
-      "do": "gm",
-      "command": "respawn",
-      "wait": 3
-    },
-    {
-      "do": "boss",
-      "entry": 48334,
-      "observe": 25,
-      "phases": [
-        60
-      ],
-      "phase_wait": 8,
-      "encounter": false,
-      "max_items": 8,
-      "min_level": 1,
+      "command": "go xyz -3030.9 -6649.8 190.6 0",
+      "wait": 8,
       "continue": true
     },
     {
       "do": "gm",
-      "command": "go xyz -3030.9 -6649.8 190.6 0",
-      "wait": 8
-    },
-    {
-      "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -183,12 +160,14 @@
     {
       "do": "gm",
       "command": "go xyz -10940.5 -1409.8 36.3 1",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -206,12 +185,14 @@
     {
       "do": "gm",
       "command": "go xyz -5886.5 5503.2 -1135.4 0",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -229,12 +210,14 @@
     {
       "do": "gm",
       "command": "go xyz -12302.6 -1902.6 132 0",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -252,12 +235,14 @@
     {
       "do": "gm",
       "command": "go xyz -7120 5038 -426.2 0",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -275,12 +260,14 @@
     {
       "do": "gm",
       "command": "go xyz 7753.3 1616.2 348.5 571",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -298,12 +285,14 @@
     {
       "do": "gm",
       "command": "go xyz 7610.4 1630.2 340.9 571",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -321,12 +310,14 @@
     {
       "do": "gm",
       "command": "go xyz 6239.3 4069.7 14.3 571",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -344,12 +335,14 @@
     {
       "do": "gm",
       "command": "go xyz 6097.4 3747.3 102.5 571",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -367,12 +360,14 @@
     {
       "do": "gm",
       "command": "go xyz 4680.6 2933.5 129.1 530",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -390,12 +385,14 @@
     {
       "do": "gm",
       "command": "go xyz 1463.5 7178.5 364.9 530",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -413,12 +410,14 @@
     {
       "do": "gm",
       "command": "go xyz -2632 -5036.2 23.4 1",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -436,12 +435,14 @@
     {
       "do": "gm",
       "command": "go xyz -7975.2 -748.1 -241.7 1",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -459,12 +460,14 @@
     {
       "do": "gm",
       "command": "go xyz -7397.2 -957.3 170.7 0",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -482,12 +485,14 @@
     {
       "do": "gm",
       "command": "go xyz -6300 -4622.6 65.1 1",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -505,12 +510,14 @@
     {
       "do": "gm",
       "command": "go xyz -691.9 3070.6 -10.2 1",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -528,12 +535,14 @@
     {
       "do": "gm",
       "command": "go xyz -942.4 -279 59.7 0",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -551,12 +560,14 @@
     {
       "do": "gm",
       "command": "go xyz -9167.5 -2706.5 89.2 0",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -574,12 +585,14 @@
     {
       "do": "gm",
       "command": "go xyz 1465 1278 172.7 1",
-      "wait": 8
+      "wait": 8,
+      "continue": true
     },
     {
       "do": "gm",
       "command": "respawn",
-      "wait": 3
+      "wait": 3,
+      "continue": true
     },
     {
       "do": "boss",
@@ -596,7 +609,8 @@
     },
     {
       "do": "gm",
-      "command": "cheat god off"
+      "command": "cheat god off",
+      "continue": true
     }
   ]
 }
